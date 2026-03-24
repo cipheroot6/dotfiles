@@ -1,30 +1,33 @@
 {
-  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
   "logo": {
-    "source": "~/.config/fastfetch/logo.txt",
+    "type": "kitty-direct",
+    "source": "~/.config/fastfetch/logo.png",   //if ur cant see this use terminals like ghostty or kitty 
+    "width": 43,
+    "height": 21,
     "padding": {
-      "top": 1,
-    },
+      "left": 2,
+      "top": 1
+    }
   },
   "display": {
-    "separator": " 󰑃  ",
+    "separator": " 󰑃  "
   },
   "modules": [
     "break",
     {
       "type": "os",
       "key": " DISTRO",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "kernel",
       "key": "│ ├",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "packages",
       "key": "│ ├󰏖",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "command",
@@ -35,75 +38,75 @@
     {
       "type": "shell",
       "key": "│ └",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
 
     {
       "type": "wm",
       "key": " DE/WM",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "wmtheme",
       "key": "│ ├󰉼",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "icons",
       "key": "│ ├󰀻",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "cursor",
       "key": "│ ├",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "terminalfont",
       "key": "│ ├",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "terminal",
       "key": "│ └",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "host",
       "key": "󰌢 SYSTEM",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "cpu",
       "key": "│ ├󰻠",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "gpu",
       "key": "│ ├󰻑",
       "format": "{2}",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "display",
       "key": "│ ├󰍹",
       "keyColor": "magenta",
-      "compactType": "original-with-refresh-rate",
+      "compactType": "original-with-refresh-rate"
     },
     {
       "type": "memory",
       "key": "│ ├󰾆",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "swap",
       "key": "│ ├󰓡",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "disk",
       "key": "│ ├󰋊",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "command",
@@ -114,24 +117,24 @@
     {
       "type": "uptime",
       "key": "│ ├󰅐",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "sound",
       "key": " AUDIO",
       "format": "{2}",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "player",
       "key": "│ ├󰥠",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
     {
       "type": "media",
       "key": "│ └󰝚",
-      "keyColor": "magenta",
+      "keyColor": "magenta"
     },
-    "break",
-  ],
+    "break"
+  ]
 }
