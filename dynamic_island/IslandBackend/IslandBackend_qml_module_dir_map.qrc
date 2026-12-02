@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="/qt/qml/IslandBackend">/home/cipheroot/dotfiles/dynamic_island/build/IslandBackend</file>
+
+  </qresource>
+</RCC>
