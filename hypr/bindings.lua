@@ -94,7 +94,7 @@ hl.window_rule({
 })
 
 -- Display off
-hl.bind("SUPER + SHIFT + L",          hl.dsp.exec_cmd("sleep 1 && hyprctl dispatch dpms off"))
+hl.bind("SUPER + SHIFT + L",          hl.dsp.exec_cmd('sleep 1 && hyprctl \'dispatch hl.dsp.dpms({ state = "off" })\''), { description = "Display off" })
 
 -- FocusTime (screen time tracker)
 hl.bind("SUPER + T",                  hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/toggle-focus-time.sh"))
@@ -105,6 +105,9 @@ hl.bind("SUPER + Print",              hl.dsp.exec_cmd('mkdir -p "$HOME/Pictures"
 
 -- Dynamic Island overview
 hl.bind("SUPER + TAB",                hl.dsp.exec_cmd('qs ipc -p "$HOME/.config/quickshell/dynamic_island/shell.qml" call overview toggle'))
+
+-- Wallpaper changer (QuickShell)
+hl.bind("SUPER + CTRL + SPACE",       hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/wallpaper-changer.sh"), { description = "Wallpaper changer" })
 
 -- Switch workspaces with SUPER + [0-9]
 -- Move active window to a workspace with SUPER + SHIFT + [0-9]

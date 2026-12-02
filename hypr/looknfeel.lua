@@ -2,8 +2,16 @@
 -- See https://wiki.hypr.land/configuring/core/config-options/
 
 hl.config({
+    general = {
+        gaps_in = 3,
+        gaps_out = 5,
+    },
     decoration = {
         rounding = 35,
+    },
+    misc = {
+        key_press_enables_dpms = true,
+        mouse_move_enables_dpms = true,
     },
 })
 
@@ -35,4 +43,11 @@ hl.window_rule({
     name    = "celluloid-opacity",
     match   = { class = "io.github.celluloid_player.Celluloid" },
     opacity = "1 1",
+})
+
+hl.window_rule({
+    name   = "floating-size",
+    match  = { float = true },
+    size   = "75% 75%",
+    center = true,
 })
