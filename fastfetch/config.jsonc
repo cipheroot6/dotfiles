@@ -112,7 +112,7 @@
       "type": "command",
       "key": "│ ├󰔏",
       "keyColor": "magenta",
-      "text": "awk '{printf \"cpu temperature: %.1f°C\", $1/1000}' /sys/class/hwmon/hwmon6/temp1_input",
+      "text": "for d in /sys/class/hwmon/hwmon*; do [ \"$(cat \"$d/name\" 2>/dev/null)\" = \"coretemp\" ] && awk '{printf \"cpu temperature: %.1f°C\", $1/1000}' \"$d/temp1_input\" && break; done",
     },
     {
       "type": "uptime",
@@ -133,6 +133,7 @@
     {
       "type": "media",
       "key": "│ └󰝚",
+      "format": "{combined}",
       "keyColor": "magenta"
     },
     "break"
