@@ -1,8 +1,8 @@
 import http.server
 import urllib.request
 import urllib.parse
+import urllib.error
 import re
-import requests
 import sys
 import os
 import json
@@ -10,6 +10,23 @@ import subprocess
 import tempfile
 import threading
 from datetime import datetime
+
+class _SimpleResponse:
+    def __init__(self, status_code, headers, content):
+        self.status_code = status_code
+        self.headers = headers
+        self.content = content
+
+    def json(self):
+        return json.loads(self.content.decode('utf-8'))
+
+def _http_get(url, headers=None, timeout=5):
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return _SimpleResponse(resp.status, dict(resp.headers.items()), resp.read())
+    except urllib.error.HTTPError as err:
+        return _SimpleResponse(err.code, dict(err.headers.items()) if err.headers else {}, err.read())
 
 PORT = 8765
 LOG_FILE = "/home/cipheroot/.config/quickshell/dynamic_island/bin/proxy.log"
@@ -602,7 +619,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 headers = {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) lyricsmpris-proxy/1.0'
                 }
-                r = requests.get(target_url, headers=headers, timeout=5)
+                r = _http_get(target_url, headers=headers, timeout=5)
                 if r.status_code == 200:
                     log(f"Exact match found. Status: {r.status_code}")
                     self.send_response(200)
@@ -622,7 +639,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                         target_url = f"https://lrclib.net/api/get?{target_query}"
                         try:
                             log(f"Fetching exact with primary artist: {target_url}")
-                            r_primary = requests.get(target_url, headers=headers, timeout=5)
+                            r_primary = _http_get(target_url, headers=headers, timeout=5)
                             if r_primary.status_code == 200:
                                 log(f"Exact match with primary artist found. Status: {r_primary.status_code}")
                                 self.send_response(200)
@@ -661,7 +678,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             headers = {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) lyricsmpris-proxy/1.0'
             }
-            r_search = requests.get(search_url, headers=headers, timeout=5)
+            r_search = _http_get(search_url, headers=headers, timeout=5)
             if r_search.status_code == 200:
                 results = r_search.json()
                 if isinstance(results, list) and len(results) > 0:

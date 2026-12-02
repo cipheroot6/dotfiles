@@ -19,7 +19,11 @@ if [ $STATUS -ne 0 ]; then
     sleep 0.2
 fi
 
-# Execute the patched binary with the original arguments
-echo "$(date): Running patched lyricsmpris binary..." >> "$LOG_FILE"
-# DO NOT redirect stdout (fd 1), only redirect stderr (fd 2) so the C++ backend can read stdout.
-exec "$DIR/lyricsmpris.patched" "$@" 2>> "$LOG_FILE"
+# Execute the patched binary if present, otherwise fall back to the Python pipe daemon
+if [ -x "$DIR/lyricsmpris.patched" ]; then
+    echo "$(date): Running patched lyricsmpris binary..." >> "$LOG_FILE"
+    exec "$DIR/lyricsmpris.patched" "$@" 2>> "$LOG_FILE"
+fi
+
+echo "$(date): Running Python lyricsmpris_pipe.py fallback..." >> "$LOG_FILE"
+exec python3 "$DIR/lyricsmpris_pipe.py" "$@" 2>> "$LOG_FILE"

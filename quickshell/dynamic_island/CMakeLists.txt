@@ -9,6 +9,8 @@ set(CMAKE_AUTOUIC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Network DBus Concurrent)
 
+enable_testing()
+
 add_subdirectory(config-app)
 
 qt_add_qml_module(IslandBackend

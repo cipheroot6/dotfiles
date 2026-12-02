@@ -1,13 +1,12 @@
 # 🌌 Cipheroot's Dotfiles
 
 <p align="center">
-  <strong>Arch Linux · Hyprland · Catppuccin Mocha · Omarchy</strong>
+  <strong>Arch Linux · Hyprland · Catppuccin Mocha</strong>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/OS-Arch_Linux-1793D1?style=for-the-badge&logo=arch-linux&logoColor=white&labelColor=313244" alt="Arch Linux">
   <img src="https://img.shields.io/badge/WM-Hyprland-33ccff?style=for-the-badge&logo=hyprland&logoColor=white&labelColor=313244" alt="Hyprland">
-  <img src="https://img.shields.io/badge/Framework-Omarchy-f5c2e7?style=for-the-badge&logo=linux&logoColor=white&labelColor=313244" alt="Omarchy">
   <img src="https://img.shields.io/badge/Theme-Catppuccin_Mocha-f5e0dc?style=for-the-badge&logo=catppuccin&logoColor=white&labelColor=313244" alt="Catppuccin">
   <img src="https://img.shields.io/badge/Shell-Zsh_%2B_Starship-fab387?style=for-the-badge&logo=gnubash&logoColor=white&labelColor=313244" alt="Zsh">
   <img src="https://img.shields.io/badge/Terminal-Ghostty-a6e3a1?style=for-the-badge&logo=alacritty&logoColor=white&labelColor=313244" alt="Ghostty">
@@ -26,7 +25,7 @@
 
 ---
 
-Welcome to my daily-driver Arch Linux setup. Built on top of the **Omarchy** desktop framework and driven by the **Hyprland** Wayland compositor, every pixel is carefully styled in the **Catppuccin Mocha** color palette.
+Welcome to my daily-driver Arch Linux setup. Driven by the **Hyprland** Wayland compositor, every pixel is carefully styled in the **Catppuccin Mocha** color palette.
 
 This environment blends fluid visuals with daily productivity: featuring a macOS-inspired **Dynamic Island** overlay built from scratch in QML and C++, a dedicated Qt/QML **Settings & Configuration App**, deep **KDE Connect & Mobile Ecosystem** status bar integration, and a military-grade RAM-only **Encryption Vault**.
 
@@ -154,7 +153,7 @@ The primary modifier key is `SUPER`.
 | :--- | :--- |
 | `SUPER + Return` | Ghostty Terminal |
 | `SUPER + Alt + Return` | Ghostty Terminal with Tmux Session |
-| `SUPER + Shift + Return` | Default Browser (Omarchy) |
+| `SUPER + Shift + Return` | Default Browser |
 | `SUPER + A` | Antigravity AI IDE |
 | `SUPER + X` | VS Code |
 | `SUPER + B` | Firefox |
@@ -244,15 +243,11 @@ The primary modifier key is `SUPER`.
 
 ## 📥 Installation
 
-This configuration is built for **Arch Linux** using the **Omarchy** desktop framework.
+This configuration is built for **Arch Linux** and **Hyprland**.
 
 ### Prerequisites
-1. **Arch Linux** installed and running.
-2. The **Omarchy** framework cloned to `~/.local/share/omarchy/`:
-   ```bash
-   git clone https://github.com/omarchy/omarchy.git ~/.local/share/omarchy
-   ```
-3. Standard internet access (the installer will automatically bootstrap `yay-bin` if neither `yay` nor `paru` is present).
+1. **Arch Linux** installed and running with **Hyprland**.
+2. Standard internet access (the installer will automatically bootstrap `yay-bin` if neither `yay` nor `paru` is present).
 
 ### Method 1: Automated Setup (Recommended)
 Clone the repository and run the automated installer:
@@ -323,7 +318,6 @@ chmod +x install.sh
 
 ## 👏 Credits & Acknowledgments
 
-* **[Omarchy](https://github.com/omarchy)** for the foundational desktop configuration framework.
 * **[Catppuccin](https://github.com/catppuccin/catppuccin)** for the iconic Mocha color palette.
 * **[Hyprland](https://github.com/hyprwm/Hyprland)** for the fluid Wayland compositor.
 * **[QuickShell](https://github.com/outfoxxed/quickshell)** for enabling flexible, reactive desktop widget authoring in QML.

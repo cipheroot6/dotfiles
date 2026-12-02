@@ -1,10 +1,10 @@
 # dotfiles
 
-**Arch Linux** · **Hyprland** · **Catppuccin Mocha** · **Omarchy**
+**Arch Linux** · **Hyprland** · **Catppuccin Mocha**
 
 ## OVERVIEW
 
-Personal Arch Linux dotfiles organized by-app at top level. Built on the Omarchy desktop framework with Hyprland (Wayland compositor), Waybar status bar (featuring mobile & KDE Connect integration), Ghostty terminal, zsh shell, Starship prompt, custom QML Dynamic Island overlay with a dedicated Qt/QML Settings App, and a zero-disk-residue encryption vault.
+Personal Arch Linux dotfiles organized by-app at top level. Built with Hyprland (Wayland compositor), Waybar status bar (featuring mobile & KDE Connect integration), Ghostty terminal, zsh shell, Starship prompt, custom QML Dynamic Island overlay with a dedicated Qt/QML Settings App, and a zero-disk-residue encryption vault.
 
 ## STRUCTURE
 
@@ -59,7 +59,6 @@ Personal Arch Linux dotfiles organized by-app at top level. Built on the Omarchy
 - **Fonts**: JetBrainsMono Nerd Font (Waybar), VictorMono Nerd Font (Ghostty), Inter & Lora (Dynamic Island Config App).
 - **Icons**: Nerd Font icons throughout.
 - **Transparency**: Semi-transparent windows (0.75/0.65), Waybar, and Ghostty (0.5 opacity).
-- **Config layering**: Omarchy defaults → `~/.config/omarchy/theme/` → repo overrides (3-tier).
 - **Keybind style**: Super-based, defined in `bindings.conf` (e.g., `SUPER + RETURN` terminal, `SUPER + A` Antigravity IDE, `SUPER + TAB` workspace overview).
 - **Bootstrap automation**: Automated installer via `install.sh` (detects `yay`/`paru` or automatically bootstraps `yay-bin`, installs pacman and AUR packages, creates non-destructive backups of existing configurations in `~/.dotfiles_backup/`, sets executable permissions, symlinks configs into `~/.config/`, and compiles C++ plugins with CMake). Manual symlinking is also supported.
 
@@ -96,6 +95,5 @@ Personal Arch Linux dotfiles organized by-app at top level. Built on the Omarchy
 
 ## NOTES
 
-- **Omarchy dependency**: Required for default bindings, autostart, and desktop theming. Must be installed at `~/.local/share/omarchy/`.
 - **Repo size**: ~245MB tracked (primarily high-resolution wallpapers in `bg/`).
 - **Git**: `main` branch, rebase pull strategy.

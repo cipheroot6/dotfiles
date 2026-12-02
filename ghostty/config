@@ -6,7 +6,6 @@ command = /bin/zsh
 # =============================================================================
 # Theme
 # =============================================================================
-config-file = ?~/.config/omarchy/current/theme/ghostty.conf
 window-theme = ghostty
 
 background = #000000

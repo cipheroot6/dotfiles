@@ -1,0 +1,81 @@
+name: Release Prebuilt QuickShell
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Prebuilt Dynamic Island
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel \
+            cmake \
+            ninja \
+            git \
+            qt6-base \
+            qt6-declarative \
+            systemd-libs \
+            tar \
+            gzip
+
+      - name: Configure and build Dynamic Island
+        run: |
+          cmake -B quickshell/dynamic_island/build -S quickshell/dynamic_island -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build quickshell/dynamic_island/build --parallel
+
+      - name: Run CTest suite
+        run: |
+          ctest --test-dir quickshell/dynamic_island/build --output-on-failure
+
+      - name: Package prebuilt QuickShell bundle
+        run: |
+          mkdir -p dist/dynamic_island/IslandBackend
+          cp -r quickshell/dynamic_island/qml dist/dynamic_island/
+          cp -r quickshell/dynamic_island/bin dist/dynamic_island/
+          cp -r quickshell/dynamic_island/fonts dist/dynamic_island/
+          cp quickshell/dynamic_island/shell.qml dist/dynamic_island/
+          cp quickshell/dynamic_island/open-settings.sh dist/dynamic_island/
+          chmod +x dist/dynamic_island/open-settings.sh
+
+          cp quickshell/dynamic_island/build/IslandBackend/libIslandBackendplugin.so dist/dynamic_island/IslandBackend/
+          cp quickshell/dynamic_island/build/IslandBackend/IslandBackend.qmltypes dist/dynamic_island/IslandBackend/
+          cp quickshell/dynamic_island/build/IslandBackend/qmldir dist/dynamic_island/IslandBackend/
+          cp quickshell/dynamic_island/build/IslandBackend/IslandBackend_qml_module_dir_map.qrc dist/dynamic_island/IslandBackend/
+
+          cp quickshell/dynamic_island/build/config-app/tide-island-config-app dist/dynamic_island/dynamic-island-config-app
+          chmod +x dist/dynamic_island/dynamic-island-config-app
+          cp quickshell/dynamic_island/config-app/tide-island-config.desktop dist/dynamic_island/
+
+          rm -f dist/dynamic_island/bin/proxy.log
+          rm -rf dist/dynamic_island/bin/__pycache__
+
+          tar -C dist -czf dynamic-island-quickshell-arch-x86_64.tar.gz dynamic_island
+          sha256sum dynamic-island-quickshell-arch-x86_64.tar.gz > dynamic-island-quickshell-arch-x86_64.tar.gz.sha256
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dynamic-island-quickshell-arch-x86_64.tar.gz
+            dynamic-island-quickshell-arch-x86_64.tar.gz.sha256

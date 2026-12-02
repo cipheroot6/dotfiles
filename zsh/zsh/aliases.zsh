@@ -39,7 +39,7 @@ alias bc="cd backend"
 alias rfr="cd frontend && npm i && run"
 alias rbc="cd backend && npm i && run"
 alias fzf='nvim $(fzf --preview="bat --color=always {}")'
-alias wallpaper='cd /home/cipheroot/.config/omarchy/backgrounds/ayaka'
+alias wallpaper='cd ~/dotfiles/bg'
 alias fff=nvim\ /home/cipheroot/.config/fastfetch/config.jsonc
 alias kw='kwybars-daemon'
 alias pacman='sudo pacman'

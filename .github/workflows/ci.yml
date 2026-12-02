@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Test Dynamic Island (Arch Linux)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel \
+            cmake \
+            ninja \
+            git \
+            qt6-base \
+            qt6-declarative \
+            systemd-libs
+
+      - name: Configure and build Dynamic Island
+        run: |
+          cmake -B quickshell/dynamic_island/build -S quickshell/dynamic_island -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build quickshell/dynamic_island/build --parallel
+
+      - name: Run CTest suite
+        run: |
+          ctest --test-dir quickshell/dynamic_island/build --output-on-failure
+
+      - name: Configure and build standalone backend
+        run: |
+          cmake -B quickshell/dynamic_island/build_backend/build -S quickshell/dynamic_island/build_backend -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build quickshell/dynamic_island/build_backend/build --parallel
+
+  lint-scripts:
+    name: Lint Shell & Python Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check bash script syntax
+        run: |
+          for script in \
+            scripts/enc \
+            scripts/dec \
+            scripts/fuzyfinder.sh \
+            quickshell/dynamic_island/open-settings.sh \
+            quickshell/dynamic_island/bin/lyricsmpris; do
+            if [ -f "$script" ]; then
+              echo "Checking $script"
+              bash -n "$script"
+            fi
+          done
+
+      - name: Check Python script syntax
+        run: |
+          python3 -m py_compile quickshell/dynamic_island/bin/*.py
