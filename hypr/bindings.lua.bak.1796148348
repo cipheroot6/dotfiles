@@ -1,0 +1,91 @@
+-- Keybindings & app rules
+-- See https://wiki.hypr.land/configuring/core/binds/
+
+-- Application bindings
+hl.bind("SUPER + ALT + RETURN",       hl.dsp.exec_cmd('uwsm-app -- xdg-terminal-exec --dir="$(omarchy-cmd-terminal-cwd)" tmux new'), { description = "Tmux" })
+hl.bind("SUPER + RETURN",             hl.dsp.exec_cmd('uwsm-app -- xdg-terminal-exec --dir="$(omarchy-cmd-terminal-cwd)"'), { description = "Terminal" })
+hl.bind("SUPER + SHIFT + RETURN",     hl.dsp.exec_cmd("omarchy-launch-browser"), { description = "Browser" })
+hl.bind("SUPER + SHIFT + F",          hl.dsp.exec_cmd("uwsm-app -- nautilus --new-window"), { description = "File manager" })
+hl.bind("SUPER + ALT + SHIFT + F",    hl.dsp.exec_cmd('uwsm-app -- nautilus --new-window "$(omarchy-cmd-terminal-cwd)"'), { description = "File manager (cwd)" })
+hl.bind("SUPER + SHIFT + D",          hl.dsp.exec_cmd("omarchy-launch-tui lazydocker"), { description = "Docker" })
+hl.bind("SUPER + SHIFT + G",          hl.dsp.exec_cmd('omarchy-launch-or-focus ^signal$ "uwsm-app -- signal-desktop"'), { description = "Signal" })
+hl.bind("SUPER + X",                  hl.dsp.exec_cmd("code"))
+hl.bind("SUPER + A",                  hl.dsp.exec_cmd("antigravity"))
+hl.bind("SUPER + B",                  hl.dsp.exec_cmd("firefox"))
+hl.bind("SUPER + ALT + B",            hl.dsp.exec_cmd("firefox --private-window"))
+hl.bind("SUPER + SHIFT + B",          hl.dsp.exec_cmd("brave"))
+hl.bind("SUPER + M",                  hl.dsp.exec_cmd("LD_PRELOAD=/usr/lib/spotify-adblock.so spotify --uri=%U"))
+
+-- Web app bindings
+hl.bind("SUPER + SHIFT + A",          hl.dsp.exec_cmd('omarchy-launch-webapp "https://chatgpt.com"'), { description = "ChatGPT" })
+hl.bind("SUPER + SHIFT + ALT + A",    hl.dsp.exec_cmd('omarchy-launch-webapp "https://grok.com"'), { description = "Grok" })
+hl.bind("SUPER + SHIFT + C",          hl.dsp.exec_cmd('omarchy-launch-webapp "https://app.hey.com/calendar/weeks/"'), { description = "Calendar" })
+hl.bind("SUPER + SHIFT + E",          hl.dsp.exec_cmd('omarchy-launch-webapp "https://app.hey.com"'), { description = "Email" })
+hl.bind("SUPER + SHIFT + Y",          hl.dsp.exec_cmd('omarchy-launch-webapp "https://youtube.com/"'), { description = "YouTube" })
+hl.bind("SUPER + SHIFT + ALT + G",    hl.dsp.exec_cmd('omarchy-launch-or-focus-webapp WhatsApp "https://web.whatsapp.com/"'), { description = "WhatsApp" })
+hl.bind("SUPER + SHIFT + P",          hl.dsp.exec_cmd('omarchy-launch-or-focus-webapp "Google Photos" "https://photos.google.com/"'), { description = "Google Photos" })
+hl.bind("SUPER + SHIFT + X",          hl.dsp.exec_cmd('omarchy-launch-webapp "https://x.com/"'), { description = "X" })
+hl.bind("SUPER + SHIFT + ALT + X",    hl.dsp.exec_cmd('omarchy-launch-webapp "https://x.com/compose/post"'), { description = "X Post" })
+
+-- Wallpapers
+hl.bind("SUPER + Q",                  hl.dsp.exec_cmd("~/.scripts/wall-toggle.sh"))
+hl.bind("SUPER + E",                  hl.dsp.exec_cmd("~/.scripts/wall-next.sh"))
+
+-- Music control keybinds
+hl.bind("CTRL + ALT + right",         hl.dsp.exec_cmd("$osdclient --playerctl next"))
+hl.bind("CTRL + ALT + left",          hl.dsp.exec_cmd("$osdclient --playerctl previous"))
+hl.bind("CTRL + ALT + up",            hl.dsp.exec_cmd("$osdclient --output-volume raise"))
+hl.bind("CTRL + ALT + down",          hl.dsp.exec_cmd("$osdclient --output-volume lower"))
+hl.bind("CTRL + ALT + M",             hl.dsp.exec_cmd("$osdclient --output-volume mute-toggle"))
+hl.bind("CTRL + SPACE",               hl.dsp.exec_cmd("$osdclient --playerctl play-pause"))
+hl.bind("SUPER + Z",                  hl.dsp.exec_cmd("$osdclient --playerctl play-pause"))
+
+-- Spotify workspace rule
+hl.window_rule({
+    name      = "spotify-workspace",
+    match     = { class = "^(Spotify)$" },
+    workspace = "10 silent",
+})
+
+-- Display off
+hl.bind("SUPER + SHIFT + L",          hl.dsp.exec_cmd("sleep 1 && hyprctl dispatch dpms off"))
+
+-- Laptop LCD brightness
+hl.bind("XF86MonBrightnessUp",        hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%+"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown",      hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%-"), { locked = true, repeating = true })
+
+-- QuickShell
+hl.bind("SUPER + ALT + Q",            hl.dsp.exec_cmd("quickshell -p ~/.config/quickshell"))
+
+-- Unbind default Super+Tab workspace switch
+hl.unbind("SUPER + TAB")
+
+-- FocusTime (Screen Time Tracker)
+hl.bind("SUPER + T",                  hl.dsp.exec_cmd("~/.config/hypr/scripts/toggle-focus-time.sh"))
+
+-- Screenshots
+hl.bind("Print",                      hl.dsp.exec_cmd('grimblast copy area && notify-send "copied to clipboard"'))
+hl.bind("SUPER + Print",              hl.dsp.exec_cmd('grimblast save area && notify-send "saved in pictures"'))
+hl.bind("SHIFT + Print",              hl.dsp.exec_cmd('grimblast copy screen && notify-send "copied to clipboard"'))
+
+-- Captures (unbind defaults)
+hl.unbind("PRINT")
+hl.unbind("ALT + PRINT")
+hl.unbind("SUPER + PRINT")
+
+-- Dynamic Island bar & overview
+hl.bind("SUPER + R",                  hl.dsp.exec_cmd("QML2_IMPORT_PATH=~/.config/quickshell/dynamic_island quickshell -p ~/.config/quickshell/dynamic_island/shell.qml &"))
+hl.bind("SUPER + SHIFT + R",          hl.dsp.exec_cmd("pkill quickshell"))
+hl.bind("SUPER + TAB",                hl.dsp.exec_cmd("qs ipc -p ~/.config/quickshell/dynamic_island/shell.qml call overview toggle"))
+
+-- Switch workspaces with SUPER + [0-9]
+-- Move active window to a workspace with SUPER + SHIFT + [0-9]
+for i = 1, 10 do
+    local key = i % 10 -- 10 maps to key 0
+    hl.bind("SUPER + " .. key,         hl.dsp.focus({ workspace = i }))
+    hl.bind("SUPER + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
+end
+
+-- Toggle Waybar with SUPER + SHIFT only (triggers on release)
+hl.bind("SUPER + SHIFT + Shift_L", hl.dsp.exec_cmd("pkill -x waybar || waybar"), { release = true })
+hl.bind("SUPER + SHIFT + Super_L", hl.dsp.exec_cmd("pkill -x waybar || waybar"), { release = true })
