@@ -235,7 +235,14 @@ Item {
             changed = bluetoothPanelOpen !== nextOpen;
             bluetoothPanelOpen = nextOpen;
 
-            if (!nextOpen) {
+            if (nextOpen) {
+                if (showCondition && bluetoothAdapter && bluetoothEnabled && !bluetoothAdapter.discovering) {
+                    bluetoothError = "";
+                    bluetoothAdapter.discovering = true;
+                    bluetoothInfoMessage = "Scanning for nearby devices...";
+                    bluetoothScanStopTimer.restart();
+                }
+            } else {
                 if (bluetoothPairingActive)
                     cancelBluetoothPairing();
                 if (bluetoothAdapter && bluetoothAdapter.discovering)
@@ -801,6 +808,11 @@ Item {
                 controlCenter.bluetoothInfoMessage = "";
                 controlCenter.bluetoothError = "";
                 controlCenter.bluetoothScanStopTimer.stop();
+            } else if (controlCenter.bluetoothPanelOpen && !controlCenter.bluetoothAdapter.discovering) {
+                controlCenter.bluetoothError = "";
+                controlCenter.bluetoothAdapter.discovering = true;
+                controlCenter.bluetoothInfoMessage = "Scanning for nearby devices...";
+                controlCenter.bluetoothScanStopTimer.restart();
             }
         }
 

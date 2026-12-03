@@ -8,10 +8,10 @@
 local terminal    = "ghostty"
 local browser     = "firefox"
 local filemanager = "nautilus --new-window"
-local launcher    = "wofi --show drun"
 
 -- Toggle or restart the dynamic island (anchor with ^quickshell so pkill -f does not kill sh -c)
 local island = "$HOME/.config/quickshell/dynamic_island"
+local launcher       = 'qs ipc -p "' .. island .. '/shell.qml" call launcher toggle'
 local island_launch  = 'QML2_IMPORT_PATH="' .. island .. '" quickshell -p "' .. island .. '/shell.qml"'
 local island_toggle  = 'pkill -f "^quickshell .*dynamic_island/shell.qml" || (' .. island_launch .. ')'
 local island_restart = 'pkill -f "^quickshell .*dynamic_island/shell.qml"; sleep 0.4; ' .. island_launch
@@ -34,19 +34,19 @@ hl.bind("SUPER + SHIFT + ALT + A",    hl.dsp.exec_cmd('firefox --new-window "htt
 hl.bind("SUPER + SHIFT + C",          hl.dsp.exec_cmd('firefox --new-window "https://app.hey.com/calendar/weeks/"'), { description = "Calendar" })
 hl.bind("SUPER + SHIFT + E",          hl.dsp.exec_cmd('firefox --new-window "https://app.hey.com"'), { description = "Email" })
 hl.bind("SUPER + SHIFT + Y",          hl.dsp.exec_cmd('firefox --new-window "https://youtube.com/"'), { description = "YouTube" })
-hl.bind("SUPER + SHIFT + ALT + G",    hl.dsp.exec_cmd('firefox --new-window "https://web.whatsapp.com/"'), { description = "WhatsApp" })
+hl.bind("SUPER + SHIFT + ALT + G",    hl.dsp.exec_cmd("/opt/helium-browser-bin/helium-wrapper --profile-directory=Default --app-id=hnpfjngllnobngcgfapefoaidbinmjnm"), { description = "WhatsApp" })
 hl.bind("SUPER + SHIFT + P",          hl.dsp.exec_cmd('firefox --new-window "https://photos.google.com/"'), { description = "Google Photos" })
 hl.bind("SUPER + SHIFT + X",          hl.dsp.exec_cmd('firefox --new-window "https://x.com/"'), { description = "X" })
 hl.bind("SUPER + SHIFT + ALT + X",    hl.dsp.exec_cmd('firefox --new-window "https://x.com/compose/post"'), { description = "X Post" })
 
 -- Music control keybinds
-hl.bind("CTRL + ALT + right",         hl.dsp.exec_cmd("playerctl next"))
-hl.bind("CTRL + ALT + left",          hl.dsp.exec_cmd("playerctl previous"))
-hl.bind("CTRL + ALT + up",            hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +5%"))
-hl.bind("CTRL + ALT + down",          hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -5%"))
-hl.bind("CTRL + ALT + M",             hl.dsp.exec_cmd("pactl set-sink-mute @DEFAULT_SINK@ toggle"))
-hl.bind("CTRL + SPACE",               hl.dsp.exec_cmd("playerctl play-pause"))
-hl.bind("SUPER + Z",                  hl.dsp.exec_cmd("playerctl play-pause"))
+hl.bind("CTRL + ALT + right",         hl.dsp.exec_cmd("playerctl next"), { locked = true })
+hl.bind("CTRL + ALT + left",          hl.dsp.exec_cmd("playerctl previous"), { locked = true })
+hl.bind("CTRL + ALT + up",            hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +5%"), { locked = true, repeating = true })
+hl.bind("CTRL + ALT + down",          hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -5%"), { locked = true, repeating = true })
+hl.bind("CTRL + ALT + M",             hl.dsp.exec_cmd("pactl set-sink-mute @DEFAULT_SINK@ toggle"), { locked = true })
+hl.bind("CTRL + SPACE",               hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
+hl.bind("SUPER + Z",                  hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 
 -- Media / hardware keys
 hl.bind("XF86AudioRaiseVolume",       hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +5%"), { locked = true, repeating = true })
@@ -89,8 +89,15 @@ hl.bind("SUPER + SHIFT + R",          hl.dsp.exec_cmd('pkill -f "^quickshell -p"
 -- Spotify workspace rule
 hl.window_rule({
     name      = "spotify-workspace",
-    match     = { class = "^(Spotify)$" },
+    match     = { class = "^([Ss]potify)$" },
     workspace = "10 silent",
+})
+
+-- WhatsApp Web workspace rule
+hl.window_rule({
+    name      = "whatsapp-workspace",
+    match     = { class = "^(crx_hnpfjngllnobngcgfapefoaidbinmjnm)$" },
+    workspace = "9 silent",
 })
 
 -- Display off
@@ -99,6 +106,9 @@ hl.bind("SUPER + SHIFT + L",          hl.dsp.exec_cmd('sleep 1 && hyprctl \'disp
 -- FocusTime (screen time tracker)
 hl.bind("SUPER + T",                  hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/toggle-focus-time.sh"))
 
+-- Caffeinate toggle (prevent lock & sleep, keep screen-off timeout)
+hl.bind("SUPER + I",                  hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/toggle-caffeinate.sh"), { description = "Toggle Caffeinate" })
+
 -- Screenshots (grim + slurp are installed; grimblast is not)
 hl.bind("Print",                      hl.dsp.exec_cmd('mkdir -p "$HOME/Pictures" && grim -g "$(slurp)" "$HOME/Pictures/Screenshot-$(date +%Y%m%d-%H%M%S).png"'))
 hl.bind("SUPER + Print",              hl.dsp.exec_cmd('mkdir -p "$HOME/Pictures" && grim "$HOME/Pictures/Screenshot-$(date +%Y%m%d-%H%M%S).png"'))
@@ -106,8 +116,12 @@ hl.bind("SUPER + Print",              hl.dsp.exec_cmd('mkdir -p "$HOME/Pictures"
 -- Dynamic Island overview
 hl.bind("SUPER + TAB",                hl.dsp.exec_cmd('qs ipc -p "$HOME/.config/quickshell/dynamic_island/shell.qml" call overview toggle'))
 
--- Wallpaper changer (QuickShell)
-hl.bind("SUPER + CTRL + SPACE",       hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/wallpaper-changer.sh"), { description = "Wallpaper changer" })
+-- Wallpaper changer (QuickShell) - disabled in favor of nms-sky
+-- hl.bind("SUPER + CTRL + SPACE",       hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/wallpaper-changer.sh"), { description = "Wallpaper changer" })
+
+-- No Man's Sky shader background & star map
+hl.bind("SUPER + ALT + TAB",          hl.dsp.exec_cmd("qs -c nms-sky ipc call space toggle overview"), { description = "NMS Star Map" })
+hl.bind("ALT + W",                    hl.dsp.exec_cmd("qs -c nms-sky ipc call space toggle world"), { description = "NMS New Planet" })
 
 -- Switch workspaces with SUPER + [0-9]
 -- Move active window to a workspace with SUPER + SHIFT + [0-9]

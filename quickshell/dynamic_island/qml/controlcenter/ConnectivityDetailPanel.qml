@@ -91,7 +91,7 @@ Item {
             }
         }
 
-        Row {
+        Item {
             id: headerRow
             anchors.left: parent.left
             anchors.right: parent.right
@@ -99,12 +99,51 @@ Item {
             height: 24
 
             Text {
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.isWifi ? "Wi-Fi" : "Bluetooth"
                 color: "#f5f5f7"
                 font.pixelSize: 15
                 font.family: root.heroFontFamily
                 font.weight: Font.Bold
+            }
+
+            Rectangle {
+                id: btScanButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: 24
+                width: btScanLabel.implicitWidth + 18
+                radius: 12
+                visible: root.isBluetooth && root.provider && root.provider.bluetoothEnabled
+                color: btScanMouse.pressed
+                    ? "#3a3a3e"
+                    : (btScanMouse.containsMouse ? "#2c2c30" : "#242428")
+
+                readonly property bool isScanning: !!(root.provider
+                    && root.provider.bluetoothAdapter
+                    && root.provider.bluetoothAdapter.discovering)
+
+                Text {
+                    id: btScanLabel
+                    anchors.centerIn: parent
+                    text: btScanButton.isScanning ? "Stop" : "Scan"
+                    color: btScanButton.isScanning ? "#87b7ff" : "#f5f5f7"
+                    font.pixelSize: 11
+                    font.family: root.textFontFamily
+                    font.weight: Font.DemiBold
+                }
+
+                MouseArea {
+                    id: btScanMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.provider)
+                            root.provider.toggleBluetoothScan();
+                    }
+                }
             }
         }
 

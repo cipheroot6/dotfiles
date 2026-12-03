@@ -22,7 +22,7 @@ Module {
             read: "registered"
             notify: "registeredChanged"
             index: 0
-            lineNumber: 21
+            lineNumber: 20
             isReadonly: true
         }
         Property {
@@ -31,7 +31,7 @@ Module {
             read: "registrationError"
             notify: "registrationErrorChanged"
             index: 1
-            lineNumber: 22
+            lineNumber: 21
             isReadonly: true
         }
         Property {
@@ -40,7 +40,7 @@ Module {
             read: "requestActive"
             notify: "requestChanged"
             index: 2
-            lineNumber: 23
+            lineNumber: 22
             isReadonly: true
         }
         Property {
@@ -49,7 +49,7 @@ Module {
             read: "requestKind"
             notify: "requestChanged"
             index: 3
-            lineNumber: 24
+            lineNumber: 23
             isReadonly: true
         }
         Property {
@@ -58,7 +58,7 @@ Module {
             read: "requestRequiresInput"
             notify: "requestChanged"
             index: 4
-            lineNumber: 25
+            lineNumber: 24
             isReadonly: true
         }
         Property {
@@ -67,7 +67,7 @@ Module {
             read: "requestNumericInput"
             notify: "requestChanged"
             index: 5
-            lineNumber: 26
+            lineNumber: 25
             isReadonly: true
         }
         Property {
@@ -76,7 +76,7 @@ Module {
             read: "requestRequiresConfirmation"
             notify: "requestChanged"
             index: 6
-            lineNumber: 27
+            lineNumber: 26
             isReadonly: true
         }
         Property {
@@ -85,7 +85,7 @@ Module {
             read: "devicePath"
             notify: "requestChanged"
             index: 7
-            lineNumber: 28
+            lineNumber: 27
             isReadonly: true
         }
         Property {
@@ -94,7 +94,7 @@ Module {
             read: "deviceName"
             notify: "requestChanged"
             index: 8
-            lineNumber: 29
+            lineNumber: 28
             isReadonly: true
         }
         Property {
@@ -103,7 +103,7 @@ Module {
             read: "promptTitle"
             notify: "requestChanged"
             index: 9
-            lineNumber: 30
+            lineNumber: 29
             isReadonly: true
         }
         Property {
@@ -112,7 +112,7 @@ Module {
             read: "promptMessage"
             notify: "requestChanged"
             index: 10
-            lineNumber: 31
+            lineNumber: 30
             isReadonly: true
         }
         Property {
@@ -121,7 +121,7 @@ Module {
             read: "displayedCode"
             notify: "requestChanged"
             index: 11
-            lineNumber: 32
+            lineNumber: 31
             isReadonly: true
         }
         Property {
@@ -130,71 +130,71 @@ Module {
             read: "displayedEnteredCount"
             notify: "requestChanged"
             index: 12
-            lineNumber: 33
+            lineNumber: 32
             isReadonly: true
         }
-        Signal { name: "registeredChanged"; lineNumber: 59 }
-        Signal { name: "registrationErrorChanged"; lineNumber: 60 }
-        Signal { name: "requestChanged"; lineNumber: 61 }
-        Method { name: "Release"; lineNumber: 64 }
+        Signal { name: "registeredChanged"; lineNumber: 58 }
+        Signal { name: "registrationErrorChanged"; lineNumber: 59 }
+        Signal { name: "requestChanged"; lineNumber: 60 }
+        Method { name: "Release"; lineNumber: 63 }
         Method {
             name: "RequestPinCode"
             type: "QString"
-            lineNumber: 65
+            lineNumber: 64
             Parameter { name: "device"; type: "QDBusObjectPath" }
         }
         Method {
             name: "DisplayPinCode"
-            lineNumber: 66
+            lineNumber: 65
             Parameter { name: "device"; type: "QDBusObjectPath" }
             Parameter { name: "pincode"; type: "QString" }
         }
         Method {
             name: "RequestPasskey"
             type: "uint"
-            lineNumber: 67
+            lineNumber: 66
             Parameter { name: "device"; type: "QDBusObjectPath" }
         }
         Method {
             name: "DisplayPasskey"
-            lineNumber: 68
+            lineNumber: 67
             Parameter { name: "device"; type: "QDBusObjectPath" }
             Parameter { name: "passkey"; type: "uint" }
             Parameter { name: "entered"; type: "ushort" }
         }
         Method {
             name: "RequestConfirmation"
-            lineNumber: 69
+            lineNumber: 68
             Parameter { name: "device"; type: "QDBusObjectPath" }
             Parameter { name: "passkey"; type: "uint" }
         }
         Method {
             name: "RequestAuthorization"
-            lineNumber: 70
+            lineNumber: 69
             Parameter { name: "device"; type: "QDBusObjectPath" }
         }
         Method {
             name: "AuthorizeService"
-            lineNumber: 71
+            lineNumber: 70
             Parameter { name: "device"; type: "QDBusObjectPath" }
             Parameter { name: "uuid"; type: "QString" }
         }
-        Method { name: "Cancel"; lineNumber: 72 }
+        Method { name: "Cancel"; lineNumber: 71 }
         Method {
             name: "handleBluezNameOwnerChanged"
-            lineNumber: 75
+            lineNumber: 74
             Parameter { name: "name"; type: "QString" }
             Parameter { name: "oldOwner"; type: "QString" }
             Parameter { name: "newOwner"; type: "QString" }
         }
         Method {
             name: "submitSecret"
-            lineNumber: 53
+            lineNumber: 52
             Parameter { name: "secret"; type: "QString" }
         }
-        Method { name: "confirmRequest"; lineNumber: 54 }
-        Method { name: "rejectRequest"; lineNumber: 55 }
-        Method { name: "cancelRequest"; lineNumber: 56 }
+        Method { name: "confirmRequest"; lineNumber: 53 }
+        Method { name: "rejectRequest"; lineNumber: 54 }
+        Method { name: "cancelRequest"; lineNumber: 55 }
     }
     Component {
         file: "CompositorBackend.h"
