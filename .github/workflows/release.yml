@@ -63,7 +63,7 @@ jobs:
 
           cp quickshell/dynamic_island/build/config-app/tide-island-config-app dist/dynamic_island/dynamic-island-config-app
           chmod +x dist/dynamic_island/dynamic-island-config-app
-          cp quickshell/dynamic_island/config-app/tide-island-config.desktop dist/dynamic_island/
+          cp quickshell/dynamic_island/config-app/dynamic-island-config.desktop dist/dynamic_island/
 
           rm -f dist/dynamic_island/bin/proxy.log
           rm -rf dist/dynamic_island/bin/__pycache__
