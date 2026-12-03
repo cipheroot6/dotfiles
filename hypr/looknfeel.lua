@@ -8,6 +8,22 @@ hl.config({
     },
     decoration = {
         rounding = 35,
+        wobble = { enabled = false },
+    },
+    plugin = {
+        hyprimate = {
+            window = {
+                style = "smoke", -- liquid, cloth, paper, swarm, bubble, smoke, burn, construction
+                -- Optional: tune duration (ms) or style-specific options
+                -- options = { paper = { duration = 800 } },
+                -- Optional: turn off individual animations
+                -- movement = { enabled = false },
+            },
+            workspace = {
+                enabled = true,
+                style = "planet_hop", -- rotation, planet_hop, cube, lava
+            },
+        },
     },
     misc = {
         key_press_enables_dpms = true,
@@ -51,3 +67,7 @@ hl.window_rule({
     size   = "75% 75%",
     center = true,
 })
+
+-- No Man's Sky shader background & star map layer rules
+hl.layer_rule({ name = "space-wall-noanim", match = { namespace = "space-wall" }, no_anim = true })
+hl.layer_rule({ name = "space-overview-noanim", match = { namespace = "space-overview" }, no_anim = true })
