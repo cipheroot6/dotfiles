@@ -12,7 +12,6 @@
   "modules-left": ["mpris", "custom/weather", "custom/cava", "custom/active_window"],
   "modules-center": [],
   "modules-right": [
-    "custom/screenrecording-indicator",
     "custom/idle-indicator",
     "group/center2-expander",
     "privacy",
@@ -35,7 +34,8 @@
       "custom/earbuds-battery",
       "custom/phone-notifications",
       "custom/phone-storage",
-      "custom/phone-mirror"
+      "custom/phone-mirror",
+      "custom/screenrecording-indicator"
     ],
   },
   "group/right2": {
@@ -74,6 +74,15 @@
   "custom/expand-iconr2": { "format": " ", "tooltip": false },
   "custom/separator#blank": { "format": " ", "tooltip": false },
   "custom/separator#dot": { "format": "  ", "tooltip": false },
+
+  "custom/screenrecording-indicator": {
+    "exec": "~/.config/waybar/screenrecord.sh",
+    "return-type": "json",
+    "interval": 2,
+    "signal": 8,
+    "tooltip": true,
+    "on-click": "pkill -SIGINT -f '^gpu-screen-recorder '; sleep 0.2; pkill -SIGRTMIN+8 waybar"
+  },
 
   "clock#date": {
     "interval": 1,

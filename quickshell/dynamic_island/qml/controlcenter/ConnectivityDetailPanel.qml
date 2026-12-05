@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Bluetooth
 import IslandBackend
 import "../core"
 import "../island"
@@ -68,8 +69,31 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 28
-        color: "#1c1c1e"
-        opacity: 0.9
+        color: "#c40d111a"
+        border.width: 1.2
+        border.color: "#3affffff"
+        clip: true
+
+        // Liquid glass vertical refraction sheen
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#24ffffff" }
+                GradientStop { position: 0.35; color: "#08ffffff" }
+                GradientStop { position: 1.0; color: "#10ffffff" }
+            }
+        }
+
+        // Inner specular bezel ring
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: Math.max(parent.radius - 1, 0)
+            color: "transparent"
+            border.width: 1
+            border.color: "#1effffff"
+        }
 
         // Prevent clicks on the panel background from propagating to dismissArea
         MouseArea {
@@ -128,7 +152,7 @@ Item {
                     id: btScanLabel
                     anchors.centerIn: parent
                     text: btScanButton.isScanning ? "Stop" : "Scan"
-                    color: btScanButton.isScanning ? "#87b7ff" : "#f5f5f7"
+                    color: btScanButton.isScanning ? "#f5f5f7" : "#f5f5f7"
                     font.pixelSize: 11
                     font.family: root.textFontFamily
                     font.weight: Font.DemiBold
@@ -182,7 +206,7 @@ Item {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.provider ? root.provider.wifiGlyph : ""
-                        color: "#0a84ff"
+                        color: "#f5f5f7"
                         font.pixelSize: 16
                         font.family: root.iconFontFamily
                     }
@@ -215,89 +239,10 @@ Item {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         text: "✓"
-                        color: "#34c759"
+                        color: "#f5f5f7"
                         font.pixelSize: 18
                         font.family: root.textFontFamily
                         font.weight: Font.DemiBold
-                    }
-                }
-            }
-
-            Rectangle {
-                width: parent.width
-                height: visible ? 72 : 0
-                radius: 16
-                color: "#222327"
-                visible: root.isWifi && root.provider && root.provider.wifiEnabled && root.provider.wifiCurrentSsid.length > 0
-                clip: true
-
-                Behavior on height { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
-
-                Row {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 12
-
-                    // Latency & Loss
-                    Column {
-                        width: (parent.width - 12) / 2
-                        height: parent.height
-                        spacing: 8
-                        
-                        Row {
-                            spacing: 6
-                            Text { text: "⏱"; font.family: root.iconFontFamily; color: "#34c759"; font.pixelSize: 14 }
-                            Text { 
-                                text: "Ping: " + (root.provider ? root.provider.networkLatency : "--") + " ms"
-                                color: "#f5f5f7"; font.pixelSize: 12; font.family: root.textFontFamily 
-                            }
-                        }
-                        Row {
-                            spacing: 6
-                            Text { text: "📉"; font.family: root.iconFontFamily; color: "#ffcc00"; font.pixelSize: 14 }
-                            Text { 
-                                text: "Loss: " + (root.provider ? root.provider.networkLoss : "--") + "%"
-                                color: "#f5f5f7"; font.pixelSize: 12; font.family: root.textFontFamily 
-                            }
-                        }
-                    }
-
-                    // Speedtest
-                    Rectangle {
-                        width: (parent.width - 12) / 2
-                        height: parent.height
-                        radius: 12
-                        color: (root.provider && root.provider.speedTestRunning) ? "#333336" : "#0a84ff"
-                        
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: {
-                                if (root.provider && !root.provider.speedTestRunning) {
-                                    root.provider.runSpeedTest();
-                                }
-                            }
-                        }
-                        
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: 4
-                            Text {
-                                text: (root.provider && root.provider.speedTestRunning) ? "Testing..." : (root.provider && root.provider.networkDownloadSpeed !== "--" ? root.provider.networkDownloadSpeed + " Mbps" : "Speed Test")
-                                color: "#ffffff"
-                                font.pixelSize: 12
-                                font.weight: Font.Bold
-                                font.family: root.textFontFamily
-                                anchors.horizontalCenter: parent.horizontalCenter
-                            }
-                            Text {
-                                visible: root.provider && root.provider.networkUploadSpeed !== "--" && (!root.provider || !root.provider.speedTestRunning)
-                                text: "Up: " + (root.provider ? root.provider.networkUploadSpeed : "--") + " Mbps"
-                                color: Qt.rgba(1, 1, 1, 0.7)
-                                font.pixelSize: 10
-                                font.family: root.textFontFamily
-                                anchors.horizontalCenter: parent.horizontalCenter
-                            }
-                        }
                     }
                 }
             }
@@ -316,7 +261,7 @@ Item {
                 width: parent.width
                 visible: root.provider && root.provider.wifiInfoMessage.length > 0 && root.isWifi
                 text: root.provider ? root.provider.wifiInfoMessage : ""
-                color: "#6ea8ff"
+                color: "#e5e5e7"
                 font.pixelSize: 11
                 font.family: root.textFontFamily
                 wrapMode: Text.Wrap
@@ -326,7 +271,7 @@ Item {
                 width: parent.width
                 visible: root.provider && root.provider.wifiError.length > 0 && root.isWifi
                 text: root.provider ? root.provider.wifiError : ""
-                color: "#ff7c72"
+                color: "#d4d4d8"
                 font.pixelSize: 11
                 font.family: root.textFontFamily
                 wrapMode: Text.Wrap
@@ -346,7 +291,7 @@ Item {
                 width: parent.width
                 visible: root.provider && root.provider.bluetoothInfoMessage.length > 0 && root.isBluetooth
                 text: root.provider ? root.provider.bluetoothInfoMessage : ""
-                color: "#6ea8ff"
+                color: "#e5e5e7"
                 font.pixelSize: 11
                 font.family: root.textFontFamily
                 wrapMode: Text.Wrap
@@ -356,7 +301,7 @@ Item {
                 width: parent.width
                 visible: root.provider && root.provider.bluetoothError.length > 0 && root.isBluetooth
                 text: root.provider ? root.provider.bluetoothError : ""
-                color: "#ff7c72"
+                color: "#d4d4d8"
                 font.pixelSize: 11
                 font.family: root.textFontFamily
                 wrapMode: Text.Wrap
@@ -484,7 +429,7 @@ Item {
                             width: root.provider && root.provider.bluetoothPairingRequiresInput ? 50 : 76
                             height: 34
                             radius: 12
-                            color: "#0a84ff"
+                            color: "#f5f5f7"
 
                             Text {
                                 anchors.centerIn: parent
@@ -631,7 +576,7 @@ Item {
                         width: 50
                         height: 34
                         radius: 12
-                        color: "#0a84ff"
+                        color: "#f5f5f7"
 
                         Text {
                             anchors.centerIn: parent
@@ -751,7 +696,7 @@ Item {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.provider ? root.provider.wifiGlyph : ""
-                                color: modelData.connected ? "#0a84ff" : "#868991"
+                                color: modelData.connected ? "#f5f5f7" : "#868991"
                                 font.pixelSize: 14
                                 font.family: root.iconFontFamily
                             }
@@ -868,7 +813,7 @@ Item {
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: root.provider ? root.provider.bluetoothGlyph : ""
-                                        color: "#0a84ff"
+                                        color: "#f5f5f7"
                                         font.pixelSize: 14
                                         font.family: root.iconFontFamily
                                     }
@@ -904,7 +849,7 @@ Item {
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "✓"
-                                        color: "#34c759"
+                                        color: "#f5f5f7"
                                         font.pixelSize: 18
                                         font.family: root.textFontFamily
                                         font.weight: Font.DemiBold
@@ -952,7 +897,7 @@ Item {
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: root.provider ? root.provider.bluetoothGlyph : ""
-                                        color: "#0a84ff"
+                                        color: "#f5f5f7"
                                         font.pixelSize: 14
                                         font.family: root.iconFontFamily
                                     }
@@ -988,7 +933,9 @@ Item {
                                         id: actionLabel
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: "Connect"
+                                        text: modelData && modelData.state === BluetoothDeviceState.Connecting
+                                            ? "Connecting..."
+                                            : "Connect"
                                         color: "#f5f5f7"
                                         font.pixelSize: 11
                                         font.family: root.textFontFamily

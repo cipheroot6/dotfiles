@@ -53,9 +53,6 @@ QtObject {
         "icon": "󰅍",
         "command": "__clipboard__"
     }, {
-        "icon": "󰀻",
-        "command": "__launcher__"
-    }, {
         "icon": "",
         "command": "hyprctl dispatch exec /home/cipheroot/.config/quickshell/dynamic_island/dynamic-island-config-app"
     }, {

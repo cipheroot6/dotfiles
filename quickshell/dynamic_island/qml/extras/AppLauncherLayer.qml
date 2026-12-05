@@ -20,7 +20,7 @@ Item {
     property string wallpaperPath: UserConfig.wallpaperPath
     property var runningWindows: []
 
-    property color accentColor: "#89b4fa"
+    property color accentColor: "#ffffff"
     Behavior on accentColor {
         ColorAnimation { duration: 450; easing.type: Easing.OutCubic }
     }
@@ -176,7 +176,7 @@ Item {
                 else
                     launcherLayer.accentColor = c;
             } else {
-                launcherLayer.accentColor = "#89b4fa";
+                launcherLayer.accentColor = "#ffffff";
             }
         }
     }
@@ -184,7 +184,7 @@ Item {
     function extractWallpaperAccent() {
         const p = String(wallpaperPath || "").trim();
         if (!p) {
-            accentColor = "#89b4fa";
+            accentColor = "#ffffff";
             return;
         }
         const url = p.indexOf("file://") === 0 ? p : ("file://" + p);
@@ -908,11 +908,32 @@ Item {
     Rectangle {
         id: cardRoot
         anchors.fill: parent
-        radius: 26
-        color: "#ee13141b"
-        border.width: 1
-        border.color: "#2cffffff"
+        radius: 28
+        color: "#c40d111a"
+        border.width: 1.2
+        border.color: "#3affffff"
         clip: true
+
+        // Liquid glass vertical refraction sheen
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#24ffffff" }
+                GradientStop { position: 0.38; color: "#08ffffff" }
+                GradientStop { position: 1.0; color: "#10ffffff" }
+            }
+        }
+
+        // Inner specular bezel ring
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: Math.max(parent.radius - 1, 0)
+            color: "transparent"
+            border.width: 1
+            border.color: "#1effffff"
+        }
 
         Rectangle {
             anchors.top: parent.top
@@ -933,6 +954,7 @@ Item {
 
         Rectangle {
             anchors.top: parent.top
+            anchors.topMargin: 1
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: 28
@@ -941,7 +963,7 @@ Item {
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.5; color: "#44ffffff" }
+                GradientStop { position: 0.5; color: "#5cffffff" }
                 GradientStop { position: 1.0; color: "transparent" }
             }
         }
@@ -971,7 +993,7 @@ Item {
                 text: launcherLayer.activeSubActionEntry ? "←" : ""
                 font.family: launcherLayer.activeSubActionEntry ? launcherLayer.textFontFamily : launcherLayer.iconFontFamily
                 font.pixelSize: 15
-                color: searchInput.activeFocus ? launcherLayer.accentColor : "#8b92a8"
+                color: searchInput.activeFocus ? launcherLayer.accentColor : "#a8acb5"
                 scale: 1.0
 
                 Behavior on color { ColorAnimation { duration: 180 } }
@@ -1066,7 +1088,7 @@ Item {
                     text: launcherLayer.activeSubActionEntry
                         ? (launcherLayer.activeSubActionAppName + " · Actions")
                         : "Search apps, =calc, >cmd, ?ai..."
-                    color: "#6c7288"
+                    color: "#8e8e93"
                     font.family: launcherLayer.textFontFamily
                     font.pixelSize: 15
                     opacity: searchInput.text.length === 0 ? 1 : 0
@@ -1094,7 +1116,7 @@ Item {
                     text: launcherLayer.toastText.length > 0
                         ? launcherLayer.toastText
                         : (filteredModel.count + (filteredModel.count === 1 ? " item" : " items"))
-                    color: launcherLayer.toastText.length > 0 ? "#ffffff" : "#9aa2bc"
+                    color: launcherLayer.toastText.length > 0 ? "#ffffff" : "#a8acb5"
                     font.family: launcherLayer.textFontFamily
                     font.pixelSize: 11
                     font.weight: Font.Medium
@@ -1119,7 +1141,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: "✕"
-                    color: "#cdd6f4"
+                    color: "#f5f5f7"
                     font.pixelSize: 11
                     font.bold: true
                 }
@@ -1157,7 +1179,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: launcherLayer.gridMode ? "☰" : "⊞"
-                    color: launcherLayer.gridMode ? "#ffffff" : "#9aa2bc"
+                    color: launcherLayer.gridMode ? "#ffffff" : "#a8acb5"
                     font.pixelSize: 13
                 }
 
@@ -1312,7 +1334,7 @@ Item {
                         Text {
                             width: parent.width
                             text: appRow.appName
-                            color: appRow.isCurrent ? "#ffffff" : "#dde3f4"
+                            color: appRow.isCurrent ? "#ffffff" : "#f5f5f7"
                             font.family: launcherLayer.textFontFamily
                             font.pixelSize: 14
                             font.weight: appRow.isCurrent ? Font.DemiBold : Font.Medium
@@ -1325,7 +1347,7 @@ Item {
                             width: parent.width
                             visible: appRow.subtitle.length > 0
                             text: appRow.subtitle
-                            color: appRow.isCurrent ? "#b3bed8" : "#7e859c"
+                            color: appRow.isCurrent ? "#c7c9cf" : "#9b9da4"
                             font.family: launcherLayer.textFontFamily
                             font.pixelSize: 11
                             elide: Text.ElideRight
@@ -1347,15 +1369,15 @@ Item {
                             height: 22
                             width: badgeLabel.implicitWidth + 14
                             radius: 11
-                            color: appRow.runningAddr.length > 0 ? "#24a6e3a1" : "#1cffffff"
+                            color: appRow.runningAddr.length > 0 ? "#2cffffff" : "#1cffffff"
                             border.width: 1
-                            border.color: appRow.runningAddr.length > 0 ? "#55a6e3a1" : "#22ffffff"
+                            border.color: appRow.runningAddr.length > 0 ? "#55ffffff" : "#22ffffff"
 
                             Text {
                                 id: badgeLabel
                                 anchors.centerIn: parent
                                 text: appRow.badgeText
-                                color: appRow.runningAddr.length > 0 ? "#a6e3a1" : "#cdd6f4"
+                                color: appRow.runningAddr.length > 0 ? "#f5f5f7" : "#f5f5f7"
                                 font.family: launcherLayer.textFontFamily
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
@@ -1373,7 +1395,7 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 text: "›"
-                                color: "#cdd6f4"
+                                color: "#f5f5f7"
                                 font.pixelSize: 15
                                 font.bold: true
                             }
@@ -1395,7 +1417,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: appRow.isCurrent || appRow.index < 9
                             text: appRow.isCurrent ? "↵" : ("Alt+" + (appRow.index + 1))
-                            color: appRow.isCurrent ? launcherLayer.accentColor : "#5e6478"
+                            color: appRow.isCurrent ? launcherLayer.accentColor : "#8e8e93"
                             font.family: launcherLayer.textFontFamily
                             font.pixelSize: 11
                             font.weight: Font.Medium
@@ -1507,7 +1529,7 @@ Item {
                                 width: 9
                                 height: 9
                                 radius: 5
-                                color: "#a6e3a1"
+                                color: "#f5f5f7"
                                 border.width: 1.5
                                 border.color: "#13141b"
                             }
@@ -1517,7 +1539,7 @@ Item {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             text: gridCell.appName
-                            color: gridCell.isCurrent ? "#ffffff" : "#cdd6f4"
+                            color: gridCell.isCurrent ? "#ffffff" : "#f5f5f7"
                             font.family: launcherLayer.textFontFamily
                             font.pixelSize: 11
                             font.weight: gridCell.isCurrent ? Font.DemiBold : Font.Normal
@@ -1551,7 +1573,7 @@ Item {
                     text: ""
                     font.family: launcherLayer.iconFontFamily
                     font.pixelSize: 28
-                    color: "#5e6478"
+                    color: "#8e8e93"
                 }
 
                 Text {
@@ -1559,7 +1581,7 @@ Item {
                     text: launcherLayer.searchQuery.trim().length > 0
                         ? "No matching applications"
                         : "No applications found"
-                    color: "#8b92a8"
+                    color: "#a8acb5"
                     font.family: launcherLayer.textFontFamily
                     font.pixelSize: 13
                 }
@@ -1582,7 +1604,7 @@ Item {
                 text: launcherLayer.activeSubActionEntry
                     ? "← Back   •   ↵ Run Action   •   Esc Close"
                     : "↵ Launch/Focus   •   Shift+↵ New   •   → Actions   •   Ctrl+G Grid"
-                color: "#6c7288"
+                color: "#8e8e93"
                 font.family: launcherLayer.textFontFamily
                 font.pixelSize: 11
             }
@@ -1591,7 +1613,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Esc"
-                color: "#6c7288"
+                color: "#8e8e93"
                 font.family: launcherLayer.textFontFamily
                 font.pixelSize: 11
             }

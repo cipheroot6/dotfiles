@@ -33,8 +33,10 @@ Item {
     readonly property real timeClampedProgress: Math.max(0, Math.min(1, transitionProgress))
     readonly property real lyricClampedProgress: Math.max(0, Math.min(1, transitionProgress - 1))
     readonly property bool lyricMostlyVisible: lyricClampedProgress > 0.92
-    readonly property real textWidth: Math.max(0, width - horizontalPadding * 2)
-    readonly property real centeredX: horizontalPadding
+    readonly property real leftContentPadding: root.bothRunning ? 56 : (UserConfig.petEnabled ? 58 : horizontalPadding)
+    readonly property real rightContentPadding: root.persistentRingActive ? 56 : horizontalPadding
+    readonly property real textWidth: Math.max(0, width - leftContentPadding - rightContentPadding)
+    readonly property real centeredX: leftContentPadding
     readonly property real lyricHiddenLeftX: -textWidth - hiddenLeftPadding
     readonly property real timeHiddenRightX: width + hiddenRightPadding
     readonly property real lyricEntryDistance: Math.max(0, centeredX - lyricHiddenLeftX)
@@ -44,7 +46,7 @@ Item {
     readonly property real timeX: centeredX + timeClampedProgress * dragDistance
     readonly property real preferredWidth: Math.max(
         minimumWidth,
-        Math.min(Math.max(minimumWidth, maximumWidth), lyricMetrics.advanceWidth + horizontalPadding * 2 + 28)
+        Math.min(Math.max(minimumWidth, maximumWidth), lyricMetrics.advanceWidth + leftContentPadding + rightContentPadding + 28)
     )
 
     onLyricTextChanged: {

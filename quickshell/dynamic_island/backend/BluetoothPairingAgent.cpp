@@ -48,6 +48,31 @@ QVariant getBluezProperty(const QString &path, const QString &propertyName) {
     return value;
 }
 
+void setBluezProperty(const QString &path, const QString &propertyName, const QVariant &value) {
+    QDBusInterface interface(
+        kBluezService,
+        path,
+        kDbusPropertiesInterface,
+        QDBusConnection::systemBus()
+    );
+
+    if (!interface.isValid())
+        return;
+
+    interface.call(
+        QStringLiteral("Set"),
+        QString::fromLatin1(kBluezDeviceInterface),
+        propertyName,
+        QVariant::fromValue(QDBusVariant(value))
+    );
+}
+
+bool isBluezDevicePairedOrTrusted(const QString &path) {
+    return getBluezProperty(path, QStringLiteral("Trusted")).toBool()
+        || getBluezProperty(path, QStringLiteral("Paired")).toBool()
+        || getBluezProperty(path, QStringLiteral("Bonded")).toBool();
+}
+
 } // namespace
 
 BluetoothPairingAgent::BluetoothPairingAgent(QObject *parent)
@@ -298,12 +323,19 @@ void BluetoothPairingAgent::RequestConfirmation(const QDBusObjectPath &device, u
 }
 
 void BluetoothPairingAgent::RequestAuthorization(const QDBusObjectPath &device) {
+    const QString path = device.path();
+    if (isBluezDevicePairedOrTrusted(path)) {
+        if (!getBluezProperty(path, QStringLiteral("Trusted")).toBool())
+            setBluezProperty(path, QStringLiteral("Trusted"), true);
+        return;
+    }
+
     setDelayedReply(true);
 
     PendingRequest request;
     request.kind = PromptKind::RequestAuthorization;
     request.replyType = ReplyType::Void;
-    request.devicePath = device.path();
+    request.devicePath = path;
     request.deviceName = lookupDeviceName(request.devicePath);
     request.delayedReply = true;
     request.message = message();
@@ -311,12 +343,19 @@ void BluetoothPairingAgent::RequestAuthorization(const QDBusObjectPath &device) 
 }
 
 void BluetoothPairingAgent::AuthorizeService(const QDBusObjectPath &device, const QString &uuid) {
+    const QString path = device.path();
+    if (isBluezDevicePairedOrTrusted(path)) {
+        if (!getBluezProperty(path, QStringLiteral("Trusted")).toBool())
+            setBluezProperty(path, QStringLiteral("Trusted"), true);
+        return;
+    }
+
     setDelayedReply(true);
 
     PendingRequest request;
     request.kind = PromptKind::AuthorizeService;
     request.replyType = ReplyType::Void;
-    request.devicePath = device.path();
+    request.devicePath = path;
     request.deviceName = lookupDeviceName(request.devicePath);
     request.serviceUuid = uuid;
     request.delayedReply = true;
@@ -403,6 +442,11 @@ void BluetoothPairingAgent::ensureAgentRegistered() {
         setRegistrationError(reply.error().message());
         return;
     }
+
+    manager.call(
+        QStringLiteral("RequestDefaultAgent"),
+        QVariant::fromValue(QDBusObjectPath(QString::fromLatin1(kAgentObjectPath)))
+    );
 
     setRegistrationError({});
     setRegisteredState(true);
