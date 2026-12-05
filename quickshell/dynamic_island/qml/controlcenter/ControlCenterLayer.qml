@@ -1,5 +1,6 @@
 import QtQuick
 import IslandBackend
+import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
 import Quickshell.Networking
@@ -78,25 +79,26 @@ Item {
     property bool nmcliWifiScanning: false
     property string nmcliCurrentSsid: ""
 
-    property string networkLatency: "--"
-    property string networkLoss: "--"
-    property string networkDownloadSpeed: "--"
-    property string networkUploadSpeed: "--"
-    property bool speedTestRunning: false
+    property string powerProfileName: "balanced"
+    property var powerProfileChoices: ["performance", "balanced", "quiet"]
+    property bool nightLightActive: false
+    property bool localScreenRecActive: false
+    readonly property bool isScreenRecording: SystemServices.screenRecordingActive || localScreenRecActive
+    readonly property string nightLightShaderPath: (Quickshell.env("HOME") || "") + "/.config/quickshell/dynamic_island/shaders/nightlight.glsl"
 
     readonly property var wifiNetworks: nmcliWifiNetworks
 
     readonly property real sliderKnobSize: 24
-    readonly property color panelColor: "#000000"
-    readonly property color moduleColor: "#1c1c1e"
-    readonly property color moduleHover: "#232326"
-    readonly property color trackColor: "#2c2c2e"
+    readonly property color panelColor: "transparent"
+    readonly property color moduleColor: "#18ffffff"
+    readonly property color moduleHover: "#26ffffff"
+    readonly property color trackColor: "#22ffffff"
     readonly property color textPrimary: "#f5f5f7"
-    readonly property color textSecondary: "#8e8e93"
-    readonly property color cardAccent: "#0a84ff"
-    readonly property color cardAccentPressed: "#0066d6"
-    readonly property color cardFillActive: "#26272b"
-    readonly property color cardFillHover: "#222327"
+    readonly property color textSecondary: "#a8acb5"
+    readonly property color cardAccent: "#f5f5f7"
+    readonly property color cardAccentPressed: "#d4d4d8"
+    readonly property color cardFillActive: "#28ffffff"
+    readonly property color cardFillHover: "#22ffffff"
     readonly property color buttonFill: "#f5f5f7"
     readonly property color buttonFillHover: "#ffffff"
     readonly property color buttonFillPressed: "#e9e9ec"
@@ -104,7 +106,8 @@ Item {
     readonly property string bluetoothGlyph: ""
     readonly property bool bluetoothAvailable: !!bluetoothAdapter
     readonly property var bluetoothAdapter: Bluetooth.defaultAdapter
-    readonly property var bluetoothDeviceValues: bluetoothAdapter ? bluetoothAdapter.devices.values : []
+    readonly property var bluetoothDeviceValues: deduplicateBluetoothDevices(bluetoothAdapter ? bluetoothAdapter.devices.values : [])
+    readonly property var bluetoothPairAndConnectDevice: findBluetoothDeviceByPath(bluetoothPairAndConnectPath)
     readonly property bool wifiSupported: true
     readonly property bool wifiReadOnly: false
     readonly property bool wifiAvailable: true
@@ -238,8 +241,8 @@ Item {
             if (nextOpen) {
                 if (showCondition && bluetoothAdapter && bluetoothEnabled && !bluetoothAdapter.discovering) {
                     bluetoothError = "";
+                    bluetoothInfoMessage = "";
                     bluetoothAdapter.discovering = true;
-                    bluetoothInfoMessage = "Scanning for nearby devices...";
                     bluetoothScanStopTimer.restart();
                 }
             } else {
@@ -278,10 +281,6 @@ Item {
     function requestWifiStateRefresh() {
         if (!showCondition) return;
         nmcliWifiStatusProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "status"]);
-        
-        if (wifiPanelOpen && nmcliWifiEnabled && nmcliCurrentSsid.length > 0) {
-            networkPingProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/network_stats.py", "ping"]);
-        }
     }
 
     function requestWifiListRefresh(rescan) {
@@ -289,12 +288,6 @@ Item {
         if (!wifiAvailable || !wifiEnabled) return;
         if (rescan) nmcliWifiScanning = true;
         nmcliWifiNetworksProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "networks"]);
-    }
-
-    function runSpeedTest() {
-        if (speedTestRunning) return;
-        speedTestRunning = true;
-        networkSpeedtestProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/network_stats.py", "speedtest"]);
     }
 
     function toggleWifiEnabled() {
@@ -462,13 +455,104 @@ Item {
         return parts.join(" • ");
     }
 
+    function findBluetoothDeviceByPath(dbusPath) {
+        const targetPath = trimString(dbusPath);
+        if (targetPath.length === 0 || !bluetoothAdapter || !bluetoothAdapter.devices)
+            return null;
+
+        const devices = bluetoothAdapter.devices.values || [];
+        for (let index = 0; index < devices.length; index++) {
+            const device = devices[index];
+            if (device && device.dbusPath === targetPath)
+                return device;
+        }
+        return null;
+    }
+
+    function bluetoothDevicePriority(device) {
+        if (!device) return -1;
+        if (device.connected) return 4;
+        if (device.paired || device.bonded) return 3;
+        if (device.pairing || device.state === BluetoothDeviceState.Connecting) return 2;
+        if (trimString(device.deviceName).length > 0 || trimString(device.name).length > 0) return 1;
+        return 0;
+    }
+
+    function deduplicateBluetoothDevices(rawDevices) {
+        if (!rawDevices || rawDevices.length === 0)
+            return [];
+
+        const result = [];
+        const seenPaths = {};
+        const seenAddresses = {};
+        const seenNames = {};
+
+        // Pass 1: sort a shallow copy by priority so connected/paired/named entries win over duplicates.
+        const sorted = [];
+        for (let i = 0; i < rawDevices.length; i++) {
+            if (rawDevices[i])
+                sorted.push(rawDevices[i]);
+        }
+        sorted.sort(function(a, b) {
+            return bluetoothDevicePriority(b) - bluetoothDevicePriority(a);
+        });
+
+        for (let index = 0; index < sorted.length; index++) {
+            const device = sorted[index];
+            const path = trimString(device.dbusPath);
+            if (path.length > 0) {
+                if (seenPaths[path])
+                    continue;
+                seenPaths[path] = true;
+            }
+
+            const addr = trimString(device.address).toLowerCase();
+            if (addr.length > 0) {
+                if (seenAddresses[addr])
+                    continue;
+                seenAddresses[addr] = true;
+            }
+
+            const pairedOrConnected = device.connected || device.paired || device.bonded;
+            const rawName = trimString(device.deviceName).length > 0
+                ? trimString(device.deviceName)
+                : trimString(device.name);
+            const nameKey = rawName.toLowerCase();
+
+            // Skip unpaired/disconnected duplicate BLE advertisements that share the same name
+            // as an already-known (paired/connected) or previously listed device.
+            if (!pairedOrConnected && nameKey.length > 0) {
+                if (seenNames[nameKey])
+                    continue;
+            }
+            if (nameKey.length > 0)
+                seenNames[nameKey] = true;
+
+            result.push(device);
+        }
+
+        return result;
+    }
+
+    function ensurePairedDevicesTrusted() {
+        if (!bluetoothAdapter || !bluetoothAdapter.devices)
+            return;
+
+        const devices = bluetoothAdapter.devices.values || [];
+        for (let index = 0; index < devices.length; index++) {
+            const device = devices[index];
+            if (device && (device.paired || device.bonded) && !device.trusted)
+                device.trusted = true;
+        }
+    }
+
     function bluetoothDeviceMatchesSection(device, section) {
         if (!device) return false;
 
         const paired = device.paired || device.bonded;
         if (section === "connected") return device.connected;
         if (section === "paired") return !device.connected && paired;
-        if (section === "available") return !paired;
+        if (section === "available") return !device.connected && !paired;
         return false;
     }
 
@@ -535,8 +619,8 @@ Item {
             bluetoothInfoMessage = "";
             bluetoothScanStopTimer.stop();
         } else {
+            bluetoothInfoMessage = "";
             bluetoothAdapter.discovering = true;
-            bluetoothInfoMessage = "Scanning for nearby devices...";
             bluetoothScanStopTimer.restart();
         }
     }
@@ -548,16 +632,32 @@ Item {
             return;
         }
 
+        if (device.pairing
+                || device.state === BluetoothDeviceState.Connecting
+                || device.state === BluetoothDeviceState.Disconnecting) {
+            return;
+        }
+
         bluetoothError = "";
 
         if (device.connected) {
-            bluetoothInfoMessage = "";
+            bluetoothPairAndConnectPath = "";
+            bluetoothInfoMessage = "Disconnecting " + bluetoothDeviceName(device) + "...";
             device.disconnect();
             return;
         }
 
+        // Stop active discovery before connecting or pairing so the radio is not contended.
+        if (bluetoothAdapter.discovering) {
+            bluetoothAdapter.discovering = false;
+            bluetoothScanStopTimer.stop();
+        }
+
         if (device.paired || device.bonded) {
-            bluetoothInfoMessage = "";
+            if (!device.trusted)
+                device.trusted = true;
+            bluetoothPairAndConnectPath = device.dbusPath;
+            bluetoothInfoMessage = "Connecting to " + bluetoothDeviceName(device) + "...";
             device.connect();
             return;
         }
@@ -579,34 +679,15 @@ Item {
     opacity: showCondition ? 1 : 0
     visible: opacity > 0
 
-    onBrightnessLevelChanged: syncBrightnessFromLevel(brightnessLevel)
-    onVolumeLevelChanged: syncVolumeFromLevel(volumeLevel)
     onShowConditionChanged: {
         if (showCondition) {
-            syncLevelsFromProps();
-            sliderIntroPending = true;
-            displayedBrightness = localBrightness;
-            displayedVolume = localVolume;
-            sliderIntroTimer.interval = sliderIntroDelay;
-            sliderIntroTimer.restart();
             requestWifiStateRefresh();
             if (wifiPanelOpen && wifiSupported && wifiEnabled)
                 requestWifiListRefresh(true);
+            refreshSystemToggles();
         } else {
-            sliderIntroTimer.stop();
-            sliderIntroPending = false;
-            displayedBrightness = localBrightness;
-            displayedVolume = localVolume;
             closeConnectivityPanels();
         }
-    }
-
-    Component.onCompleted: {
-        syncLevelsFromProps();
-        displayedBrightness = localBrightness;
-        displayedVolume = localVolume;
-        brightnessGetter.exec(["brightnessctl", "-m"]);
-        volumeGetter.exec(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]);
     }
 
     Behavior on opacity {
@@ -616,42 +697,97 @@ Item {
         }
     }
 
-    Behavior on displayedBrightness {
-        enabled: controlCenter.showCondition && !controlCenter.sliderIntroPending && !brightnessArea.pressed
-
-        NumberAnimation {
-            duration: 130
-            easing.type: Easing.OutCubic
-        }
+    function refreshSystemToggles() {
+        powerProfileGetter.exec(["sh", "-c", "if command -v powerprofilesctl >/dev/null 2>&1; then powerprofilesctl get; elif [ -r /sys/firmware/acpi/platform_profile ]; then cat /sys/firmware/acpi/platform_profile; fi"]);
+        nightLightGetter.exec(["sh", "-c", "hyprctl getoption decoration:screen_shader 2>/dev/null | grep -q nightlight.glsl && echo on || echo off"]);
+        screenRecGetter.exec(["sh", "-c", "(pgrep -x wl-screenrec >/dev/null 2>&1 || pgrep -x wf-recorder >/dev/null 2>&1) && echo on || echo off"]);
     }
 
-    Behavior on displayedVolume {
-        enabled: controlCenter.showCondition && !controlCenter.sliderIntroPending && !volumeArea.pressed
+    function cyclePowerProfile() {
+        const choices = powerProfileChoices && powerProfileChoices.length > 0 ? powerProfileChoices : ["performance", "balanced", "quiet"];
+        const idx = choices.indexOf(powerProfileName);
+        const next = choices[(idx + 1) % choices.length];
+        powerProfileName = next;
+        powerProfileSetter.exec(["sh", "-c",
+            "if command -v powerprofilesctl >/dev/null 2>&1; then powerprofilesctl set " + next + "; " +
+            "elif [ -w /sys/firmware/acpi/platform_profile ]; then echo " + next + " > /sys/firmware/acpi/platform_profile; " +
+            "elif sudo -n sh -c 'echo " + next + " > /sys/firmware/acpi/platform_profile' 2>/dev/null; then true; " +
+            "else notify-send 'Power Profile' 'Install power-profiles-daemon or allow write access to /sys/firmware/acpi/platform_profile' 2>/dev/null || true; fi"
+        ]);
+    }
 
-        NumberAnimation {
-            duration: 130
-            easing.type: Easing.OutCubic
+    function toggleNightLight() {
+        const next = !nightLightActive;
+        nightLightActive = next;
+        const target = next ? nightLightShaderPath : "[[EMPTY]]";
+        nightLightSetter.exec(["hyprctl", "keyword", "decoration:screen_shader", target]);
+    }
+
+    function toggleScreenRecording() {
+        if (isScreenRecording) {
+            localScreenRecActive = false;
+            screenRecToggleProcess.exec(["sh", "-c", "pkill -INT wl-screenrec 2>/dev/null || true; pkill -INT wf-recorder 2>/dev/null || true; notify-send 'Screen Recording' 'Saved to ~/Videos/Recordings' 2>/dev/null || true"]);
+            return;
+        }
+        screenRecToggleProcess.exec(["sh", "-c",
+            "mkdir -p \"$HOME/Videos/Recordings\"; " +
+            "OUT=\"$HOME/Videos/Recordings/rec-$(date +%Y%m%d-%H%M%S).mp4\"; " +
+            "if command -v wl-screenrec >/dev/null 2>&1; then nohup wl-screenrec -f \"$OUT\" >/dev/null 2>&1 & echo started; " +
+            "elif command -v wf-recorder >/dev/null 2>&1; then nohup wf-recorder -f \"$OUT\" >/dev/null 2>&1 & echo started; " +
+            "else notify-send 'Screen Recording' 'Install wl-screenrec or wf-recorder first' 2>/dev/null || true; echo missing; fi"
+        ]);
+    }
+
+    Process {
+        id: powerProfileGetter
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+                const val = controlCenter.trimString(text).toLowerCase();
+                if (val.length > 0)
+                    controlCenter.powerProfileName = val;
+            }
         }
     }
 
     Process {
-        id: brightnessGetter
+        id: powerProfileSetter
+        onExited: controlCenter.refreshSystemToggles()
+    }
+
+    Process {
+        id: nightLightGetter
         stdout: StdioCollector {
             waitForEnd: true
-            onStreamFinished: controlCenter.applyBrightnessOutput(text)
+            onStreamFinished: {
+                controlCenter.nightLightActive = controlCenter.trimString(text) === "on";
+            }
+        }
+    }
+
+    Process { id: nightLightSetter }
+
+    Process {
+        id: screenRecGetter
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+                controlCenter.localScreenRecActive = controlCenter.trimString(text) === "on";
+            }
         }
     }
 
     Process {
-        id: volumeGetter
+        id: screenRecToggleProcess
         stdout: StdioCollector {
             waitForEnd: true
-            onStreamFinished: controlCenter.applyVolumeOutput(text)
+            onStreamFinished: {
+                if (controlCenter.trimString(text) === "started")
+                    controlCenter.localScreenRecActive = true;
+            }
         }
     }
 
-    Process { id: brightnessSetter }
-    Process { id: volumeSetter }
     Process { id: actionExec }
 
     Process {
@@ -719,69 +855,11 @@ Item {
         }
     }
 
-    Process {
-        id: networkPingProcess
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                try {
-                    let res = JSON.parse(text);
-                    if (res.latency) controlCenter.networkLatency = res.latency;
-                    if (res.loss) controlCenter.networkLoss = res.loss;
-                } catch(e) {}
-            }
-        }
-    }
-
-    Process {
-        id: networkSpeedtestProcess
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                controlCenter.speedTestRunning = false;
-                try {
-                    let res = JSON.parse(text);
-                    if (res.download) controlCenter.networkDownloadSpeed = res.download;
-                    if (res.upload) controlCenter.networkUploadSpeed = res.upload;
-                    if (res.ping) controlCenter.networkLatency = res.ping;
-                } catch(e) {
-                    controlCenter.networkDownloadSpeed = "Err";
-                }
-            }
-        }
-    }
-
     property var onTodoToggle: null
     property var onPomodoroToggle: null
     property var onClipboardToggle: null
     property var onVolumeMixerToggle: null
     property var onAppLauncherToggle: null
-
-    Timer {
-        id: brightnessApplyTimer
-        interval: 55
-        repeat: false
-        onTriggered: controlCenter.flushBrightness(false)
-    }
-
-    Timer {
-        id: volumeApplyTimer
-        interval: 55
-        repeat: false
-        onTriggered: controlCenter.flushVolume(false)
-    }
-
-    Timer {
-        id: sliderIntroTimer
-        interval: controlCenter.sliderIntroDelay
-        repeat: false
-
-        onTriggered: {
-            controlCenter.sliderIntroPending = false;
-            controlCenter.displayedBrightness = controlCenter.localBrightness;
-            controlCenter.displayedVolume = controlCenter.localVolume;
-        }
-    }
 
     Timer {
         id: bluetoothScanStopTimer
@@ -799,6 +877,14 @@ Item {
             controlCenter.clearWifiPrompt();
     }
 
+    onBluetoothDeviceValuesChanged: {
+        ensurePairedDevicesTrusted();
+    }
+
+    Component.onCompleted: {
+        ensurePairedDevicesTrusted();
+    }
+
     Connections {
         target: bluetoothAdapter
 
@@ -807,18 +893,21 @@ Item {
                 controlCenter.bluetoothPairAndConnectPath = "";
                 controlCenter.bluetoothInfoMessage = "";
                 controlCenter.bluetoothError = "";
-                controlCenter.bluetoothScanStopTimer.stop();
-            } else if (controlCenter.bluetoothPanelOpen && !controlCenter.bluetoothAdapter.discovering) {
-                controlCenter.bluetoothError = "";
-                controlCenter.bluetoothAdapter.discovering = true;
-                controlCenter.bluetoothInfoMessage = "Scanning for nearby devices...";
-                controlCenter.bluetoothScanStopTimer.restart();
+                bluetoothScanStopTimer.stop();
+            } else {
+                controlCenter.ensurePairedDevicesTrusted();
+                if (controlCenter.bluetoothPanelOpen && !controlCenter.bluetoothAdapter.discovering) {
+                    controlCenter.bluetoothError = "";
+                    controlCenter.bluetoothInfoMessage = "";
+                    controlCenter.bluetoothAdapter.discovering = true;
+                    bluetoothScanStopTimer.restart();
+                }
             }
         }
 
         function onDiscoveringChanged() {
             if (!controlCenter.bluetoothAdapter.discovering)
-                controlCenter.bluetoothScanStopTimer.stop();
+                bluetoothScanStopTimer.stop();
         }
     }
 
@@ -845,143 +934,70 @@ Item {
         }
     }
 
-    Component {
-        id: bluetoothDeviceDelegate
+    Connections {
+        target: controlCenter.bluetoothPairAndConnectDevice
 
-        Rectangle {
-            id: deviceCard
-            property var modelData
-            property var deviceObject: modelData
-            property string section: ""
+        function onPairedChanged() {
+            const dev = controlCenter.bluetoothPairAndConnectDevice;
+            if (!dev)
+                return;
 
-            width: parent ? parent.width : 0
-            height: visible ? 60 : 0
-            radius: 16
-            color: deviceObject.connected ? "#1f3554" : controlCenter.moduleColor
-            visible: controlCenter.bluetoothDeviceMatchesSection(deviceObject, section)
-
-            Behavior on color {
-                ColorAnimation {
-                    duration: 130
+            if (dev.paired || dev.bonded) {
+                if (!dev.trusted)
+                    dev.trusted = true;
+                if (!dev.connected && dev.state !== BluetoothDeviceState.Connecting) {
+                    dev.connect();
+                    controlCenter.bluetoothInfoMessage = "Connecting to " + controlCenter.bluetoothDeviceName(dev) + "...";
                 }
             }
+        }
 
-            MouseArea {
-                anchors.fill: parent
-                enabled: controlCenter.bluetoothEnabled
-                onClicked: controlCenter.handleBluetoothDevicePressed(deviceCard.deviceObject)
+        function onBondedChanged() {
+            onPairedChanged();
+        }
+
+        function onPairingChanged() {
+            const dev = controlCenter.bluetoothPairAndConnectDevice;
+            if (!dev)
+                return;
+
+            if (!dev.pairing && !(dev.paired || dev.bonded)) {
+                controlCenter.bluetoothPairAndConnectPath = "";
+                controlCenter.bluetoothInfoMessage = "";
+                if (!controlCenter.bluetoothPairingActive)
+                    controlCenter.bluetoothError = "Pairing failed or was canceled.";
             }
+        }
 
-            Item {
-                anchors.fill: parent
-                anchors.margins: 12
+        function onConnectedChanged() {
+            const dev = controlCenter.bluetoothPairAndConnectDevice;
+            if (!dev)
+                return;
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.right: actionLabel.left
-                    anchors.rightMargin: 8
-                    text: controlCenter.bluetoothDeviceName(deviceCard.deviceObject)
-                    color: controlCenter.textPrimary
-                    font.pixelSize: 13
-                    font.family: controlCenter.textFontFamily
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    anchors.left: parent.left
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    anchors.rightMargin: forgetButton.visible ? 64 : 0
-                    text: controlCenter.bluetoothDeviceSubtitle(deviceCard.deviceObject)
-                    color: controlCenter.textSecondary
-                    font.pixelSize: 11
-                    font.family: controlCenter.textFontFamily
-                    elide: Text.ElideRight
-                }
-
-                Text {
-                    id: actionLabel
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    text: deviceCard.deviceObject.pairing
-                        ? "Pairing"
-                        : (deviceCard.deviceObject.connected
-                            ? "Disconnect"
-                            : ((deviceCard.deviceObject.paired || deviceCard.deviceObject.bonded) ? "Connect" : "Pair"))
-                    color: deviceCard.deviceObject.connected ? "#87b7ff" : "#8e8e93"
-                    font.pixelSize: 11
-                    font.family: controlCenter.textFontFamily
-                    font.weight: Font.DemiBold
-                }
-
-                Rectangle {
-                    id: forgetButton
-                    width: 46
-                    height: 18
-                    radius: 9
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    color: "#2c2c2e"
-                    visible: deviceCard.deviceObject.paired || deviceCard.deviceObject.bonded
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "Forget"
-                        color: "#d0d0d4"
-                        font.pixelSize: 9
-                        font.family: controlCenter.textFontFamily
-                        font.weight: Font.DemiBold
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: function(mouse) {
-                            mouse.accepted = true;
-                            controlCenter.forgetBluetoothDevice(deviceCard.deviceObject);
-                        }
-                    }
-                }
+            if (dev.connected) {
+                if (!dev.trusted)
+                    dev.trusted = true;
+                controlCenter.bluetoothPairAndConnectPath = "";
+                controlCenter.bluetoothInfoMessage = "";
+                controlCenter.bluetoothError = "";
             }
+        }
 
-            Connections {
-                target: deviceObject
+        function onStateChanged() {
+            const dev = controlCenter.bluetoothPairAndConnectDevice;
+            if (!dev)
+                return;
 
-                function onPairedChanged() {
-                    if (controlCenter.bluetoothPairAndConnectPath !== deviceCard.deviceObject.dbusPath)
-                        return;
-
-                    if (deviceCard.deviceObject.paired || deviceCard.deviceObject.bonded) {
-                        deviceCard.deviceObject.trusted = true;
-                        deviceCard.deviceObject.connect();
-                        controlCenter.bluetoothInfoMessage = "Connecting to " + controlCenter.bluetoothDeviceName(deviceCard.deviceObject) + "...";
-                    }
-                }
-
-                function onPairingChanged() {
-                    if (controlCenter.bluetoothPairAndConnectPath !== deviceCard.deviceObject.dbusPath)
-                        return;
-
-                    if (!deviceCard.deviceObject.pairing
-                            && !(deviceCard.deviceObject.paired || deviceCard.deviceObject.bonded)) {
-                        controlCenter.bluetoothPairAndConnectPath = "";
-                        controlCenter.bluetoothInfoMessage = "";
-                        if (!controlCenter.bluetoothPairingActive)
-                            controlCenter.bluetoothError = "Pairing failed or was canceled.";
-                    }
-                }
-
-                function onConnectedChanged() {
-                    if (controlCenter.bluetoothPairAndConnectPath !== deviceCard.deviceObject.dbusPath)
-                        return;
-
-                    if (deviceCard.deviceObject.connected) {
-                        controlCenter.bluetoothPairAndConnectPath = "";
-                        controlCenter.bluetoothInfoMessage = "";
-                        controlCenter.bluetoothError = "";
-                    }
-                }
+            if (dev.connected) {
+                controlCenter.bluetoothPairAndConnectPath = "";
+                controlCenter.bluetoothInfoMessage = "";
+                controlCenter.bluetoothError = "";
+            } else if (dev.state === BluetoothDeviceState.Disconnected
+                    && !dev.pairing
+                    && (dev.paired || dev.bonded)
+                    && controlCenter.bluetoothInfoMessage.indexOf("Connecting") === 0) {
+                controlCenter.bluetoothPairAndConnectPath = "";
+                controlCenter.bluetoothInfoMessage = "";
             }
         }
     }
@@ -1070,9 +1086,9 @@ Item {
                             radius: 2
                             width: (parent.width - 4) * (batteryCapacity / 100.0)
                             color: {
-                                if (batteryCapacity <= 10) return "#ff3b30";
-                                if (batteryCapacity <= 20) return "#ffcc00";
-                                return "#34c759";
+                                if (batteryCapacity <= 10) return "#88ffffff";
+                                if (batteryCapacity <= 20) return "#b8ffffff";
+                                return "#e6ffffff";
                             }
 
                             Behavior on width {
@@ -1110,7 +1126,9 @@ Item {
                     width: (connectivityCardsRow.width - connectivityCardsRow.spacing) / 2
                     height: connectivityCardsRow.height
                     radius: 20
-                    color: (wifiCardMouse.containsMouse || wifiPanelOpen) ? "#3a3a3d" : "#343437"
+                    color: (wifiCardMouse.containsMouse || wifiPanelOpen) ? cardFillActive : moduleColor
+                    border.width: 1
+                    border.color: wifiPanelOpen ? "#48ffffff" : "#26ffffff"
 
                     Behavior on color {
                         ColorAnimation {
@@ -1144,7 +1162,7 @@ Item {
                         width: 34
                         height: 20
                         radius: 10
-                        color: wifiEnabled ? "#34c759" : "#63656c"
+                        color: wifiEnabled ? "#5cffffff" : "#24ffffff"
 
                         Behavior on color {
                             ColorAnimation {
@@ -1235,7 +1253,9 @@ Item {
                     width: (connectivityCardsRow.width - connectivityCardsRow.spacing) / 2
                     height: connectivityCardsRow.height
                     radius: 20
-                    color: (bluetoothCardMouse.containsMouse || bluetoothPanelOpen) ? "#3a3a3d" : "#343437"
+                    color: (bluetoothCardMouse.containsMouse || bluetoothPanelOpen) ? cardFillActive : moduleColor
+                    border.width: 1
+                    border.color: bluetoothPanelOpen ? "#48ffffff" : "#26ffffff"
 
                     Behavior on color {
                         ColorAnimation {
@@ -1269,7 +1289,7 @@ Item {
                         width: 34
                         height: 20
                         radius: 10
-                        color: bluetoothEnabled ? "#34c759" : "#63656c"
+                        color: bluetoothEnabled ? "#5cffffff" : "#24ffffff"
 
                         Behavior on color {
                             ColorAnimation {
@@ -1357,215 +1377,170 @@ Item {
             }
         }
 
-        Rectangle {
-            id: brightnessCard
+        // ── Utility toggles (Power Profile, Screen Rec, Night Light) ─────────
+        Row {
+            id: utilityRow
             width: parent.width
-            height: 76
-            radius: 24
-            color: brightnessArea.containsMouse ? moduleHover : moduleColor
+            height: 62
+            spacing: 8
 
-            Behavior on color {
-                ColorAnimation {
-                    duration: 130
+            // Power Profile
+            Rectangle {
+                id: powerProfileCard
+                width: (utilityRow.width - utilityRow.spacing * 2) / 3
+                height: utilityRow.height
+                radius: 18
+                color: powerProfileMouse.containsMouse ? moduleHover : moduleColor
+                border.width: 1
+                border.color: powerProfileName === "performance" ? "#55ffffff" : "#26ffffff"
+
+                Behavior on color { ColorAnimation { duration: 120 } }
+
+                MouseArea {
+                    id: powerProfileMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: controlCenter.cyclePowerProfile()
+                }
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 3
+                    width: parent.width - 14
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: powerProfileName === "performance" ? "󰓅" : (powerProfileName === "quiet" || powerProfileName === "cool" ? "󰌪" : "󰾅")
+                        color: textPrimary
+                        font.pixelSize: 16
+                        font.family: iconFontFamily
+                    }
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Power"
+                        color: textPrimary
+                        font.pixelSize: 11
+                        font.family: textFontFamily
+                        font.weight: Font.DemiBold
+                    }
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: powerProfileName.charAt(0).toUpperCase() + powerProfileName.slice(1)
+                        color: textSecondary
+                        font.pixelSize: 10
+                        font.family: textFontFamily
+                        elide: Text.ElideRight
+                    }
                 }
             }
 
-            Item {
-                anchors.fill: parent
-                anchors.margins: 12
+            // Screen Recording
+            Rectangle {
+                id: screenRecCard
+                width: (utilityRow.width - utilityRow.spacing * 2) / 3
+                height: utilityRow.height
+                radius: 18
+                color: isScreenRecording
+                    ? "#34ffffff"
+                    : (screenRecMouse.containsMouse ? moduleHover : moduleColor)
+                border.width: 1
+                border.color: isScreenRecording ? "#66ffffff" : "#26ffffff"
 
-                Text {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    text: "Display"
-                    color: textPrimary
-                    font.pixelSize: 13
-                    font.family: textFontFamily
-                    font.weight: Font.DemiBold
+                Behavior on color { ColorAnimation { duration: 120 } }
+
+                MouseArea {
+                    id: screenRecMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: controlCenter.toggleScreenRecording()
                 }
 
-                Rectangle {
-                    id: brightnessTrack
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 22
-                    radius: 11
-                    color: trackColor
-                    clip: true
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 3
+                    width: parent.width - 14
 
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 10
-                        width: 18
-                        height: 18
-                        radius: 9
-                        color: "transparent"
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: UserConfig.controlCenterIcons["brightness"]
-                            color: textSecondary
-                            font.pixelSize: 13
-                            font.family: iconFontFamily
-                        }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "󰑊"
+                        color: isScreenRecording ? "#ffffff" : "#d4d4d8"
+                        font.pixelSize: 16
+                        font.family: iconFontFamily
                     }
 
-                    Rectangle {
-                        id: brightnessFill
-                        width: controlCenter.displayedBrightness <= 0.001
-                            ? 0
-                            : Math.max(34, Math.min(brightnessTrack.width, brightnessTrack.width * controlCenter.displayedBrightness + 1))
-                        height: parent.height
-                        radius: parent.radius
-                        color: "#f5f5f7"
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Screen Rec"
+                        color: textPrimary
+                        font.pixelSize: 11
+                        font.family: textFontFamily
+                        font.weight: Font.DemiBold
                     }
 
-                    Rectangle {
-                        id: brightnessKnob
-                        x: Math.max(0, Math.min(parent.width - width, parent.width * displayedBrightness - width / 2))
-                        y: -1
-                        width: controlCenter.sliderKnobSize
-                        height: controlCenter.sliderKnobSize
-                        radius: 12
-                        color: "#ffffff"
-                        visible: true
-                    }
-
-                    MouseArea {
-                        id: brightnessArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-
-                        function update(mouseX) {
-                            controlCenter.queueBrightness(controlCenter.clamp01(mouseX / width));
-                        }
-
-                        onPressed: function(mouse) {
-                            if (controlCenter.sliderIntroPending) {
-                                sliderIntroTimer.stop();
-                                controlCenter.sliderIntroPending = false;
-                                controlCenter.displayedBrightness = controlCenter.localBrightness;
-                                controlCenter.displayedVolume = controlCenter.localVolume;
-                            }
-                            update(mouse.x);
-                        }
-                        onPositionChanged: function(mouse) {
-                            if (pressed) update(mouse.x);
-                        }
-                        onReleased: {
-                            brightnessApplyTimer.stop();
-                            controlCenter.flushBrightness(true);
-                        }
-                        onCanceled: brightnessGetter.exec(["brightnessctl", "-m"])
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: isScreenRecording ? "Recording" : "Ready"
+                        color: isScreenRecording ? "#f5f5f7" : textSecondary
+                        font.pixelSize: 10
+                        font.family: textFontFamily
                     }
                 }
             }
-        }
 
-        Rectangle {
-            id: volumeCard
-            width: parent.width
-            height: 76
-            radius: 24
-            color: volumeArea.containsMouse ? moduleHover : moduleColor
+            // Night Light
+            Rectangle {
+                id: nightLightCard
+                width: (utilityRow.width - utilityRow.spacing * 2) / 3
+                height: utilityRow.height
+                radius: 18
+                color: nightLightActive
+                    ? "#34ffffff"
+                    : (nightLightMouse.containsMouse ? moduleHover : moduleColor)
+                border.width: 1
+                border.color: nightLightActive ? "#66ffffff" : "#26ffffff"
 
-            Behavior on color {
-                ColorAnimation {
-                    duration: 130
-                }
-            }
+                Behavior on color { ColorAnimation { duration: 120 } }
 
-            Item {
-                anchors.fill: parent
-                anchors.margins: 12
-
-                Text {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    text: "Sound"
-                    color: textPrimary
-                    font.pixelSize: 13
-                    font.family: textFontFamily
-                    font.weight: Font.DemiBold
+                MouseArea {
+                    id: nightLightMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: controlCenter.toggleNightLight()
                 }
 
-                Rectangle {
-                    id: volumeTrack
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 22
-                    radius: 11
-                    color: trackColor
-                    clip: true
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 3
+                    width: parent.width - 14
 
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 10
-                        width: 18
-                        height: 18
-                        radius: 9
-                        color: "transparent"
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: UserConfig.controlCenterIcons["volume"]
-                            color: textSecondary
-                            font.pixelSize: 13
-                            font.family: iconFontFamily
-                        }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "󰖔"
+                        color: nightLightActive ? "#ffffff" : "#d4d4d8"
+                        font.pixelSize: 16
+                        font.family: iconFontFamily
                     }
 
-                    Rectangle {
-                        id: volumeFill
-                        width: controlCenter.displayedVolume <= 0.001
-                            ? 0
-                            : Math.max(34, Math.min(volumeTrack.width, volumeTrack.width * controlCenter.displayedVolume + 1))
-                        height: parent.height
-                        radius: parent.radius
-                        color: "#f5f5f7"
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Night Light"
+                        color: textPrimary
+                        font.pixelSize: 11
+                        font.family: textFontFamily
+                        font.weight: Font.DemiBold
                     }
 
-                    Rectangle {
-                        id: volumeKnob
-                        x: Math.max(0, Math.min(parent.width - width, parent.width * displayedVolume - width / 2))
-                        y: -1
-                        width: controlCenter.sliderKnobSize
-                        height: controlCenter.sliderKnobSize
-                        radius: 12
-                        color: "#ffffff"
-                        visible: true
-                    }
-
-                    MouseArea {
-                        id: volumeArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-
-                        function update(mouseX) {
-                            controlCenter.queueVolume(controlCenter.clamp01(mouseX / width));
-                        }
-
-                        onPressed: function(mouse) {
-                            if (controlCenter.sliderIntroPending) {
-                                sliderIntroTimer.stop();
-                                controlCenter.sliderIntroPending = false;
-                                controlCenter.displayedBrightness = controlCenter.localBrightness;
-                                controlCenter.displayedVolume = controlCenter.localVolume;
-                            }
-                            update(mouse.x);
-                        }
-                        onPositionChanged: function(mouse) {
-                            if (pressed) update(mouse.x);
-                        }
-                        onReleased: {
-                            volumeApplyTimer.stop();
-                            controlCenter.flushVolume(true);
-                        }
-                        onCanceled: volumeGetter.exec(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: nightLightActive ? "On" : "Off"
+                        color: nightLightActive ? "#f5f5f7" : textSecondary
+                        font.pixelSize: 10
+                        font.family: textFontFamily
                     }
                 }
             }
@@ -1585,13 +1560,15 @@ Item {
                     width:  (actionRow.width - 24) / 4
                     height: 44
                     radius: 14
-                    color: btnMouse.containsMouse ? Qt.rgba(1,1,1,0.1) : Qt.rgba(1,1,1,0.05)
+                    color: btnMouse.containsMouse ? "#28ffffff" : "#16ffffff"
+                    border.width: 1
+                    border.color: btnMouse.containsMouse ? "#40ffffff" : "#22ffffff"
                     Behavior on color { ColorAnimation { duration: 120 } }
 
                     Text {
                         anchors.centerIn: parent
                         text:  modelData.icon
-                        color: "#cdd6f4"
+                        color: "#f5f5f7"
                         font.pixelSize: 18
                         font.family:    controlCenter.iconFontFamily
                     }

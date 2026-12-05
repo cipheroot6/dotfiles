@@ -24,7 +24,7 @@ PanelWindow {
         if (popupVisible) todoModel.reload();
     }
 
-    anchors { top: true; left: true; right: true }
+    anchors { top: true; left: true; right: true; bottom: root.popupVisible }
     exclusiveZone: -1
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: popupVisible
@@ -120,7 +120,7 @@ PanelWindow {
     MouseArea {
         anchors.fill: parent
         enabled: root.popupVisible
-        onClicked: root.popupVisible = false
+        onPressed: root.popupVisible = false
         z: -1
     }
 

@@ -40,8 +40,19 @@ PanelWindow {
             return false;
 
         const s = islandContainer.islandState;
-        const islandExpanded = s === "expanded" || s === "control_center";
-        return islandExpanded || root.wifiConnectivityDetailOpen || root.bluetoothConnectivityDetailOpen || root.calendarOpen;
+        const islandExpanded = s === "expanded"
+            || s === "control_center"
+            || s === "stopwatch"
+            || s === "timer"
+            || s === "pomodoro"
+            || s === "clipboard"
+            || s === "dropzone"
+            || s === "volume_mixer";
+        return islandExpanded
+            || root.wifiConnectivityDetailOpen
+            || root.bluetoothConnectivityDetailOpen
+            || root.calendarOpen
+            || root.appLauncherOpen;
     }
     readonly property bool anyActiveUiHovered: {
         const capsuleHovered = typeof capsuleHoverHandler !== "undefined" && capsuleHoverHandler && capsuleHoverHandler.hovered;
@@ -368,6 +379,7 @@ PanelWindow {
         root.wifiConnectivityDetailOpen = false;
         root.bluetoothConnectivityDetailOpen = false;
         root.setCalendarVisible(false);
+        root.setAiPromptVisible(false);
         root.setAppLauncherVisible(false);
     }
 
@@ -2532,8 +2544,8 @@ PanelWindow {
             id: mainCapsule
 
             property int morphDuration: 400
-            property real outlineWidth: root.overviewContentVisible ? 1 : 0
-            property color outlineColor: root.overviewContentVisible ? root.overviewCapsuleBorderColor : "#00000000"
+            property real outlineWidth: root.overviewContentVisible ? 1 : 1.2
+            property color outlineColor: root.overviewContentVisible ? root.overviewCapsuleBorderColor : "#3affffff"
             property real displayedWidth: baseTargetWidth
             readonly property real baseTargetWidth: {
                 if (root.overviewVisible)
@@ -2594,7 +2606,7 @@ PanelWindow {
 
                 switch (islandContainer.islandState) {
                 case "control_center":
-                    return 390;
+                    return 288;
                 case "stopwatch":
                     return 126;
                 case "timer":
@@ -2661,7 +2673,7 @@ PanelWindow {
 
             z: 5
             visible: !root.shouldHideClockPill
-            color: root.overviewContentVisible ? root.overviewCapsuleColor : "black"
+            color: root.overviewContentVisible ? root.overviewCapsuleColor : "#c40d111a"
             y: 4
             anchors.horizontalCenter: parent.horizontalCenter
             clip: true
@@ -2680,23 +2692,43 @@ PanelWindow {
                 id: capsuleHoverHandler
             }
 
+            // Liquid glass vertical refraction sheen
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                opacity: root.overviewContentVisible ? 0.35 : 1
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#26ffffff" }
+                    GradientStop { position: 0.38; color: "#08ffffff" }
+                    GradientStop { position: 0.72; color: "#02ffffff" }
+                    GradientStop { position: 1.0; color: "#12ffffff" }
+                }
+            }
+
+            // Top specular catchlight rim
+            Rectangle {
+                anchors.top: parent.top
+                anchors.topMargin: 1
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.max(0, parent.width - parent.radius * 1.1)
+                height: 1
+                opacity: root.overviewContentVisible ? 0.4 : 0.9
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "#00ffffff" }
+                    GradientStop { position: 0.5; color: "#5cffffff" }
+                    GradientStop { position: 1.0; color: "#00ffffff" }
+                }
+            }
+
+            // Inner specular bezel ring
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: 1
                 radius: Math.max(parent.radius - 1, 0)
                 color: "transparent"
                 border.width: 1
-                border.color: "#12ffffff"
-                opacity: root.overviewContentVisible ? 1 : 0
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: root.overviewContentVisible ? 260 : 140
-                        easing.type: Easing.InOutQuad
-                    }
-
-                }
-
+                border.color: root.overviewContentVisible ? "#14ffffff" : "#22ffffff"
             }
 
             MouseArea {

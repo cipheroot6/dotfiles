@@ -30,16 +30,16 @@ Item {
     property string iconFontFamily: UserConfig.iconFontFamily
     property real presentationProgress: 1.0
 
-    // ── Theme colours (mirrors ControlCenterLayer) ────────────────────────
-    readonly property color panelBg:        "#000000"
-    readonly property color moduleColor:    "#1c1c1e"
-    readonly property color moduleHover:    "#2a2a2d"
-    readonly property color trackColor:     "#2c2c2e"
+    // ── Theme colours (Liquid Glass) ───────────────────────────────────────
+    readonly property color panelBg:        "#c40d111a"
+    readonly property color moduleColor:    "#18ffffff"
+    readonly property color moduleHover:    "#26ffffff"
+    readonly property color trackColor:     "#22ffffff"
     readonly property color textPrimary:    "#f5f5f7"
-    readonly property color textSecondary:  "#8e8e93"
-    readonly property color cardAccent:     "#0a84ff"
-    readonly property color saturdayColor:  "#5ac8fa"
-    readonly property color sundayColor:    "#ff453a"
+    readonly property color textSecondary:  "#a8acb5"
+    readonly property color cardAccent:     "#f5f5f7"
+    readonly property color saturdayColor:  "#d4d4d8"
+    readonly property color sundayColor:    "#d4d4d8"
 
     // ── Calendar state ────────────────────────────────────────────────────
     property var today: new Date()
@@ -114,6 +114,35 @@ Item {
         anchors.fill: parent
         radius: 28
         color: panelBg
+        border.width: 1.2
+        border.color: "#3affffff"
+        clip: true
+
+        // Liquid glass vertical refraction sheen
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#24ffffff" }
+                GradientStop { position: 0.38; color: "#08ffffff" }
+                GradientStop { position: 1.0; color: "#10ffffff" }
+            }
+        }
+
+        // Top specular catchlight rim
+        Rectangle {
+            anchors.top: parent.top
+            anchors.topMargin: 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.max(0, parent.width - parent.radius * 1.1)
+            height: 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "#00ffffff" }
+                GradientStop { position: 0.5; color: "#5cffffff" }
+                GradientStop { position: 1.0; color: "#00ffffff" }
+            }
+        }
 
         // Prevent clicks on the panel background from propagating to dismissArea
         MouseArea {
@@ -128,7 +157,7 @@ Item {
             radius: parent.radius - 1
             color: "transparent"
             border.width: 1
-            border.color: "#1fffffff"
+            border.color: "#1effffff"
         }
 
         Column {
@@ -149,7 +178,7 @@ Item {
                     width: todayChipText.implicitWidth + 16
                     height: 24
                     radius: 12
-                    color: todayChipMouse.containsMouse ? "#1e1e21" : "#141416"
+                    color: todayChipMouse.containsMouse ? moduleHover : moduleColor
                     border.width: 1
                     border.color: "#2affffff"
 
@@ -334,7 +363,7 @@ Item {
 
                             color: {
                                 if (cellType !== "curr") return "transparent";
-                                if (isToday) return cardAccent;
+                                if (isToday) return "#40ffffff";
                                 if (isSelected) return moduleHover;
                                 if (hovered) return "#18ffffff";
                                 return "transparent";
