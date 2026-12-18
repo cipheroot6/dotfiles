@@ -21,31 +21,40 @@ def get_status():
     except Exception:
         print(json.dumps({"enabled": False}))
 
-def get_networks():
+def split_terse_fields(line):
+    fields = []
+    current = []
+    escaped = False
+    for ch in line:
+        if escaped:
+            current.append(ch)
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif ch == ":":
+            fields.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+    fields.append("".join(current))
+    return fields
+
+
+def get_networks(rescan=False):
     try:
-        out = subprocess.check_output(["nmcli", "-t", "-f", "active,ssid,signal,security", "dev", "wifi"], text=True)
+        cmd = ["nmcli", "-t", "-f", "active,ssid,signal,security", "dev", "wifi", "list"]
+        if rescan:
+            cmd.extend(["--rescan", "yes"])
+        out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL)
         networks = []
         seen_ssids = set()
         for line in out.splitlines():
-            # Handle potential escaping in SSID by splitting from the right or using maxsplit if needed
-            # Actually nmcli -t escapes colons in SSID with backslashes.
-            # Easiest way is to split carefully. But simple split works for most SSIDs without colons.
-            parts = line.split(":")
+            parts = split_terse_fields(line)
             if len(parts) >= 4:
                 active = parts[0]
-                ssid = parts[1]
-                # If SSID contained colons, it might be split into more parts, but usually it doesn't.
-                # Just to be safe, let's reverse split or similar, but for now simple split:
-                if len(parts) > 4:
-                    sec = ":".join(parts[-1:])
-                    signal = parts[-2]
-                    ssid = ":".join(parts[1:-2])
-                else:
-                    signal = parts[2]
-                    sec = parts[3]
-                
-                # strip backslashes if any
-                ssid = ssid.replace('\\:', ':')
+                sec = parts[-1]
+                signal = parts[-2]
+                ssid = ":".join(parts[1:-2])
 
                 if not ssid or ssid in seen_ssids:
                     continue
@@ -60,27 +69,37 @@ def get_networks():
     except Exception:
         print(json.dumps([]))
 
-def connect(ssid, password=None):
+
+def run_nmcli_action(args):
     try:
-        if password:
-            subprocess.run(["nmcli", "dev", "wifi", "connect", ssid, "password", password])
+        res = subprocess.run(args, capture_output=True, text=True)
+        if res.returncode == 0:
+            print(json.dumps({"ok": True}))
         else:
-            subprocess.run(["nmcli", "dev", "wifi", "connect", ssid])
-    except Exception:
-        pass
+            err = (res.stderr or res.stdout or "Command failed").strip()
+            print(json.dumps({"ok": False, "error": err}))
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+
+
+def connect(ssid, password=None):
+    if not ssid:
+        print(json.dumps({"ok": False, "error": "Missing SSID."}))
+        return
+    cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+    if password:
+        cmd.extend(["password", password])
+    run_nmcli_action(cmd)
+
 
 def disconnect():
-    try:
-        dev = get_wifi_device()
-        subprocess.run(["nmcli", "dev", "disconnect", dev])
-    except Exception:
-        pass
+    dev = get_wifi_device()
+    run_nmcli_action(["nmcli", "dev", "disconnect", dev])
+
 
 def toggle(state):
-    try:
-        subprocess.run(["nmcli", "radio", "wifi", state])
-    except Exception:
-        pass
+    run_nmcli_action(["nmcli", "radio", "wifi", state])
+
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:
@@ -88,7 +107,7 @@ if __name__ == "__main__":
         if cmd == "status":
             get_status()
         elif cmd == "networks":
-            get_networks()
+            get_networks(rescan="--rescan" in sys.argv[2:])
         elif cmd == "connect":
             ssid = sys.argv[2] if len(sys.argv) > 2 else ""
             pwd = sys.argv[3] if len(sys.argv) > 3 else None

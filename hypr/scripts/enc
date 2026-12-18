@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+if [[ -z "${1:-}" ]]; then
+  echo "Usage: enc <file_or_folder>"
+  exit 1
+fi
+
+INPUT="$1"
+if [[ ! -e "$INPUT" ]]; then
+  echo "❌ '$INPUT' does not exist"
+  exit 1
+fi
+
+OUTPUT="$(basename "$INPUT").tar.gz.gpg"
+
+if ! command -v pv >/dev/null 2>&1; then
+  echo "❌ 'pv' not found. Install it (sudo pacman -S pv / apt install pv)"
+  exit 1
+fi
+
+SIZE=$(du -sb "$INPUT" | awk '{print $1}')
+
+echo "🔐 Encrypting '$INPUT' → '$OUTPUT'"
+
+if tar -cf - "$INPUT" | pv -s "$SIZE" | gzip | gpg -c -o "$OUTPUT"; then
+  echo "✅ Encrypted: $OUTPUT"
+else
+  rm -f "$OUTPUT"
+  echo "❌ Encryption failed"
+  exit 1
+fi

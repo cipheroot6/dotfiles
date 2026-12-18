@@ -10,3 +10,10 @@ hl.monitor({
     position = "auto",
     scale    = "auto",
 })
+
+-- Render XWayland apps (e.g. VirtualBox) at native resolution instead of upscaling
+hl.config({
+    xwayland = {
+        force_zero_scaling = true,
+    },
+})

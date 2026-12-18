@@ -1,5 +1,5 @@
 import QtQuick
-import TideIsland 1.0
+import DynamicIslandConfig 1.0
 
 Rectangle {
     id: pagePanel

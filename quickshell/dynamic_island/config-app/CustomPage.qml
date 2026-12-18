@@ -1,6 +1,7 @@
-import TideIsland 1.0
+pragma ComponentBehavior: Bound
+
+import DynamicIslandConfig 1.0
 import QtQuick
-import QtQuick.Controls
 
 Rectangle {
     id: root
@@ -321,10 +322,12 @@ Rectangle {
                     model: root.componentDefinitions
 
                     PreviewChip {
-                        itemId: modelData.itemId
+                        id: paletteChip
+                        required property var modelData
+                        itemId: paletteChip.modelData.itemId
                         fromSelection: false
                         selectedIndex: -1
-                        paletteDisabled: root.containsSelected(modelData.itemId)
+                        paletteDisabled: root.containsSelected(paletteChip.modelData.itemId)
                     }
                 }
             }
@@ -340,7 +343,7 @@ Rectangle {
                 id: islandPreview
 
                 readonly property real wantedWidth: selectedModel.count > 0
-                    ? selectedContentWidth(root.dragFromSelection ? root.dragSelectedIndex : -1) + 46
+                    ? root.selectedContentWidth(root.dragFromSelection ? root.dragSelectedIndex : -1) + 46
                     : 220
 
                 anchors.centerIn: parent
@@ -381,7 +384,10 @@ Rectangle {
                         Item {
                             id: selectedSlot
 
-                            width: root.isDraggingSelection(index) ? 0 : selectedChip.width
+                            required property int index
+                            required property string itemId
+
+                            width: root.isDraggingSelection(selectedSlot.index) ? 0 : selectedChip.width
                             height: selectedChip.height
 
                             Behavior on width {
@@ -394,9 +400,9 @@ Rectangle {
                             PreviewChip {
                                 id: selectedChip
 
-                                itemId: model.itemId
+                                itemId: selectedSlot.itemId
                                 fromSelection: true
-                                selectedIndex: index
+                                selectedIndex: selectedSlot.index
                             }
                         }
                     }
@@ -428,16 +434,16 @@ Rectangle {
         property bool floating: false
         property bool interactive: true
         property int selectedIndex: -1
-        readonly property string chipKind: root.previewKind(itemId)
-        readonly property string chipText: root.previewText(itemId)
-        readonly property string chipIcon: root.previewIcon(itemId)
-        readonly property bool draggable: interactive && (fromSelection || !paletteDisabled)
+        readonly property string chipKind: root.previewKind(chip.itemId)
+        readonly property string chipText: root.previewText(chip.itemId)
+        readonly property string chipIcon: root.previewIcon(chip.itemId)
+        readonly property bool draggable: chip.interactive && (chip.fromSelection || !chip.paletteDisabled)
         readonly property bool hiddenByDrag: root.dragActive
-            && root.dragItemId === itemId
-            && root.dragFromSelection === fromSelection
-            && (!fromSelection || root.dragSelectedIndex === selectedIndex)
+            && root.dragItemId === chip.itemId
+            && root.dragFromSelection === chip.fromSelection
+            && (!chip.fromSelection || root.dragSelectedIndex === chip.selectedIndex)
 
-        width: root.previewWidth(itemId)
+        width: root.previewWidth(chip.itemId)
         height: 34
         radius: 6
         color: !chip.fromSelection && chip.draggable && chipMouse.containsMouse
@@ -445,8 +451,8 @@ Rectangle {
             : "transparent"
         border.width: !chip.fromSelection && chip.draggable ? 1 : 0
         border.color: chipMouse.containsMouse ? Theme.inputHoverBorderColor : Theme.inputBorderColor
-        opacity: hiddenByDrag ? 0 : (paletteDisabled ? 0.34 : 1)
-        z: root.dragActive && hiddenByDrag ? 0 : 1
+        opacity: chip.hiddenByDrag ? 0 : (chip.paletteDisabled ? 0.34 : 1)
+        z: root.dragActive && chip.hiddenByDrag ? 0 : 1
 
         Behavior on color { ColorAnimation { duration: Theme.animationDuration } }
         Behavior on border.color { ColorAnimation { duration: Theme.animationDuration } }
@@ -597,8 +603,10 @@ Rectangle {
                 model: cavaPreview.levels
 
                 Rectangle {
+                    id: cavaBar
+                    required property real modelData
                     width: 4
-                    height: Math.max(5, Math.round(cavaPreview.height * modelData))
+                    height: Math.max(5, Math.round(cavaPreview.height * cavaBar.modelData))
                     radius: 2
                     anchors.verticalCenter: parent.verticalCenter
                     color: cavaPreview.barColor

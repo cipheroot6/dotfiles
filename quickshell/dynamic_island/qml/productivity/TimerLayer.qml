@@ -1,11 +1,5 @@
 import QtQuick
-import IslandBackend
 import Quickshell.Io
-import "../core"
-import "../island"
-import "../controlcenter"
-import "../workspace"
-import "../extras"
 
 
 Item {

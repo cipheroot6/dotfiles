@@ -1,11 +1,8 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import Quickshell.Bluetooth
 import IslandBackend
-import "../core"
-import "../island"
-import "../productivity"
-import "../workspace"
-import "../extras"
+import Quickshell.Bluetooth
 
 
 Item {
@@ -69,9 +66,9 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 28
-        color: "#c40d111a"
+        color: "#960b0f18"
         border.width: 1.2
-        border.color: "#3affffff"
+        border.color: "#52ffffff"
         clip: true
 
         // Liquid glass vertical refraction sheen
@@ -79,9 +76,11 @@ Item {
             anchors.fill: parent
             radius: parent.radius
             gradient: Gradient {
-                GradientStop { position: 0.0; color: "#24ffffff" }
-                GradientStop { position: 0.35; color: "#08ffffff" }
-                GradientStop { position: 1.0; color: "#10ffffff" }
+                GradientStop { position: 0.0; color: "#38ffffff" }
+                GradientStop { position: 0.22; color: "#16ffffff" }
+                GradientStop { position: 0.55; color: "#03ffffff" }
+                GradientStop { position: 0.82; color: "#05ffffff" }
+                GradientStop { position: 1.0; color: "#1affffff" }
             }
         }
 
@@ -92,7 +91,7 @@ Item {
             radius: Math.max(parent.radius - 1, 0)
             color: "transparent"
             border.width: 1
-            border.color: "#1effffff"
+            border.color: "#2cffffff"
         }
 
         // Prevent clicks on the panel background from propagating to dismissArea
@@ -130,6 +129,43 @@ Item {
                 font.pixelSize: 15
                 font.family: root.heroFontFamily
                 font.weight: Font.Bold
+            }
+
+            Rectangle {
+                id: wifiScanButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: 24
+                width: wifiScanLabel.implicitWidth + 18
+                radius: 12
+                visible: root.isWifi && root.provider && root.provider.wifiSupported && root.provider.wifiAvailable && root.provider.wifiEnabled
+                color: wifiScanMouse.pressed
+                    ? "#3a3a3e"
+                    : (wifiScanMouse.containsMouse ? "#2c2c30" : "#242428")
+
+                readonly property bool isScanning: !!(root.provider && root.provider.wifiListRunning)
+
+                Text {
+                    id: wifiScanLabel
+                    anchors.centerIn: parent
+                    text: wifiScanButton.isScanning ? "Scanning" : "Scan"
+                    color: "#f5f5f7"
+                    font.pixelSize: 11
+                    font.family: root.textFontFamily
+                    font.weight: Font.DemiBold
+                }
+
+                MouseArea {
+                    id: wifiScanMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    enabled: root.provider && !wifiScanButton.isScanning
+                    onClicked: {
+                        if (root.provider)
+                            root.provider.requestWifiListRefresh(true);
+                    }
+                }
             }
 
             Rectangle {
@@ -383,7 +419,7 @@ Item {
                                 text: root.provider && root.provider.bluetoothPairingNumericInput
                                     ? "Passkey"
                                     : "PIN"
-                                color: "#7f828a"
+                                color: "#adb1bb"
                                 font.pixelSize: 11
                                 font.family: root.textFontFamily
                                 visible: bluetoothSecretField.text.length === 0 && !bluetoothSecretField.activeFocus
@@ -436,7 +472,7 @@ Item {
                                 text: root.provider && root.provider.bluetoothPairingRequiresConfirmation
                                     ? "Confirm"
                                     : "Pair"
-                                color: "#ffffff"
+                                color: "#0d111a"
                                 font.pixelSize: 11
                                 font.family: root.textFontFamily
                                 font.weight: Font.DemiBold
@@ -530,7 +566,7 @@ Item {
                             anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             text: "Password"
-                            color: "#7f828a"
+                            color: "#adb1bb"
                             font.pixelSize: 11
                             font.family: root.textFontFamily
                             visible: root.provider && root.provider.wifiPendingPasswordValue.length === 0 && !wifiPasswordField.activeFocus
@@ -581,7 +617,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: "Join"
-                            color: "#ffffff"
+                            color: "#0d111a"
                             font.pixelSize: 11
                             font.family: root.textFontFamily
                             font.weight: Font.DemiBold
@@ -668,11 +704,20 @@ Item {
                     model: root.isWifi && root.provider ? root.provider.wifiNetworks : null
 
                     delegate: Rectangle {
+                        id: wifiDelegate
+                        required property string ssid
+                        required property string displayName
+                        required property int signal
+                        required property bool secure
+                        required property bool savedConnection
+                        required property bool connected
+                        required property string type
+
                         width: contentColumn.width
                         height: visible ? 52 : 0
                         radius: 14
                         color: "transparent"
-                        visible: root.wifiEntryVisible(modelData.connected)
+                        visible: root.wifiEntryVisible(wifiDelegate.connected)
                         clip: true
 
                         MouseArea {
@@ -684,7 +729,15 @@ Item {
                                 && !root.provider.wifiBusy
                             onClicked: {
                                 if (!root.provider) return;
-                                root.provider.connectWifiNetwork(modelData);
+                                root.provider.connectWifiNetwork({
+                                    "ssid": wifiDelegate.ssid,
+                                    "displayName": wifiDelegate.displayName,
+                                    "signal": wifiDelegate.signal,
+                                    "secure": wifiDelegate.secure,
+                                    "savedConnection": wifiDelegate.savedConnection,
+                                    "connected": wifiDelegate.connected,
+                                    "type": wifiDelegate.type
+                                });
                             }
                         }
 
@@ -696,7 +749,7 @@ Item {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.provider ? root.provider.wifiGlyph : ""
-                                color: modelData.connected ? "#f5f5f7" : "#868991"
+                                color: wifiDelegate.connected ? "#f5f5f7" : "#b4b8c2"
                                 font.pixelSize: 14
                                 font.family: root.iconFontFamily
                             }
@@ -707,7 +760,7 @@ Item {
                                 anchors.top: parent.top
                                 anchors.right: rightInfo.left
                                 anchors.rightMargin: 8
-                                text: modelData.name
+                                text: wifiDelegate.displayName
                                 color: "#f5f5f7"
                                 font.pixelSize: 12
                                 font.family: root.textFontFamily
@@ -721,7 +774,9 @@ Item {
                                 anchors.bottom: parent.bottom
                                 anchors.right: rightInfo.left
                                 anchors.rightMargin: 8
-                                text: modelData.security !== 0 ? "Secure network" : "Open network"
+                                text: wifiDelegate.savedConnection
+                                    ? "Saved"
+                                    : (wifiDelegate.secure ? "Secure network" : "Open network")
                                 color: "#9b9da4"
                                 font.pixelSize: 10
                                 font.family: root.textFontFamily
@@ -735,19 +790,19 @@ Item {
                                 spacing: 6
 
                                 Text {
-                                    text: Math.round(modelData.signalStrength) + "%"
+                                    text: Math.round(wifiDelegate.signal) + "%"
                                     color: "#f0f0f3"
                                     font.pixelSize: 11
                                     font.family: root.textFontFamily
-                                    visible: modelData.signalStrength >= 0
+                                    visible: wifiDelegate.signal >= 0
                                 }
 
                                 Text {
                                     text: ""
-                                    color: "#8f9198"
+                                    color: "#b4b8c2"
                                     font.pixelSize: 11
                                     font.family: root.iconFontFamily
-                                    visible: modelData.security !== 0
+                                    visible: wifiDelegate.secure
                                 }
                             }
                         }
@@ -790,18 +845,20 @@ Item {
                             model: root.provider ? root.provider.bluetoothDeviceValues || [] : []
 
                             delegate: Rectangle {
+                                id: btConnectedDelegate
+                                required property var modelData
                                 width: btConnectedSection.width
                                 height: visible ? 52 : 0
                                 radius: 14
-                                color: "transparent"
-                                visible: root.bluetoothDeviceVisible(modelData, "connected")
+                                color: StyleTokens.transparent
+                                visible: root.bluetoothDeviceVisible(btConnectedDelegate.modelData, "connected")
 
                                 MouseArea {
                                     anchors.fill: parent
                                     enabled: root.provider && root.provider.bluetoothEnabled
                                     onClicked: {
                                         if (root.provider)
-                                            root.provider.handleBluetoothDevicePressed(modelData);
+                                            root.provider.handleBluetoothDevicePressed(btConnectedDelegate.modelData);
                                     }
                                 }
 
@@ -813,7 +870,7 @@ Item {
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: root.provider ? root.provider.bluetoothGlyph : ""
-                                        color: "#f5f5f7"
+                                        color: StyleTokens.textPrimary
                                         font.pixelSize: 14
                                         font.family: root.iconFontFamily
                                     }
@@ -824,8 +881,8 @@ Item {
                                         anchors.top: parent.top
                                         anchors.right: parent.right
                                         anchors.rightMargin: 24
-                                        text: root.provider ? root.provider.bluetoothDeviceName(modelData) : ""
-                                        color: "#f5f5f7"
+                                        text: root.provider ? root.provider.bluetoothDeviceName(btConnectedDelegate.modelData) : ""
+                                        color: StyleTokens.textPrimary
                                         font.pixelSize: 12
                                         font.family: root.textFontFamily
                                         font.weight: Font.DemiBold
@@ -839,7 +896,7 @@ Item {
                                         anchors.right: parent.right
                                         anchors.rightMargin: 24
                                         text: "Connected"
-                                        color: "#9b9da4"
+                                        color: StyleTokens.textMuted
                                         font.pixelSize: 10
                                         font.family: root.textFontFamily
                                         elide: Text.ElideRight
@@ -849,7 +906,7 @@ Item {
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "✓"
-                                        color: "#f5f5f7"
+                                        color: StyleTokens.textPrimary
                                         font.pixelSize: 18
                                         font.family: root.textFontFamily
                                         font.weight: Font.DemiBold
@@ -874,18 +931,20 @@ Item {
                             model: root.provider ? root.provider.bluetoothDeviceValues || [] : []
 
                             delegate: Rectangle {
+                                id: btPairedDelegate
+                                required property var modelData
                                 width: btPairedSection.width
                                 height: visible ? 52 : 0
                                 radius: 14
-                                color: "transparent"
-                                visible: root.bluetoothDeviceVisible(modelData, "paired")
+                                color: StyleTokens.transparent
+                                visible: root.bluetoothDeviceVisible(btPairedDelegate.modelData, "paired")
 
                                 MouseArea {
                                     anchors.fill: parent
                                     enabled: root.provider && root.provider.bluetoothEnabled
                                     onClicked: {
                                         if (root.provider)
-                                            root.provider.handleBluetoothDevicePressed(modelData);
+                                            root.provider.handleBluetoothDevicePressed(btPairedDelegate.modelData);
                                     }
                                 }
 
@@ -897,7 +956,7 @@ Item {
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: root.provider ? root.provider.bluetoothGlyph : ""
-                                        color: "#f5f5f7"
+                                        color: StyleTokens.textPrimary
                                         font.pixelSize: 14
                                         font.family: root.iconFontFamily
                                     }
@@ -906,10 +965,10 @@ Item {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 26
                                         anchors.top: parent.top
-                                        anchors.right: actionLabel.left
+                                        anchors.right: pairedActionLabel.left
                                         anchors.rightMargin: 8
-                                        text: root.provider ? root.provider.bluetoothDeviceName(modelData) : ""
-                                        color: "#f5f5f7"
+                                        text: root.provider ? root.provider.bluetoothDeviceName(btPairedDelegate.modelData) : ""
+                                        color: StyleTokens.textPrimary
                                         font.pixelSize: 12
                                         font.family: root.textFontFamily
                                         font.weight: Font.DemiBold
@@ -920,23 +979,23 @@ Item {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 26
                                         anchors.bottom: parent.bottom
-                                        anchors.right: actionLabel.left
+                                        anchors.right: pairedActionLabel.left
                                         anchors.rightMargin: 8
-                                        text: root.provider ? root.provider.bluetoothDeviceSubtitle(modelData) : ""
-                                        color: "#9b9da4"
+                                        text: root.provider ? root.provider.bluetoothDeviceSubtitle(btPairedDelegate.modelData) : ""
+                                        color: StyleTokens.textMuted
                                         font.pixelSize: 10
                                         font.family: root.textFontFamily
                                         elide: Text.ElideRight
                                     }
 
                                     Text {
-                                        id: actionLabel
+                                        id: pairedActionLabel
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: modelData && modelData.state === BluetoothDeviceState.Connecting
+                                        text: btPairedDelegate.modelData && btPairedDelegate.modelData.state === BluetoothDeviceState.Connecting
                                             ? "Connecting..."
                                             : "Connect"
-                                        color: "#f5f5f7"
+                                        color: StyleTokens.textPrimary
                                         font.pixelSize: 11
                                         font.family: root.textFontFamily
                                         font.weight: Font.DemiBold
@@ -961,18 +1020,20 @@ Item {
                             model: root.provider ? root.provider.bluetoothDeviceValues || [] : []
 
                             delegate: Rectangle {
+                                id: btAvailableDelegate
+                                required property var modelData
                                 width: btAvailableSection.width
                                 height: visible ? 52 : 0
                                 radius: 14
-                                color: "transparent"
-                                visible: root.bluetoothDeviceVisible(modelData, "available")
+                                color: StyleTokens.transparent
+                                visible: root.bluetoothDeviceVisible(btAvailableDelegate.modelData, "available")
 
                                 MouseArea {
                                     anchors.fill: parent
                                     enabled: root.provider && root.provider.bluetoothEnabled
                                     onClicked: {
                                         if (root.provider)
-                                            root.provider.handleBluetoothDevicePressed(modelData);
+                                            root.provider.handleBluetoothDevicePressed(btAvailableDelegate.modelData);
                                     }
                                 }
 
@@ -984,7 +1045,7 @@ Item {
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: root.provider ? root.provider.bluetoothGlyph : ""
-                                        color: "#7f828a"
+                                        color: "#adb1bb"
                                         font.pixelSize: 14
                                         font.family: root.iconFontFamily
                                     }
@@ -993,10 +1054,10 @@ Item {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 26
                                         anchors.top: parent.top
-                                        anchors.right: actionLabel.left
+                                        anchors.right: availableActionLabel.left
                                         anchors.rightMargin: 8
-                                        text: root.provider ? root.provider.bluetoothDeviceName(modelData) : ""
-                                        color: "#f5f5f7"
+                                        text: root.provider ? root.provider.bluetoothDeviceName(btAvailableDelegate.modelData) : ""
+                                        color: StyleTokens.textPrimary
                                         font.pixelSize: 12
                                         font.family: root.textFontFamily
                                         font.weight: Font.DemiBold
@@ -1007,21 +1068,21 @@ Item {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 26
                                         anchors.bottom: parent.bottom
-                                        anchors.right: actionLabel.left
+                                        anchors.right: availableActionLabel.left
                                         anchors.rightMargin: 8
-                                        text: root.provider ? root.provider.bluetoothDeviceSubtitle(modelData) : ""
-                                        color: "#9b9da4"
+                                        text: root.provider ? root.provider.bluetoothDeviceSubtitle(btAvailableDelegate.modelData) : ""
+                                        color: StyleTokens.textMuted
                                         font.pixelSize: 10
                                         font.family: root.textFontFamily
                                         elide: Text.ElideRight
                                     }
 
                                     Text {
-                                        id: actionLabel
+                                        id: availableActionLabel
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: modelData && modelData.pairing ? "Pairing" : "Pair"
-                                        color: "#f5f5f7"
+                                        text: btAvailableDelegate.modelData && btAvailableDelegate.modelData.pairing ? "Pairing" : "Pair"
+                                        color: StyleTokens.textPrimary
                                         font.pixelSize: 11
                                         font.family: root.textFontFamily
                                         font.weight: Font.DemiBold

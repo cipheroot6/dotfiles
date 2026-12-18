@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import IslandBackend
 
 QtObject {
@@ -12,6 +13,23 @@ QtObject {
     property string textFontFamily: BackendUserConfig.textFontFamily
     property string heroFontFamily: BackendUserConfig.heroFontFamily
     property string timeFontFamily: BackendUserConfig.timeFontFamily
+    property string clockFormat: BackendUserConfig.clockFormat
+    property int islandWidth: BackendUserConfig.islandWidth
+    property int islandHeight: BackendUserConfig.islandHeight
+    property int islandBackgroundOpacity: BackendUserConfig.islandBackgroundOpacity
+    property int islandExclusiveZone: BackendUserConfig.islandExclusiveZone
+    property int islandTopMargin: BackendUserConfig.islandTopMargin
+    property int islandPositionX: BackendUserConfig.islandPositionX
+    property int bodyFontSize: BackendUserConfig.bodyFontSize
+    property int titleFontSize: BackendUserConfig.titleFontSize
+    property int iconFontSize: BackendUserConfig.iconFontSize
+    property bool disableAutoExpandOnTrackChange: BackendUserConfig.disableAutoExpandOnTrackChange
+    property int hoverExpandAction: BackendUserConfig.hoverExpandAction
+    property bool islandAutoHideEnabled: BackendUserConfig.islandAutoHideEnabled
+    property int islandAutoHideDelayMs: BackendUserConfig.islandAutoHideDelayMs
+    property bool islandShowWorkspaceOnAutoHide: BackendUserConfig.islandShowWorkspaceOnAutoHide
+    property string tlpPermissionMode: BackendUserConfig.tlpPermissionMode
+    property string tlpSudoPassword: BackendUserConfig.tlpSudoPassword
     
     // Black Hole Dropzone Items
     property var dropzoneItems: []
@@ -25,36 +43,37 @@ QtObject {
     property string overviewGlobalShortcutName: "dynamic-island-overview"
     // Workspace overview mouse bindings.
     property int workspaceOverviewWorkspaceActivateButton: 1
-    property int workspaceOverviewWindowDragButton: 1
+    property int workspaceOverviewWindowDragButton: BackendUserConfig.workspaceOverviewWindowDragButton
     property int workspaceOverviewWindowFocusButton: 1
     property int workspaceOverviewWindowCloseButton: 3
 
     property int dynamicIslandSwipeButton: 1
-    property int dynamicIslandPrimaryButton: 1
-    property string dynamicIslandPrimaryAction: "toggleExpandedPlayer"
-    property int dynamicIslandSecondaryButton: 3
-    property string dynamicIslandSecondaryAction: "toggleControlCenter"
+    property int dynamicIslandPrimaryButton: BackendUserConfig.dynamicIslandPrimaryButton
+    property string dynamicIslandPrimaryAction: BackendUserConfig.dynamicIslandPrimaryAction
+    property int dynamicIslandSecondaryButton: BackendUserConfig.dynamicIslandSecondaryButton
+    property string dynamicIslandSecondaryAction: BackendUserConfig.dynamicIslandSecondaryAction
     property int dynamicIslandMiddleButton: 2
     property string dynamicIslandMiddleAction: "toggleAiPrompt"
-    property var dynamicIslandLeftSwipeItems: (["cpu", "ram", "disk", "temp"])
+    property var dynamicIslandLeftSwipeItems: BackendUserConfig.dynamicIslandLeftSwipeItems
     
     // AI Prompt Config
     property string ollamaEndpoint: BackendUserConfig.ollamaEndpoint
     property string ollamaModel: BackendUserConfig.ollamaModel
     property string ollamaApiKey: BackendUserConfig.ollamaApiKey
 
+    readonly property string scriptDir: (Quickshell.env("HOME") || "") + "/.local/bin/quickshell_script"
     property var scriptPaths: ({
-        "button_1": "/home/cipheroot/.local/bin/quickshell_script/wifi-menu.sh",
-        "button_2": "/home/cipheroot/.local/bin/quickshell_script/bluetooth-menu.sh",
-        "button_3": "/home/cipheroot/.local/bin/quickshell_script/wallpaper-switch.sh",
-        "button_4": "/home/cipheroot/.local/bin/quickshell_script/powermenu"
+        "button_1": scriptDir + "/wifi-menu.sh",
+        "button_2": scriptDir + "/bluetooth-menu.sh",
+        "button_3": scriptDir + "/wallpaper-switch.sh",
+        "button_4": scriptDir + "/powermenu"
     })
     property var controlCenterActions: ([{
         "icon": "󰅍",
         "command": "__clipboard__"
     }, {
-        "icon": "",
-        "command": "hyprctl dispatch exec /home/cipheroot/.config/quickshell/dynamic_island/dynamic-island-config-app"
+        "icon": "󰕾",
+        "command": "__volume_mixer__"
     }, {
         "icon": "󰄬",
         "command": "__todo__"
@@ -81,6 +100,8 @@ QtObject {
         "ram": "",
         "disk": "󰋊",
         "temp": "",
+        "fan": "󰈐",
+        "power": "",
         "capsLockOn": "",
         "capsLockOff": "",
         "bluetooth": "󰋋"
@@ -103,7 +124,7 @@ QtObject {
         if (buttons === undefined || buttons === null)
             return Qt.NoButton;
 
-        if (Array.isArray(buttons)) {
+        if (typeof buttons !== "string" && typeof buttons.length === "number") {
             let mask = Qt.NoButton;
             for (let index = 0; index < buttons.length; index++) mask |= mouseButton(buttons[index])
             return mask;

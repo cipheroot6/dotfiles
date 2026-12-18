@@ -1,15 +1,7 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import IslandBackend
-import QtQuick.Controls
-import IslandBackend
-import QtQuick.Layouts
-import IslandBackend
 import Quickshell.Io
 import "../core"
-import "../island"
-import "../controlcenter"
-import "../productivity"
-import "../workspace"
 
 
 Item {
@@ -40,7 +32,7 @@ Item {
         border.width: 1
 
         Text {
-            id: header
+            id: headerText
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: clearBtn.left
@@ -48,7 +40,7 @@ Item {
             anchors.leftMargin: 20
             text: "Black Hole Shelf"
             color: "#cdd6f4"
-            font.family: textFontFamily
+            font.family: dropzoneLayer.textFontFamily
             font.pixelSize: 16
             font.bold: true
         }
@@ -73,20 +65,19 @@ Item {
                     anchors.centerIn: parent
                     text: "Clear All"
                     color: "#cdd6f4"
-                    font.family: textFontFamily
+                    font.family: dropzoneLayer.textFontFamily
                     font.pixelSize: 12
                 }
             }
             
             onClicked: {
                 UserConfig.dropzoneItems = [];
-                dropzoneGrid.model = 0;
             }
         }
 
         GridView {
             id: dropzoneGrid
-            anchors.top: header.bottom
+            anchors.top: headerText.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -100,21 +91,25 @@ Item {
             model: UserConfig.dropzoneItems
 
             delegate: Item {
+                id: dropItem
+                required property int index
+                required property var modelData
+
                 width: 70
                 height: 80
 
                 Rectangle {
+                    id: dropCard
                     anchors.fill: parent
                     radius: 12
                     color: itemMouseArea.containsMouse ? "#313244" : "transparent"
                     border.color: itemMouseArea.containsMouse ? "#89b4fa" : "transparent"
                     border.width: 1
 
-                    // Safely handle modelData which might not be implicitly string
-                    property string dataStr: typeof modelData !== "undefined" ? String(modelData) : ""
-                    property bool isFile: dataStr.indexOf("file://") === 0
-                    property string displayStr: isFile ? dataStr.substring(dataStr.lastIndexOf("/") + 1) : dataStr
-                    property bool isImage: isFile && (displayStr.endsWith(".png") || displayStr.endsWith(".jpg") || displayStr.endsWith(".jpeg") || displayStr.endsWith(".gif"))
+                    readonly property string dataStr: typeof dropItem.modelData !== "undefined" ? String(dropItem.modelData) : ""
+                    readonly property bool isFile: dataStr.indexOf("file://") === 0
+                    readonly property string displayStr: isFile ? dataStr.substring(dataStr.lastIndexOf("/") + 1) : dataStr
+                    readonly property bool isImage: isFile && (displayStr.endsWith(".png") || displayStr.endsWith(".jpg") || displayStr.endsWith(".jpeg") || displayStr.endsWith(".gif"))
 
                     Image {
                         id: thumb
@@ -123,21 +118,21 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 32
                         height: 32
-                        source: isImage ? dataStr : ""
+                        source: dropCard.isImage ? dropCard.dataStr : ""
                         sourceSize: Qt.size(64, 64)
                         fillMode: Image.PreserveAspectCrop
-                        visible: isImage
+                        visible: dropCard.isImage
                     }
 
                     Text {
                         anchors.top: parent.top
                         anchors.topMargin: 8
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: isFile ? "󰈔" : "󰦨"
-                        font.family: iconFontFamily
+                        text: dropCard.isFile ? "󰈔" : "󰦨"
+                        font.family: dropzoneLayer.iconFontFamily
                         font.pixelSize: 32
                         color: "#89b4fa"
-                        visible: !isImage
+                        visible: !dropCard.isImage
                     }
 
                     Text {
@@ -148,8 +143,8 @@ Item {
                         anchors.right: parent.right
                         anchors.leftMargin: 4
                         anchors.rightMargin: 4
-                        text: displayStr
-                        font.family: textFontFamily
+                        text: dropCard.displayStr
+                        font.family: dropzoneLayer.textFontFamily
                         font.pixelSize: 10
                         color: "#a6adc8"
                         horizontalAlignment: Text.AlignHCenter
@@ -163,10 +158,10 @@ Item {
                         Drag.supportedActions: Qt.CopyAction
                         Drag.mimeData: {
                             let mime = {};
-                            if (isFile) {
-                                mime["text/uri-list"] = dataStr;
+                            if (dropCard.isFile) {
+                                mime["text/uri-list"] = dropCard.dataStr;
                             } else {
-                                mime["text/plain"] = dataStr;
+                                mime["text/plain"] = dropCard.dataStr;
                             }
                             return mime;
                         }
@@ -182,28 +177,21 @@ Item {
 
                         onClicked: (mouse) => {
                             if (mouse.button === Qt.RightButton) {
-                                // Remove item
-                                let newArr = [];
+                                const newArr = [];
                                 for (let i = 0; i < UserConfig.dropzoneItems.length; i++) {
-                                    if (i !== index) newArr.push(UserConfig.dropzoneItems[i]);
+                                    if (i !== dropItem.index) newArr.push(UserConfig.dropzoneItems[i]);
                                 }
                                 UserConfig.dropzoneItems = newArr;
                             } else {
-                                // Click to copy
-                                let copyData = isFile ? dataStr.replace("file://", "") : dataStr;
+                                const copyData = dropCard.isFile ? dropCard.dataStr.replace("file://", "") : dropCard.dataStr;
                                 copyProcess.exec(["wl-copy", copyData]);
-                                
-                                // Auto-remove on copy (as requested for 'tidy' but user said 'autoclean on restart')
-                                // Wait, the user said "autoclean on system restart". That means they DON'T want auto-remove on copy.
-                                // We will leave it in the list!
-                                
-                                // Show copied feedback (change text briefly)
-                                let oldText = displayStr;
+
+                                const oldText = dropCard.displayStr;
                                 itemText.text = "Copied!";
                                 itemText.color = "#a6e3a1";
-                                
+
                                 Qt.callLater(() => {
-                                    setTimeout(() => {
+                                    dropzoneLayer.setTimeout(() => {
                                         itemText.text = oldText;
                                         itemText.color = "#a6adc8";
                                     }, 1000);

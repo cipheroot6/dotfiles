@@ -1,6 +1,7 @@
 #include "SystemServices.h"
 #include "UserConfigBackend.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -734,9 +735,28 @@ void SystemServices::ensureUserConfigAvailable() {
     if (configInfo.exists() && config.configError().isEmpty())
         return;
 
-    const QString configAppPath = findExecutable(QStringLiteral("tide-island-config-app"));
+    QString configAppPath = findExecutable(QStringLiteral("dynamic-island-config-app"));
+    if (configAppPath.isEmpty())
+        configAppPath = findExecutable(QStringLiteral("tide-island-config-app"));
     if (configAppPath.isEmpty()) {
-        qWarning() << "[SystemServices] Could not find tide-island-config-app for missing or invalid user config:"
+        const QByteArray xdgConfig = qgetenv("XDG_CONFIG_HOME");
+        const QString configRoot = !xdgConfig.isEmpty()
+            ? QString::fromLocal8Bit(xdgConfig)
+            : (QDir::homePath() + QStringLiteral("/.config"));
+        const QStringList fallbacks = {
+            QCoreApplication::applicationDirPath() + QStringLiteral("/dynamic-island-config-app"),
+            configRoot + QStringLiteral("/quickshell/dynamic_island/dynamic-island-config-app"),
+        };
+        for (const QString &candidate : fallbacks) {
+            const QString found = findExecutable(candidate);
+            if (!found.isEmpty()) {
+                configAppPath = found;
+                break;
+            }
+        }
+    }
+    if (configAppPath.isEmpty()) {
+        qWarning() << "[SystemServices] Could not find config app (dynamic-island-config-app) for missing or invalid user config:"
                    << config.userConfigPath()
                    << config.configError();
         return;
@@ -998,7 +1018,7 @@ void SystemServices::setTlpMode(const QString &mode, const QString &sudoPassword
             QStringLiteral("zenity"),
             {
                 QStringLiteral("--password"),
-                QStringLiteral("--title=Tide Island"),
+                QStringLiteral("--title=Dynamic Island"),
                 QStringLiteral("--text=Enter your sudo password to change the TLP profile."),
             },
             0,

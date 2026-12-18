@@ -1,5 +1,6 @@
 #include "UserConfigBackend.h"
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -7,6 +8,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QJsonValue>
+#include <QSaveFile>
 #include <QSet>
 #include <QVariant>
 #include <Qt>
@@ -18,16 +20,11 @@ namespace {
 QVariantList defaultDynamicIslandLeftSwipeItems()
 {
     return {
-        QStringLiteral("time"),
-        QStringLiteral("date"),
-        QStringLiteral("workspace"),
-        QStringLiteral("storage"),
-        QStringLiteral("battery"),
         QStringLiteral("cpu"),
         QStringLiteral("ram"),
-        QStringLiteral("cava"),
-        QStringLiteral("albumcover"),
-        QStringLiteral("trackname"),
+        QStringLiteral("disk"),
+        QStringLiteral("temp"),
+        QStringLiteral("power"),
     };
 }
 
@@ -110,13 +107,35 @@ void updateField(Owner *owner, T &field, T nextValue, Signal signal)
     field = std::move(nextValue);
     emit(owner->*signal)();
 }
+
+void migrateLegacyFileIfMissing(const QString &legacyPath, const QString &targetPath)
+{
+    if (QFileInfo::exists(targetPath) || !QFileInfo::exists(legacyPath))
+        return;
+
+    QFile source(legacyPath);
+    if (!source.open(QIODevice::ReadOnly))
+        return;
+
+    const QFileInfo targetInfo(targetPath);
+    if (!QDir().mkpath(targetInfo.absolutePath()))
+        return;
+
+    QSaveFile dest(targetPath);
+    if (!dest.open(QIODevice::WriteOnly))
+        return;
+    dest.write(source.readAll());
+    dest.commit();
+}
 }
 
 UserConfigBackend::UserConfigBackend(QObject *parent)
     : QObject(parent)
-    , m_userConfigPath(configHome() + QStringLiteral("/tide-island/userconfig.json"))
+    , m_userConfigPath(configHome() + QStringLiteral("/dynamic-island/userconfig.json"))
     , m_dynamicIslandLeftSwipeItems(defaultDynamicIslandLeftSwipeItems())
 {
+    migrateLegacyFileIfMissing(configHome() + QStringLiteral("/tide-island/userconfig.json"), m_userConfigPath);
+
     m_reloadTimer.setSingleShot(true);
     m_reloadTimer.setInterval(50);
 

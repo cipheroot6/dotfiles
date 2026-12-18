@@ -2,7 +2,6 @@
 set -euo pipefail
 
 AUTOSTART="$HOME/.config/hypr/autostart.lua"
-WALL_CHANGER="$HOME/.config/quickshell/wallpaper_changer/shell.qml"
 
 is_running() {
     qs list -c nms-sky 2>/dev/null | grep -q '^Instance'
@@ -20,7 +19,7 @@ mode = sys.argv[2]
 lines = path.read_text().splitlines()
 
 nms_line = '    hl.exec_cmd("qs -c nms-sky")'
-wall_line = '    hl.exec_cmd(\'quickshell -p "$HOME/.config/quickshell/wallpaper_changer/shell.qml"\')'
+wall_line = '    hl.exec_cmd("awww-daemon")'
 
 out = []
 has_nms = False
@@ -29,7 +28,7 @@ for line in lines:
     if 'qs -c nms-sky' in stripped:
         has_nms = True
         out.append(nms_line if mode == "on" else f"    -- {nms_line.strip()}")
-    elif 'wallpaper_changer/shell.qml' in stripped:
+    elif 'awww-daemon' in stripped:
         out.append(f"    -- {wall_line.strip()}" if mode == "on" else wall_line)
     else:
         out.append(line)
@@ -42,7 +41,7 @@ PY
 }
 
 turn_on() {
-    pkill -f "[q]uickshell/wallpaper_changer/shell.qml" 2>/dev/null || true
+    pkill -x awww-daemon 2>/dev/null || true
     set_autostart on
     if is_running; then
         echo "nms-sky is already running (autostart enabled)."
@@ -55,10 +54,10 @@ turn_on() {
 turn_off() {
     qs kill -c nms-sky >/dev/null 2>&1 || true
     set_autostart off
-    if ! pgrep -f "[q]uickshell/wallpaper_changer/shell.qml" >/dev/null 2>&1 && [[ -f "$WALL_CHANGER" ]]; then
-        nohup quickshell -p "$WALL_CHANGER" </dev/null >/dev/null 2>&1 &
+    if ! pgrep -x awww-daemon >/dev/null 2>&1; then
+        nohup awww-daemon </dev/null >/dev/null 2>&1 &
     fi
-    echo "nms-sky stopped, removed from autostart, and wallpaper_changer restored."
+    echo "nms-sky stopped, removed from autostart, and awww-daemon restored."
 }
 
 case "${1:-toggle}" in

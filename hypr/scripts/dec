@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+if [[ -z "${1:-}" ]]; then
+  echo "Usage: dec <file.gpg>"
+  exit 1
+fi
+
+INPUT="$1"
+if [[ ! -f "$INPUT" ]]; then
+  echo "❌ '$INPUT' not found"
+  exit 1
+fi
+
+if ! command -v pv >/dev/null 2>&1; then
+  echo "❌ 'pv' not found. Install it (sudo pacman -S pv / apt install pv)"
+  exit 1
+fi
+
+echo "🔓 Decrypting '$INPUT'"
+
+if gpg -d "$INPUT" | pv | tar -xzf -; then
+  echo "✅ Decryption complete"
+else
+  echo "❌ Decryption failed"
+  exit 1
+fi

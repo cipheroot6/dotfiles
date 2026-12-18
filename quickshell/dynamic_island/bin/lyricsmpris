@@ -3,7 +3,9 @@
 # Port of the proxy server
 PROXY_PORT=8765
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOG_FILE="$DIR/proxy.log"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/lyricsmpris"
+mkdir -p "$CACHE_DIR"
+LOG_FILE="$CACHE_DIR/proxy.log"
 
 echo "$(date): Wrapper called with args: $@" >> "$LOG_FILE"
 

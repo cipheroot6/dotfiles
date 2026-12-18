@@ -1,6 +1,8 @@
+pragma ComponentBehavior: Bound
+
 import QtCore
 import QtQuick
-import TideIsland 1.0
+import DynamicIslandConfig 1.0
 
 PagePanel {
     id: root
@@ -36,7 +38,9 @@ PagePanel {
     }
 
     function displayPath(path) {
-        const home = StandardPaths.writableLocation(StandardPaths.HomeLocation)
+        let home = String(StandardPaths.writableLocation(StandardPaths.HomeLocation))
+        if (home.indexOf("file://") === 0)
+            home = home.slice(7)
         return path.indexOf(home) === 0 ? "~" + path.slice(home.length) : path
     }
 

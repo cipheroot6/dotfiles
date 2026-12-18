@@ -1,5 +1,5 @@
-import TideIsland 1.0
-import QtQuick.Controls
+pragma ComponentBehavior: Bound
+import DynamicIslandConfig 1.0
 import QtQuick
 
 PagePanel {
@@ -253,7 +253,7 @@ PagePanel {
         }
 
         function commit() {
-            if (numeric) {
+            if (row.numeric) {
                 field.text = String(root.saveInt(row.keyName, field.text, Number(row.fallbackText), row.minimumValue, row.maximumValue))
             } else {
                 root.saveText(row.keyName, field.text)

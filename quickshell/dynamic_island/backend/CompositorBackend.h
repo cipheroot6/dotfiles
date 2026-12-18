@@ -51,7 +51,11 @@ private:
     void setFocusedOutputName(const QString &outputName);
     void bumpRevision();
 
-#if TIDE_ISLAND_WITH_NIRI
+#if !defined(DYNAMIC_ISLAND_WITH_NIRI) && defined(TIDE_ISLAND_WITH_NIRI)
+#define DYNAMIC_ISLAND_WITH_NIRI TIDE_ISLAND_WITH_NIRI
+#endif
+
+#if DYNAMIC_ISLAND_WITH_NIRI
     void startNiriEventStream();
     void connectNiriEventStream();
     void stopNiriEventStream();
@@ -69,7 +73,7 @@ private:
     QHash<quint64, NiriWorkspaceState> m_niriWorkspaces;
     QHash<QString, int> m_niriActiveWorkspaceByOutput;
 
-#if TIDE_ISLAND_WITH_NIRI
+#if DYNAMIC_ISLAND_WITH_NIRI
     QString m_niriSocketPath;
     QLocalSocket *m_niriEventSocket = nullptr;
     QByteArray m_niriEventBuffer;

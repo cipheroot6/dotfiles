@@ -1,13 +1,10 @@
 import QtQuick
 import IslandBackend
 import "../core"
-import "../island"
-import "../controlcenter"
-import "../productivity"
-import "../extras"
 
 
 Item {
+    id: root
 
     property int workspaceId: 1
     property string displayText: "Workspace " + workspaceId
@@ -42,23 +39,23 @@ Item {
     opacity: showCondition ? (animateVisibility ? revealProgress : 1) : 0
 
     Behavior on opacity {
-        enabled: animateVisibility
+        enabled: root.animateVisibility
 
         NumberAnimation {
-            duration: showCondition ? 300 : 100
+            duration: root.showCondition ? 300 : 100
             easing.type: Easing.InOutQuad
         }
     }
 
     Text {
-        x: labelX
-        width: textWidth
+        x: root.labelX
+        width: root.textWidth
         anchors.verticalCenter: parent.verticalCenter
-        text: displayText
-        color: "white"
-        opacity: revealProgress
-        font.pixelSize: textPixelSize
-        font.family: textFontFamily
+        text: root.displayText
+        color: StyleTokens.white
+        opacity: root.revealProgress
+        font.pixelSize: root.textPixelSize
+        font.family: root.textFontFamily
         font.weight: Font.DemiBold
         font.letterSpacing: -0.15
         horizontalAlignment: Text.AlignHCenter

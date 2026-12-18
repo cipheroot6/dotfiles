@@ -32,9 +32,10 @@ public:
     Q_INVOKABLE void setColorScheme(const QString &colorScheme);
     Q_INVOKABLE bool copyToClipboard(const QString &text);
     Q_INVOKABLE QVariantList shortcutBindings() const;
+    Q_INVOKABLE QString ipcCommandPrefix() const;
     Q_INVOKABLE QString currentCompositor() const;
     Q_INVOKABLE QString compositorDisplayName() const;
-    Q_INVOKABLE bool supportsTideWorkspaceOverview() const;
+    Q_INVOKABLE bool supportsWorkspaceOverview() const;
     Q_INVOKABLE bool supportsHyprlandShortcutSnippets() const;
     Q_INVOKABLE bool supportsNiriShortcutSnippets() const;
     Q_INVOKABLE QString nightLightBackendName() const;

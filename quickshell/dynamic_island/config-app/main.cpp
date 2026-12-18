@@ -30,7 +30,7 @@ int main(int argc, char *argv[]) {
     Backend backend;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
-    engine.loadFromModule(QStringLiteral("TideIsland"), QStringLiteral("Main"));
+    engine.loadFromModule(QStringLiteral("DynamicIslandConfig"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty()) return -1;
     if (validateQml) return 0;
     return app.exec();

@@ -49,7 +49,7 @@ constexpr auto kIwdAgentManagerInterface = "net.connman.iwd.AgentManager";
 constexpr auto kIwdDeviceInterface = "net.connman.iwd.Device";
 constexpr auto kIwdStationInterface = "net.connman.iwd.Station";
 constexpr auto kIwdNetworkInterface = "net.connman.iwd.Network";
-constexpr auto kIwdAgentObjectPath = "/com/tideisland/IslandBackend/IwdAgent";
+constexpr auto kIwdAgentObjectPath = "/com/dynamicisland/IslandBackend/IwdAgent";
 constexpr auto kObjectManagerInterface = "org.freedesktop.DBus.ObjectManager";
 constexpr auto kIwdAgentCanceledError = "net.connman.iwd.Agent.Error.Canceled";
 constexpr auto kConnmanService = "net.connman";
@@ -1213,8 +1213,15 @@ void WifiController::refreshNetworksInternal(bool rescan, bool triggeredBySignal
         );
 
         if (scanReply.type() == QDBusMessage::ErrorMessage) {
-            setScanningState(false);
-            setErrorMessage(errorTextForReply(scanReply, QStringLiteral("Unable to scan for nearby Wi-Fi networks.")));
+            const QString errName = scanReply.errorName();
+            if (errName.endsWith(QLatin1String(".ScanningNotAllowed"))
+                    || errName.endsWith(QLatin1String(".NotAllowed"))
+                    || errName.endsWith(QLatin1String(".AlreadyInProgress"))) {
+                setScanningState(errName.endsWith(QLatin1String(".AlreadyInProgress")));
+            } else {
+                setScanningState(false);
+                setErrorMessage(errorTextForReply(scanReply, QStringLiteral("Unable to scan for nearby Wi-Fi networks.")));
+            }
         } else {
             setScanningState(true);
             m_scanTimeoutTimer.start();

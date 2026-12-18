@@ -1,6 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
-import TideIsland 1.0
+import DynamicIslandConfig 1.0
 
 PagePanel {
     id: root
@@ -47,7 +47,8 @@ PagePanel {
     }
 
     function buttonForAction(actionName, fallback) {
-        revision
+        if (revision < 0)
+            return fallback
 
         const primaryAction = String(ConfigStore.value("dynamicIslandPrimaryAction", root.playerAction))
         const secondaryAction = String(ConfigStore.value("dynamicIslandSecondaryAction", root.controlAction))
@@ -102,8 +103,7 @@ PagePanel {
     }
 
     function hoverActionValue() {
-        revision
-        return normalizedHoverAction(ConfigStore.value("hoverExpandAction", 1))
+        return revision >= 0 ? normalizedHoverAction(ConfigStore.value("hoverExpandAction", 1)) : 1
     }
 
     function setHoverAction(value) {
@@ -113,8 +113,7 @@ PagePanel {
     }
 
     function islandAutoHideEnabled() {
-        revision
-        return boolValue("islandAutoHideEnabled", true)
+        return revision >= 0 ? boolValue("islandAutoHideEnabled", true) : true
     }
 
     function setIslandAutoHideEnabled(enabled) {
@@ -133,8 +132,7 @@ PagePanel {
     }
 
     function islandAutoHideDelayMs() {
-        revision
-        return normalizedAutoHideDelay(ConfigStore.value("islandAutoHideDelayMs", 1000))
+        return revision >= 0 ? normalizedAutoHideDelay(ConfigStore.value("islandAutoHideDelayMs", 1000)) : 1000
     }
 
     function hideDelaySecondsText() {
@@ -156,8 +154,7 @@ PagePanel {
     }
 
     function autoExpandOnTrackChange() {
-        revision
-        return !boolValue("disableAutoExpandOnTrackChange", false)
+        return revision >= 0 ? !boolValue("disableAutoExpandOnTrackChange", false) : true
     }
 
     function setAutoExpandOnTrackChange(enabled) {
@@ -416,7 +413,7 @@ PagePanel {
             font.pixelSize: 14
         }
 
-        ButtonGroup {
+        OptionButtonGroup {
             id: buttonGroup
 
             anchors.right: parent.right
@@ -458,7 +455,7 @@ PagePanel {
             font.pixelSize: 14
         }
 
-        ButtonGroup {
+        OptionButtonGroup {
             id: hoverGroup
 
             anchors.right: parent.right
@@ -721,7 +718,7 @@ component ShowWorkspaceAutoHideRow: Item {
         }
     }
 
-    component ButtonGroup: Row {
+    component OptionButtonGroup: Row {
         id: group
 
         signal selected(int value)
@@ -739,14 +736,15 @@ component ShowWorkspaceAutoHideRow: Item {
             Rectangle {
                 id: option
 
-                property bool selectedState: group.selectedValue === modelData.value
+                required property var modelData
+                property bool selectedState: group.selectedValue === option.modelData.value
 
                 width: Math.max(74, optionText.implicitWidth + 24)
                 height: 36
                 radius: 7
-                color: selectedState ? Theme.cardBgColor
-                                     : optionMouse.pressed ? Theme.controlPressedColor
-                                                           : Theme.componentBgColor
+                color: option.selectedState ? Theme.cardBgColor
+                                            : optionMouse.pressed ? Theme.controlPressedColor
+                                                                  : Theme.componentBgColor
                 border.width: 1
                 border.color: Theme.inputBorderColor
 
@@ -762,7 +760,7 @@ component ShowWorkspaceAutoHideRow: Item {
                     id: optionText
 
                     anchors.centerIn: parent
-                    text: modelData.label
+                    text: option.modelData.label
                     color: option.selectedState ? Theme.textColor : Theme.secondaryTextColor
                     font.family: Theme.textFontFamily
                     font.pixelSize: 14
@@ -776,7 +774,7 @@ component ShowWorkspaceAutoHideRow: Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
 
-                    onClicked: group.selected(modelData.value)
+                    onClicked: group.selected(option.modelData.value)
                 }
             }
         }

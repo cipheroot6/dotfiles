@@ -21,10 +21,10 @@ stop_hypridle() {
 
 if pgrep -f "hypridle -c .*hypridle-caffeinate\.conf" >/dev/null 2>&1; then
     stop_hypridle
-    nohup hypridle >/dev/null 2>&1 &
+    nohup hypridle </dev/null >/dev/null 2>&1 &
     notify "Decaffeinated" ""
 else
     stop_hypridle
-    nohup hypridle -c "$CAFFEINATE_CONF" >/dev/null 2>&1 &
+    nohup hypridle -c "$CAFFEINATE_CONF" </dev/null >/dev/null 2>&1 &
     notify "Caffeinated" ""
 fi

@@ -1,10 +1,7 @@
-import IslandBackend
 import QtQml
 import QtQuick
-import IslandBackend
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import "../island"
@@ -56,23 +53,76 @@ PanelWindow {
     }
     readonly property bool anyActiveUiHovered: {
         const capsuleHovered = typeof capsuleHoverHandler !== "undefined" && capsuleHoverHandler && capsuleHoverHandler.hovered;
-        const wifiHovered = wifiConnectivityDetailShell.visible && typeof wifiHoverHandler !== "undefined" && wifiHoverHandler && wifiHoverHandler.hovered;
-        const bluetoothHovered = bluetoothConnectivityDetailShell.visible && typeof bluetoothHoverHandler !== "undefined" && bluetoothHoverHandler && bluetoothHoverHandler.hovered;
-        const calendarHovered = calendarShell.visible && typeof calendarHoverHandler !== "undefined" && calendarHoverHandler && calendarHoverHandler.hovered;
-        const launcherHovered = appLauncherShell.visible && typeof appLauncherHoverHandler !== "undefined" && appLauncherHoverHandler && appLauncherHoverHandler.hovered;
+        const wifiHovered = wifiConnectivityDetailShell.visible && wifiConnectivityDetailShell.hovered;
+        const bluetoothHovered = bluetoothConnectivityDetailShell.visible && bluetoothConnectivityDetailShell.hovered;
+        const calendarHovered = calendarShell.visible && calendarShell.hovered;
+        const launcherHovered = appLauncherShell.visible && appLauncherShell.hovered;
         return capsuleHovered || wifiHovered || bluetoothHovered || calendarHovered || launcherHovered;
     }
     readonly property bool activeWorkspaceHasFullscreen: globalHyprlandData.activeWorkspace ? !!globalHyprlandData.activeWorkspace.hasfullscreen : false
+    readonly property var vmWindowClassNeedles: [
+        "virtualbox",
+        "virtualboxvm",
+        "qemu",
+        "virt-manager",
+        "remote-viewer",
+        "virt-viewer",
+        "looking-glass-client",
+        "vmware",
+        "vmplayer",
+        "gnome-boxes",
+        "org.gnome.boxes",
+        "86box",
+        "dosbox",
+        "pcem"
+    ]
+    function isVmWindow(win) {
+        if (!win)
+            return false;
+
+        const cls = String(win.class || "").toLowerCase();
+        const initialCls = String(win.initialClass || "").toLowerCase();
+        for (let i = 0; i < vmWindowClassNeedles.length; i++) {
+            const needle = vmWindowClassNeedles[i];
+            if (cls.indexOf(needle) !== -1 || initialCls.indexOf(needle) !== -1)
+                return true;
+        }
+        return false;
+    }
+    readonly property bool activeWorkspaceFullscreenIsVm: {
+        if (!activeWorkspaceHasFullscreen || !globalHyprlandData || !globalHyprlandData.activeWorkspace)
+            return false;
+
+        const wsId = globalHyprlandData.activeWorkspace.id;
+        const windows = globalHyprlandData.windowList || [];
+        let foundFullscreen = false;
+        for (let i = 0; i < windows.length; i++) {
+            const win = windows[i];
+            if (!win || !win.workspace || win.workspace.id !== wsId)
+                continue;
+            if (Number(win.fullscreen || 0) <= 0)
+                continue;
+
+            foundFullscreen = true;
+            if (!isVmWindow(win))
+                return false;
+        }
+        return foundFullscreen;
+    }
+    property bool manuallyHidden: false
     readonly property bool shouldHideClockPill: {
         if (root.overviewVisible)
             return false;
+
+        if (root.manuallyHidden)
+            return true;
 
         if (!islandContainer)
             return false;
 
         const s = islandContainer.islandState;
         const isResting = s === "normal" || s === "lyrics" || s === "custom";
-        return activeWorkspaceHasFullscreen && isResting;
+        return activeWorkspaceHasFullscreen && !activeWorkspaceFullscreenIsVm && isResting;
     }
     readonly property bool swActive: root.stopwatchMounted && stopwatchLoader.item && stopwatchLoader.item.isRunning
     readonly property bool tmActive: root.timerMounted && timerLoader.item && (timerLoader.item.running || timerLoader.item.finished)
@@ -113,7 +163,7 @@ PanelWindow {
     readonly property real normalPillWidth: {
         let leftPadding = root.bothRunning ? 56 : (UserConfig.petEnabled ? 58 : 16);
         let rightPadding = root.persistentRingActive ? 56 : 16;
-        return leftPadding + dummyTimeMeasureText.implicitWidth + rightPadding;
+        return Math.max(UserConfig.islandWidth, leftPadding + dummyTimeMeasureText.implicitWidth + rightPadding);
     }
     readonly property string iconFontFamily: UserConfig.iconFontFamily
     readonly property string textFontFamily: UserConfig.textFontFamily
@@ -178,6 +228,70 @@ PanelWindow {
 
     function toggleVolumeMixer() {
         islandContainer.handleConfiguredClickAction("toggleVolumeMixer");
+    }
+
+    function togglePlayer() {
+        islandContainer.handleConfiguredClickAction("toggleExpandedPlayer");
+    }
+
+    function toggleControlCenter() {
+        islandContainer.handleConfiguredClickAction("toggleControlCenter");
+    }
+
+    function toggleDropzone() {
+        islandContainer.handleConfiguredClickAction("toggleDropzone");
+    }
+
+    function showClock() {
+        islandContainer.userSwipedAwayFromLyrics = true;
+        islandContainer.showTimeCapsule();
+    }
+
+    function showTimer() {
+        if (islandContainer.islandState === "timer")
+            islandContainer.smartRestoreState();
+        else
+            islandContainer.showTimer();
+    }
+
+    function swipeRight() {
+        if (islandContainer.islandState === "custom") {
+            islandContainer.userSwipedAwayFromLyrics = true;
+            islandContainer.showTimeCapsule();
+        } else {
+            islandContainer.userSwipedAwayFromLyrics = false;
+            islandContainer.showLyricsCapsule();
+        }
+    }
+
+    function swipeLeft() {
+        if (islandContainer.islandState === "lyrics") {
+            islandContainer.userSwipedAwayFromLyrics = true;
+            islandContainer.showTimeCapsule();
+        } else if (islandContainer.hasCustomLeftItems) {
+            islandContainer.userSwipedAwayFromLyrics = true;
+            islandContainer.showCustomCapsule();
+        } else {
+            islandContainer.showTimeCapsule();
+        }
+    }
+
+    function showNotification(appName, summary, body) {
+        if (islandContainer)
+            islandContainer.showNotificationCapsule(appName, summary, body);
+    }
+
+    function isNotificationOpen() {
+        return islandContainer && islandContainer.islandState === "notification";
+    }
+
+    function dismissNotification() {
+        if (isNotificationOpen())
+            islandContainer.smartRestoreState();
+    }
+
+    function toggleIslandVisibility() {
+        manuallyHidden = !manuallyHidden;
     }
 
 
@@ -324,11 +438,11 @@ PanelWindow {
             aiPromptCleanupTimer.stop();
             aiPromptMounted = true;
             aiPromptOpen = true;
-            if (aiPromptLoader.item && pendingAiPromptText.length > 0) {
+            if (aiPromptShell.item && pendingAiPromptText.length > 0) {
                 const prompt = pendingAiPromptText;
                 pendingAiPromptText = "";
-                aiPromptLoader.item.initialPrompt = prompt;
-                aiPromptLoader.item.consumeInitialPrompt();
+                aiPromptShell.item.initialPrompt = prompt;
+                aiPromptShell.item.consumeInitialPrompt();
             }
         } else {
             if (!aiPromptMounted && !aiPromptOpen)
@@ -491,20 +605,22 @@ PanelWindow {
     anchors.right: true
     anchors.bottom: root.anyPopupOpen
     implicitHeight: {
+        const topMargin = Math.max(0, UserConfig.islandTopMargin);
+        const pillHeight = Math.max(24, UserConfig.islandHeight);
         if (root.overviewVisible) {
-            return Math.max(Math.ceil(4 + root.connectivityDetailHeight + 12), Math.ceil(4 + root.overviewCapsuleHeight + 8));
+            return Math.max(Math.ceil(topMargin + root.connectivityDetailHeight + 12), Math.ceil(topMargin + root.overviewCapsuleHeight + 8));
         }
         
-        let height = Math.max(Math.ceil(4 + root.connectivityDetailHeight + 12), 0);
+        let height = Math.max(Math.ceil(topMargin + root.connectivityDetailHeight + 12), 0);
         
         if (root.calendarMounted) {
-            height = Math.max(height, Math.ceil(4 + 38 + 8 + root.calendarPanelHeight + 8));
+            height = Math.max(height, Math.ceil(topMargin + pillHeight + 8 + root.calendarPanelHeight + 8));
         }
         if (root.aiPromptMounted) {
-            height = Math.max(height, Math.ceil(4 + 38 + 8 + 340 + 8));
+            height = Math.max(height, Math.ceil(topMargin + pillHeight + 8 + 340 + 8));
         }
         if (root.appLauncherMounted) {
-            height = Math.max(height, Math.ceil(4 + 38 + 8 + 430 + 8));
+            height = Math.max(height, Math.ceil(topMargin + pillHeight + 8 + 430 + 8));
         }
         
         return height;
@@ -692,7 +808,7 @@ PanelWindow {
         property string currentTime: "00:00"
         property string currentDateLabel: "Mon, Jan 01"
         readonly property var monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        readonly property var dayNames: ["Sun", "Mon", "Tues", "Wed", "Thus", "Fri", "Sat"]
+        readonly property var dayNames: ["Sun", "Mon", "Tues", "Wed", "Thu", "Fri", "Sat"]
 
         function padTwoDigits(value) {
             return value < 10 ? "0" + value : String(value);
@@ -702,6 +818,22 @@ PanelWindow {
             return dayNames[now.getDay()] + ", " + monthNames[now.getMonth()] + " " + padTwoDigits(now.getDate());
         }
 
+        function updateNow() {
+            const now = new Date();
+            const use24 = UserConfig.clockFormat === "24";
+            const hours = use24 ? padTwoDigits(now.getHours()) : String(now.getHours() % 12 || 12);
+            const mins = padTwoDigits(now.getMinutes());
+            currentTime = now.getDate() + "  " + dayNames[now.getDay()] + "  " + hours + ":" + mins;
+            currentDateLabel = formatDateLabel(now);
+            return now;
+        }
+    }
+
+    Connections {
+        target: UserConfig
+        function onClockFormatChanged() {
+            timeObj.updateNow();
+        }
     }
 
     Timer {
@@ -712,12 +844,7 @@ PanelWindow {
         triggeredOnStart: true
         interval: 1000
         onTriggered: {
-            let now = new Date();
-            const h12 = now.getHours() % 12 || 12;
-            const mins = now.getMinutes();
-            const mStr = mins < 10 ? "0" + mins : "" + mins;
-            timeObj.currentTime = now.getDate() + "  " + timeObj.dayNames[now.getDay()] + "  " + h12 + ":" + mStr;
-            timeObj.currentDateLabel = timeObj.formatDateLabel(now);
+            const now = timeObj.updateNow();
             interval = (60 - now.getSeconds()) * 1000 - now.getMilliseconds();
         }
     }
@@ -732,21 +859,12 @@ PanelWindow {
         property bool osdProgressAnimationEnabled: true
         property string osdCustomText: ""
         property int currentWs: root.currentMonitorWorkspaceId > 0 ? root.currentMonitorWorkspaceId : 1
-        property int batteryCapacity: SysBackend.batteryCapacity
-        property bool isCharging: SysBackend.batteryStatus === "Charging" || SysBackend.batteryStatus === "Full"
-        property real currentVolume: -1
-        property bool isMuted: false
-        property real currentBrightness: -1
-        property real currentCpuUsage: -1
-        property real currentRamUsage: -1
-        property real currentDiskUsage: -1
-        property real currentCpuTemp: -1
-        property real currentRamTotalGB: 0
-        property real currentRamUsedGB: 0
-        property real currentDiskTotalGB: 0
-        property real currentDiskUsedGB: 0
-        property string currentCpuFreq: "0.00 GHz"
-        property string currentCpuProcesses: "0/0"
+        readonly property alias batteryCapacity: telemetry.batteryCapacity
+        readonly property alias isCharging: telemetry.isCharging
+        readonly property alias currentVolume: telemetry.currentVolume
+        readonly property alias isMuted: telemetry.isMuted
+        readonly property alias currentBrightness: telemetry.currentBrightness
+        readonly property alias currentCpuUsage: telemetry.currentCpuUsage
         readonly property bool customStatsHovered: islandState === "custom" && capsuleHoverHandler.hovered
         onCustomStatsHoveredChanged: {
             if (customStatsHovered) {
@@ -760,16 +878,7 @@ PanelWindow {
         property string notificationAppName: ""
         property string notificationSummary: ""
         property string notificationBody: ""
-        property real _lastCpuTotal: -1
-        property real _lastCpuIdle: -1
-        property var cavaLevels: [0, 0, 0, 0, 0, 0, 0, 0]
-        property string _lastChargeStatus: SysBackend.batteryStatus
-        property string _pendingVolType: ""
-        property real _pendingVolVal: 0
-        property string _lastVolType: ""
-        property real _lastVolVal: -1
-        property bool btJustConnected: false
-        property real _pendingBlVal: 0
+        readonly property alias cavaLevels: telemetry.cavaLevels
         property real swipeTransitionProgress: 0
         property string workspaceOriginSide: "none"
         property string splitOriginSide: "none"
@@ -789,11 +898,8 @@ PanelWindow {
         readonly property real splitCapsuleWidth: splitShowsProgress ? 248 : (splitShowsText ? 220 : 140)
         readonly property bool canShowSideSwipe: islandState === "normal" || islandState === "custom" || islandState === "lyrics" || (islandState === "long_capsule" && workspaceOriginSide === "none")
         readonly property real rightSwipeProgress: Math.max(0, swipeTransitionProgress)
-        readonly property var configuredLeftSwipeIds: buildNormalizedSwipeItemIds(UserConfig.dynamicIslandLeftSwipeItems)
-        readonly property bool usesSystemStatsModule: configuredLeftSwipeIds.indexOf("cpu") !== -1 || configuredLeftSwipeIds.indexOf("ram") !== -1 || configuredLeftSwipeIds.indexOf("disk") !== -1 || configuredLeftSwipeIds.indexOf("temp") !== -1
-        readonly property bool usesCavaModule: configuredLeftSwipeIds.indexOf("cava") !== -1
-        readonly property var customLeftItems: buildCustomSwipeItems(UserConfig.dynamicIslandLeftSwipeItems)
-        readonly property bool hasCustomLeftItems: customLeftItems.length > 0
+        readonly property alias customLeftItems: telemetry.customLeftItems
+        readonly property alias hasCustomLeftItems: telemetry.hasCustomLeftItems
         readonly property bool customSwipeVisible: !root.overviewVisible && hasCustomLeftItems && (capsuleMouseArea.sideSwipeInteractive ? swipeTransitionProgress < 0 : (islandState === "custom" || (islandState === "normal" && swipeTransitionProgress < 0) || (islandState === "split" && splitOriginSide === "left") || (islandState === "long_capsule" && (workspaceOriginSide === "left" || swipeTransitionProgress < 0))))
         readonly property bool lyricsSwipeVisible: !root.overviewVisible && (capsuleMouseArea.sideSwipeInteractive ? swipeTransitionProgress >= 0 : (islandState === "lyrics" || (islandState === "normal" && swipeTransitionProgress >= 0) || (islandState === "split" && splitOriginSide === "right") || (islandState === "long_capsule" && (workspaceOriginSide === "right" || swipeTransitionProgress > 0))))
         readonly property bool expandedLayerVisible: !root.overviewVisible && islandState === "expanded"
@@ -801,129 +907,58 @@ PanelWindow {
         readonly property bool controlCenterLayerVisible: !root.overviewVisible && islandState === "control_center"
         readonly property bool clipboardLayerVisible: !root.overviewVisible && islandState === "clipboard"
         readonly property bool volumeMixerLayerVisible: !root.overviewVisible && islandState === "volume_mixer"
-        readonly property string lyricsDisplayText: lyricsBridge.displayText
+        readonly property alias lyricsDisplayText: mediaBridge.displayText
         readonly property var overviewView: overviewLoader.item && overviewLoader.item.overviewView ? overviewLoader.item.overviewView : null
-        property string lastActivePlayerDbusName: ""
-        property var playersList: Mpris.players.values !== undefined ? Mpris.players.values : Mpris.players
-        property var activePlayer: null
-        property bool userSelectedPlayer: false
-        property string manuallySelectedPlayerDbusName: ""
-        property string activePlayerName: {
-            if (!activePlayer)
-                return "";
+        readonly property alias activePlayer: mediaBridge.activePlayer
+        readonly property alias activePlayerName: mediaBridge.activePlayerName
+        readonly property alias currentTrack: mediaBridge.currentTrack
+        readonly property alias currentArtist: mediaBridge.currentArtist
+        readonly property alias currentArtUrl: mediaBridge.currentArtUrl
+        readonly property alias trackProgress: mediaBridge.trackProgress
+        readonly property alias timePlayed: mediaBridge.timePlayed
+        readonly property alias timeTotal: mediaBridge.timeTotal
 
-            if (activePlayer.identity)
-                return activePlayer.identity;
+        IslandTelemetryBridge {
+            id: telemetry
 
-            if (activePlayer.dbusName) {
-                const parts = activePlayer.dbusName.split('.');
-                const last = parts[parts.length - 1];
-                if (last.startsWith("MediaPlayer2."))
-                    return last.replace("MediaPlayer2.", "");
-
-                return last;
+            statsActive: customSwipeLoader.active
+            statsHovered: islandContainer.customStatsHovered
+            currentWs: islandContainer.currentWs
+            timeText: timeObj.currentTime
+            dateText: timeObj.currentDateLabel
+            leftSwipeConfigItems: UserConfig.dynamicIslandLeftSwipeItems
+            onTransientOsdRequested: function(icon, progress, customText) {
+                islandContainer.showTransientCapsule(icon, progress, customText);
             }
-            return "Player";
-        }
-        property string lyricsLookupTitle: activePlayer ? (activePlayer.trackTitle || activePlayer.title || "") : ""
-        property string lyricsLookupArtist: {
-            if (!activePlayer)
-                return "";
-
-            let a = activePlayer.artist;
-            if (!a && activePlayer.metadata)
-                a = activePlayer.metadata["xesam:artist"];
-
-            if (a)
-                return Array.isArray(a) ? a.join(", ") : String(a);
-
-            return "";
-        }
-        property string currentTrack: activePlayer ? (lyricsLookupTitle !== "" ? lyricsLookupTitle : "Unknown") : ""
-        property string currentArtist: {
-            if (!activePlayer)
-                return "";
-
-            if (lyricsLookupArtist !== "")
-                return lyricsLookupArtist;
-
-            return "Unknown";
-        }
-        property string currentArtUrl: activePlayer ? (activePlayer.trackArtUrl || activePlayer.artUrl || "") : ""
-        property string inlineLyricsRaw: {
-            if (!activePlayer || !activePlayer.metadata)
-                return "";
-
-            let inlineLyrics = activePlayer.metadata["xesam:asText"];
-            if (!inlineLyrics)
-                inlineLyrics = activePlayer.metadata["xesam:comment"];
-
-            if (Array.isArray(inlineLyrics))
-                return inlineLyrics.join("\n");
-
-            return inlineLyrics ? String(inlineLyrics) : "";
-        }
-        property real trackProgress: 0
-        property string timePlayed: "0:00"
-        property string timeTotal: "0:00"
-
-        // YouTube captions fallback
-        property string ytCaption: ""          // current caption line from YT, empty when none
-        property bool ytFetchingCaptions: false // true while yt-dlp is still searching
-        property string _ytLastLookupKey: ""   // track+artist we last searched for
-
-        function _ytPositionMs() {
-            if (!activePlayer) return 0;
-            let pos = Number(activePlayer.position) || 0;
-            // MPRIS position is in microseconds
-            if (pos > 1e6) return Math.floor(pos / 1000);
-            // Some players report in seconds
-            if (pos < 10000) return Math.floor(pos * 1000);
-            return Math.floor(pos);
         }
 
-        function pollYtCaptions() {
-            const trackUrl = activePlayer && activePlayer.metadata && activePlayer.metadata["xesam:url"] ? activePlayer.metadata["xesam:url"] : "";
-            const isYtUrl = trackUrl.indexOf("youtube.com") > -1 || trackUrl.indexOf("youtu.be") > -1;
+        MediaLyricsBridge {
+            id: mediaBridge
 
-            if (!isYtUrl && lyricsBridge.backendStatus !== "missing" && lyricsBridge.backendStatus !== "error") return;
-
-            const track = lyricsLookupTitle;
-            const artist = lyricsLookupArtist;
-            if (!isYtUrl && (!track || track === "Unknown")) {
-                ytCaption = "";
-                ytFetchingCaptions = false;
-                return;
-            }
-            const posMs = _ytPositionMs();
-            const url = "http://127.0.0.1:8765/ytcaptions"
-                + "?track_name=" + encodeURIComponent(track)
-                + "&artist_name=" + encodeURIComponent(artist)
-                + "&position_ms=" + posMs
-                + (trackUrl !== "" ? "&url=" + encodeURIComponent(trackUrl) : "");
-            const xhr = new XMLHttpRequest();
-            xhr.onreadystatechange = function() {
-                if (xhr.readyState !== 4) return;
-                if (xhr.status === 202) {
-                    // Still fetching — keep spinner state, timer will retry
-                    ytFetchingCaptions = true;
-                    return;
-                }
-                ytFetchingCaptions = false;
-                if (xhr.status === 200) {
-                    try {
-                        const data = JSON.parse(xhr.responseText);
-                        ytCaption = data.text || "";
-                    } catch(e) {
-                        ytCaption = "";
+            expandedProgressActive: islandContainer.islandState === "expanded"
+            onTrackChanged: {
+                islandContainer.userSwipedAwayFromLyrics = false;
+                const isPlayingNow = islandContainer.activePlayer && islandContainer.activePlayer.playbackState === MprisPlaybackState.Playing;
+                if (currentTrack !== "" && isPlayingNow && islandContainer.islandState !== "control_center" && islandContainer.islandState !== "notification") {
+                    if (islandContainer.islandState === "expanded" && !islandContainer.expandedByPlayerAutoOpen) {
+                        islandContainer.updateRestingStateForLyrics();
+                        return;
                     }
-                } else {
-                    ytCaption = "";
+                    if (!UserConfig.disableAutoExpandOnTrackChange)
+                        islandContainer.showExpandedPlayer(true);
                 }
-                updateRestingStateForLyrics();
-            };
-            xhr.open("GET", url, true);
-            xhr.send();
+                islandContainer.updateRestingStateForLyrics();
+            }
+            onLyricsStateChanged: islandContainer.updateRestingStateForLyrics()
+            onActivePlaybackStateChanged: function(playing) {
+                if (playing) {
+                    islandContainer.handlePlayStateTriggered();
+                } else if (islandContainer.isTempShowingTime) {
+                    islandContainer.preTempRestingState = "normal";
+                } else if (islandContainer.restingState === "lyrics") {
+                    islandContainer.showTimeCapsule();
+                }
+            }
         }
 
         function handleConfiguredClickAction(actionName) {
@@ -1056,243 +1091,16 @@ PanelWindow {
             }
         }
 
-        function normalizeSwipeItemId(rawId) {
-            return String(rawId === undefined || rawId === null ? "" : rawId).trim().toLowerCase();
-        }
-
-        function formatPercentText(value) {
-            return Math.round(Math.max(0, value) * 100) + "%";
-        }
-
         function clamp01(value) {
-            return Math.max(0, Math.min(1, value));
-        }
-
-        function applyBrightnessOutput(text) {
-            const match = String(text === undefined || text === null ? "" : text).match(/,(\d+)%/);
-            if (!match)
-                return ;
-
-            currentBrightness = clamp01(parseInt(match[1], 10) / 100);
-        }
-
-        function applyVolumeOutput(text) {
-            const source = String(text === undefined || text === null ? "" : text);
-            const match = source.match(/([0-9]*\.?[0-9]+)/);
-            if (match)
-                currentVolume = clamp01(parseFloat(match[1]));
-
-            isMuted = /\bMUTED\b/i.test(source);
+            return telemetry.clamp01(value);
         }
 
         function refreshMissingLeftSwipeValues() {
-            if (currentBrightness < 0 && !brightnessSnapshot.running)
-                brightnessSnapshot.exec(["brightnessctl", "-m"]);
-
-            if (currentVolume < 0 && !volumeSnapshot.running)
-                volumeSnapshot.exec(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]);
-
-            if (usesSystemStatsModule && !systemStatsSnapshot.running)
-                systemStatsSnapshot.exec(systemStatsSnapshot.command);
-
+            telemetry.refreshMissingLeftSwipeValues();
         }
 
-        function buildNormalizedSwipeItemIds(rawItems) {
-            const source = Array.isArray(rawItems) ? rawItems : [];
-            const resolved = [];
-            const seen = {
-            };
-            for (let index = 0; index < source.length; index++) {
-                const itemId = normalizeSwipeItemId(source[index]);
-                if (itemId === "" || seen[itemId])
-                    continue;
-
-                seen[itemId] = true;
-                resolved.push(itemId);
-            }
-            return resolved;
-        }
-
-        function applySystemStatsOutput(text) {
-            const lines = String(text === undefined || text === null ? "" : text).trim().split(/\r?\n/);
-            for (let index = 0; index < lines.length; index++) {
-                const line = lines[index].trim();
-                if (line === "")
-                    continue;
-
-                const parts = line.split(/\s+/);
-                if (parts[0] === "cpu" && parts.length >= 6) {
-                    let total = 0;
-                    for (let valueIndex = 1; valueIndex < parts.length; valueIndex++) total += Number(parts[valueIndex]) || 0
-                    const idle = (Number(parts[4]) || 0) + (Number(parts[5]) || 0);
-                    if (_lastCpuTotal >= 0 && _lastCpuIdle >= 0 && total > _lastCpuTotal) {
-                        const totalDiff = total - _lastCpuTotal;
-                        const idleDiff = idle - _lastCpuIdle;
-                        currentCpuUsage = totalDiff > 0 ? clamp01((totalDiff - idleDiff) / totalDiff) : 0;
-                    } else {
-                        currentCpuUsage = currentCpuUsage >= 0 ? currentCpuUsage : 0;
-                    }
-                    _lastCpuTotal = total;
-                    _lastCpuIdle = idle;
-                    continue;
-                }
-                if (parts[0] === "mem" && parts.length >= 3) {
-                    const totalMem = Number(parts[1]) || 0;
-                    const availableMem = Number(parts[2]) || 0;
-                    if (totalMem > 0) {
-                        currentRamUsage = clamp01((totalMem - availableMem) / totalMem);
-                        currentRamTotalGB = totalMem / 1024 / 1024;
-                        currentRamUsedGB = (totalMem - availableMem) / 1024 / 1024;
-                    }
-                }
-                if (parts[0] === "disk" && parts.length >= 3) {
-                    const totalDisk = Number(parts[1]) || 0;
-                    const availableDisk = Number(parts[2]) || 0;
-                    if (totalDisk > 0) {
-                        currentDiskUsage = clamp01((totalDisk - availableDisk) / totalDisk);
-                        currentDiskTotalGB = totalDisk / 1024 / 1024;
-                        currentDiskUsedGB = (totalDisk - availableDisk) / 1024 / 1024;
-                    }
-                }
-                if (parts[0] === "temp" && parts.length >= 2) {
-                    currentCpuTemp = Number(parts[1]) || 0;
-                }
-                if (parts[0] === "proc" && parts.length >= 2) {
-                    currentCpuProcesses = parts[1];
-                }
-                if (parts[0] === "freq" && parts.length >= 2) {
-                    currentCpuFreq = parts[1] + " GHz";
-                }
-            }
-        }
-
-        function applyCavaOutput(line) {
-            const values = String(line === undefined || line === null ? "" : line).split(";").filter((value) => {
-                return value !== "";
-            });
-            if (values.length === 0)
-                return ;
-
-            const nextLevels = [];
-            for (let index = 0; index < values.length; index++) {
-                const parsed = Number(values[index]);
-                nextLevels.push(clamp01((isNaN(parsed) ? 0 : parsed) / 7));
-            }
-            cavaLevels = nextLevels;
-        }
-
-        function buildCustomSwipeItem(itemId) {
-            switch (itemId) {
-            case "time":
-                return {
-                    "id": itemId,
-                    "icon": "",
-                    "text": timeObj.currentTime
-                };
-            case "date":
-                return {
-                    "id": itemId,
-                    "icon": "",
-                    "text": timeObj.currentDateLabel
-                };
-            case "battery":
-                if (batteryCapacity < 0)
-                    return null;
-
-                return {
-                    "id": itemId,
-                    "kind": "battery",
-                    "level": Math.max(0, Math.min(100, batteryCapacity)),
-                    "icon": "",
-                    "text": Math.max(0, batteryCapacity) + "%"
-                };
-            case "volume":
-                if (currentVolume < 0)
-                    return null;
-
-                return {
-                    "id": itemId,
-                    "icon": isMuted ? UserConfig.statusIcons["mute"] : UserConfig.statusIcons["volume"],
-                    "text": formatPercentText(currentVolume)
-                };
-            case "brightness":
-                if (currentBrightness < 0)
-                    return null;
-
-                return {
-                    "id": itemId,
-                    "icon": brightnessStatusIcon(currentBrightness),
-                    "text": formatPercentText(currentBrightness)
-                };
-            case "workspace":
-                return {
-                    "id": itemId,
-                    "icon": "",
-                    "text": "Workspace " + currentWs
-                };
-            case "cpu":
-                if (currentCpuUsage < 0)
-                    return null;
-
-                return {
-                    "id": itemId,
-                    "icon": UserConfig.statusIcons["cpu"],
-                    "text": formatPercentText(currentCpuUsage)
-                };
-            case "ram":
-                if (currentRamUsage < 0)
-                    return null;
-
-                return {
-                    "id": itemId,
-                    "icon": UserConfig.statusIcons["ram"],
-                    "text": formatPercentText(currentRamUsage)
-                };
-            case "disk":
-                if (currentDiskUsage < 0)
-                    return null;
-
-                return {
-                    "id": itemId,
-                    "icon": UserConfig.statusIcons["disk"],
-                    "text": formatPercentText(currentDiskUsage)
-                };
-            case "temp":
-                if (currentCpuTemp < 0)
-                    return null;
-
-                return {
-                    "id": itemId,
-                    "icon": UserConfig.statusIcons["temp"],
-                    "text": Math.round(currentCpuTemp) + "°C"
-                };
-            case "cava":
-                return {
-                    "id": itemId,
-                    "kind": "cava"
-                };
-            default:
-                return null;
-            }
-        }
-
-        function buildCustomSwipeItems(rawItems) {
-            const source = Array.isArray(rawItems) ? rawItems : [];
-            const resolved = [];
-            const seen = {
-            };
-            for (let index = 0; index < source.length; index++) {
-                const itemId = normalizeSwipeItemId(source[index]);
-                if (itemId === "" || seen[itemId])
-                    continue;
-
-                seen[itemId] = true;
-                const nextItem = buildCustomSwipeItem(itemId);
-                if (nextItem)
-                    resolved.push(nextItem);
-
-            }
-            return resolved;
+        function brightnessStatusIcon(value) {
+            return telemetry.brightnessStatusIcon(value);
         }
 
         function normalizeRestingState(nextState) {
@@ -1374,6 +1182,22 @@ PanelWindow {
             notificationAppName = "";
             notificationSummary = "";
             notificationBody = "";
+        }
+
+        function syncCustomCapsuleWidth() {
+            const view = customSwipeLoader.item;
+            if (view && view.preferredWidth > 0)
+                customCapsuleWidth = view.preferredWidth;
+            else
+                customCapsuleWidth = 220;
+        }
+
+        function syncLyricsCapsuleWidth() {
+            const view = lyricsSwipeLoader.item;
+            if (view && view.preferredWidth > 0)
+                lyricsCapsuleWidth = view.preferredWidth;
+            else
+                lyricsCapsuleWidth = Math.max(root.normalPillWidth, lyricsCapsuleWidth);
         }
 
         function prepareRestingCapsuleGeometry() {
@@ -1633,12 +1457,14 @@ PanelWindow {
         }
 
         function showDropzone() {
-        if (islandState === "dropzone") return;
-        restingState = "pill";
-        islandState = "dropzone";
-    }
+            if (islandState === "dropzone")
+                return ;
 
-    function showAiPrompt() {
+            restingState = "normal";
+            islandState = "dropzone";
+        }
+
+        function showAiPrompt() {
             cancelSideSwipeSettle();
             abortSideTransientMode();
             clearTransientCapsule();
@@ -1726,170 +1552,12 @@ PanelWindow {
             restartAutoHideTimer();
         }
 
-        function brightnessStatusIcon(value) {
-            if (value < 0.3)
-                return UserConfig.statusIcons["brightnessLow"];
-
-            if (value < 0.7)
-                return UserConfig.statusIcons["brightnessMedium"];
-
-            return UserConfig.statusIcons["brightnessHigh"];
-        }
-
-        function syncCustomCapsuleWidth() {
-            const view = customSwipeLoader.item;
-            if (!view)
-                return ;
-
-            customCapsuleWidth = Math.max(220, Math.min(root.width - 48, view.preferredWidth));
-        }
-
-        function syncLyricsCapsuleWidth() {
-            const view = lyricsSwipeLoader.item;
-            if (!view)
-                return ;
-
-            lyricsCapsuleWidth = Math.max(root.normalPillWidth, Math.min(root.width - 48, view.preferredWidth));
-        }
-
-        // --- MPRIS 音乐控制逻辑 ---
-        function formatTime(val) {
-            let num = Number(val);
-            if (isNaN(num) || num <= 0)
-                return "0:00";
-
-            let totalSeconds = 0;
-            if (num < 10000)
-                totalSeconds = Math.floor(num);
-            else if (num < 1e+08)
-                totalSeconds = Math.floor(num / 1000);
-            else
-                totalSeconds = Math.floor(num / 1e+06);
-            let m = Math.floor(totalSeconds / 60);
-            let s = Math.floor(totalSeconds % 60);
-            return m + ":" + (s < 10 ? "0" : "") + s;
-        }
-
-        function cleanLyricLineText(text) {
-            return String(text === undefined || text === null ? "" : text).replace(/\s+/g, " ").trim();
-        }
-
-        function parsePlainLyrics(rawLyrics) {
-            const source = String(rawLyrics === undefined || rawLyrics === null ? "" : rawLyrics);
-            const rows = source.split(/\r?\n/);
-            const parsed = [];
-            for (let i = 0; i < rows.length; i++) {
-                const row = rows[i].trim();
-                if (row === "")
-                    continue;
-
-                if (/^\[[a-zA-Z]+:.*\]$/.test(row))
-                    continue;
-
-                const lineText = cleanLyricLineText(row.replace(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g, ""));
-                if (lineText !== "")
-                    parsed.push(lineText);
-
-            }
-            return parsed;
-        }
-
         function cleanNotificationText(text) {
             return String(text === undefined || text === null ? "" : text).replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
         }
 
-        function playerHasTrackInfo(player) {
-            if (!player)
-                return false;
-
-            if ((player.trackTitle || player.title || "") !== "")
-                return true;
-
-            if (!player.metadata)
-                return false;
-
-            return Boolean(player.metadata["xesam:title"] || player.metadata["mpris:trackid"] || player.metadata["xesam:url"]);
-        }
-
-        function findPlayerByDbusName(dbusName) {
-            if (!playersList || !dbusName)
-                return null;
-
-            for (let i = 0; i < playersList.length; i++) {
-                if (playersList[i].dbusName === dbusName)
-                    return playersList[i];
-
-            }
-            return null;
-        }
-
-        function resolveActivePlayer() {
-            if (!playersList || playersList.length === 0)
-                return null;
-
-            if (userSelectedPlayer && manuallySelectedPlayerDbusName !== "") {
-                const manual = findPlayerByDbusName(manuallySelectedPlayerDbusName);
-                if (manual)
-                    return manual;
-                else
-                    userSelectedPlayer = false;
-            }
-
-            for (let i = 0; i < playersList.length; i++) {
-                if (playersList[i].playbackState === MprisPlaybackState.Playing)
-                    return playersList[i];
-
-            }
-            const rememberedPlayer = findPlayerByDbusName(lastActivePlayerDbusName);
-            if (rememberedPlayer && (playerHasTrackInfo(rememberedPlayer) || rememberedPlayer.canControl))
-                return rememberedPlayer;
-
-            for (let i = 0; i < playersList.length; i++) {
-                if (playersList[i].playbackState === MprisPlaybackState.Paused && playerHasTrackInfo(playersList[i]))
-                    return playersList[i];
-
-            }
-            for (let i = 0; i < playersList.length; i++) {
-                if (playersList[i].canControl)
-                    return playersList[i];
-
-            }
-            return playersList[0];
-        }
-
         function cycleActivePlayer() {
-            if (!playersList || playersList.length <= 1)
-                return;
-
-            let currentIndex = -1;
-            const current = activePlayer;
-            if (current) {
-                for (let i = 0; i < playersList.length; i++) {
-                    if (playersList[i].dbusName === current.dbusName) {
-                        currentIndex = i;
-                        break;
-                    }
-                }
-            }
-
-            let nextIndex = (currentIndex + 1) % playersList.length;
-            const next = playersList[nextIndex];
-            if (next) {
-                userSelectedPlayer = true;
-                manuallySelectedPlayerDbusName = next.dbusName;
-                _refreshActivePlayer();
-            }
-        }
-
-        function _refreshActivePlayer() {
-            const next = resolveActivePlayer();
-            if (next !== activePlayer) {
-                if (next && next.dbusName)
-                    lastActivePlayerDbusName = next.dbusName;
-                else if (!next)
-                    lastActivePlayerDbusName = "";
-                activePlayer = next;
-            }
+            mediaBridge.cycleActivePlayer();
         }
 
         anchors.fill: parent
@@ -1920,30 +1588,22 @@ PanelWindow {
             if (UserConfig.overviewCloseKey && event.key === UserConfig.overviewCloseKey) {
                 root.closeOverviewEverywhere();
                 event.accepted = true;
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                root.closeOverviewEverywhere();
+                event.accepted = true;
             } else if (UserConfig.overviewPreviousWorkspaceKey && event.key === UserConfig.overviewPreviousWorkspaceKey) {
-                Hyprland.dispatch("workspace r-1");
+                Hyprland.dispatch('hl.dsp.focus({ workspace = "r-1" })');
                 event.accepted = true;
             } else if (UserConfig.overviewNextWorkspaceKey && event.key === UserConfig.overviewNextWorkspaceKey) {
-                Hyprland.dispatch("workspace r+1");
+                Hyprland.dispatch('hl.dsp.focus({ workspace = "r+1" })');
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Up) {
+                Hyprland.dispatch('hl.dsp.focus({ workspace = "r-5" })');
+                event.accepted = true;
+            } else if (event.key === Qt.Key_Down) {
+                Hyprland.dispatch('hl.dsp.focus({ workspace = "r+5" })');
                 event.accepted = true;
             }
-        }
-        Component.onCompleted: refreshMissingLeftSwipeValues()
-        onPlayersListChanged: _refreshActivePlayer()
-        onCurrentTrackChanged: {
-            userSwipedAwayFromLyrics = false;
-            ytCaption = "";
-            ytFetchingCaptions = false;
-            _ytLastLookupKey = "";
-            if (currentTrack !== "" && islandState !== "control_center" && islandState !== "notification") {
-                if (islandState === "expanded" && !expandedByPlayerAutoOpen) {
-                    updateRestingStateForLyrics();
-                    return ;
-                }
-
-                showExpandedPlayer(true);
-            }
-            updateRestingStateForLyrics();
         }
 
         property string lastCheckedTrack: ""
@@ -1990,8 +1650,6 @@ PanelWindow {
             }
         }
 
-
-
         function updateRestingStateForLyrics() {
             if (currentTrack === "" || currentTrack === "Unknown") {
                 lastCheckedTrack = "";
@@ -2007,27 +1665,18 @@ PanelWindow {
             }
 
             let hasLyrics = false;
-            let primaryHasLyrics = lyricsBridge.isSynced || lyricsBridge.plainLyric !== "" || lyricsBridge.currentLyric !== "" || inlineLyricsRaw !== "";
-
-            if (primaryHasLyrics) {
+            if (mediaBridge.hasPrimaryLyrics) {
                 hasLyrics = true;
-            } else if (lyricsBridge.backendStatus !== "starting" && lyricsBridge.backendStatus !== "idle") {
-                // If backend is running, missing, or error but has no lyrics, activate YT fallback
-                const lookupKey = lyricsLookupTitle + "|" + lyricsLookupArtist;
-                if (_ytLastLookupKey !== lookupKey) {
-                    _ytLastLookupKey = lookupKey;
-                    ytCaption = "";
-                    ytFetchingCaptions = true;
-                    pollYtCaptions();
-                }
-                hasLyrics = ytCaption !== "" || ytFetchingCaptions;
+            } else if (mediaBridge.backendStatus !== "starting" && mediaBridge.backendStatus !== "idle") {
+                mediaBridge.ensureYtCaptionLookup();
+                hasLyrics = mediaBridge.ytCaption !== "" || mediaBridge.ytFetchingCaptions;
             } else {
                 return;
             }
 
             lastCheckedTrack = currentTrack;
 
-            let targetState = hasLyrics ? "lyrics" : "normal";
+            const targetState = hasLyrics ? "lyrics" : "normal";
             if (isTempShowingTime) {
                 preTempRestingState = targetState;
             } else {
@@ -2054,64 +1703,16 @@ PanelWindow {
             updateRestingStateForLyrics();
         }
 
-        Connections {
-            target: lyricsBridge
-
-            function onBackendStatusChanged() {
-                islandContainer.updateRestingStateForLyrics();
-            }
-
-            function onIsSyncedChanged() {
-                islandContainer.updateRestingStateForLyrics();
-            }
-
-            function onPlainLyricChanged() {
-                islandContainer.updateRestingStateForLyrics();
-            }
-
-            function onCurrentLyricChanged() {
-                islandContainer.updateRestingStateForLyrics();
-            }
-        }
-
-
-        Instantiator {
-            model: islandContainer.playersList
-
-            delegate: Connections {
-                function onPlaybackStateChanged() {
-                    islandContainer._refreshActivePlayer();
-                    if (target === islandContainer.activePlayer) {
-                        if (target.playbackState === MprisPlaybackState.Playing) {
-                            islandContainer.handlePlayStateTriggered();
-                        } else {
-                            if (islandContainer.isTempShowingTime) {
-                                islandContainer.preTempRestingState = "normal";
-                            } else {
-                                if (islandContainer.restingState === "lyrics") {
-                                    islandContainer.showTimeCapsule();
-                                }
-                            }
-                        }
-                    }
-                }
-
-                function onMetadataChanged() {
-                    islandContainer._refreshActivePlayer();
-                }
-
-                target: modelData
-            }
-
-        }
-
         Timer {
             id: autoHideTimer
 
             interval: islandContainer.defaultAutoHideInterval
             onTriggered: {
-                islandContainer.smartRestoreState();
-                root.setCalendarVisible(false);
+                const s = islandContainer.islandState;
+                if (s === "notification" || s === "split" || s === "long_capsule") {
+                    islandContainer.smartRestoreState();
+                    root.setCalendarVisible(false);
+                }
             }
         }
 
@@ -2155,156 +1756,6 @@ PanelWindow {
             onTriggered: islandContainer.finishSideSwipeSettle()
         }
 
-        Process {
-            id: brightnessSnapshot
-
-            stdout: StdioCollector {
-                waitForEnd: true
-                onStreamFinished: islandContainer.applyBrightnessOutput(text)
-            }
-
-        }
-
-        Process {
-            id: volumeSnapshot
-
-            stdout: StdioCollector {
-                waitForEnd: true
-                onStreamFinished: islandContainer.applyVolumeOutput(text)
-            }
-
-        }
-
-        Process {
-            id: systemStatsSnapshot
-
-            command: ["sh", "-lc", "awk 'NR == 1 { print \"cpu\", $2, $3, $4, $5, $6, $7, $8, $9, $10 } $1 == \"MemTotal:\" { total = $2 } $1 == \"MemAvailable:\" { available = $2 } END { print \"mem\", total, available }' /proc/stat /proc/meminfo; df -kP / | awk 'NR==2 {print \"disk\", $2, $4}'; t=\"\"; for d in /sys/class/hwmon/hwmon*; do case $(cat \"$d/name\" 2>/dev/null) in coretemp|k10temp|zenpower|acpitz) [ -r \"$d/temp1_input\" ] && t=\"$d/temp1_input\" && break;; esac; done; if [ -z \"$t\" ]; then for z in /sys/class/thermal/thermal_zone*; do case $(cat \"$z/type\" 2>/dev/null) in x86_pkg_temp|TCPU|acpitz) [ -r \"$z/temp\" ] && t=\"$z/temp\" && break;; esac; done; fi; [ -n \"$t\" ] && awk '{print \"temp\", $1/1000}' \"$t\"; cat /proc/loadavg | awk '{print \"proc\", $4}'; cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null | awk '{sum+=$1; count++} END {if (count > 0) { printf \"freq %.2f\\n\", sum/count/1000000 } else { exit 1 }}' || awk '/cpu MHz/ {sum+=$4; count++} END {if (count > 0) printf \"freq %.2f\\n\", sum/count/1000}' /proc/cpuinfo"]
-
-            stdout: StdioCollector {
-                waitForEnd: true
-                onStreamFinished: islandContainer.applySystemStatsOutput(text)
-            }
-
-        }
-
-        Timer {
-            id: systemStatsPollTimer
-
-            interval: islandContainer.customStatsHovered ? 1000 : 3000
-            repeat: true
-            running: islandContainer.usesSystemStatsModule && customSwipeLoader.active
-            triggeredOnStart: true
-            onTriggered: {
-                if (!systemStatsSnapshot.running)
-                    systemStatsSnapshot.exec(systemStatsSnapshot.command);
-
-            }
-        }
-
-        Timer {
-            id: cavaRestartTimer
-
-            interval: 1200
-            repeat: false
-            onTriggered: {
-                if (islandContainer.usesCavaModule && customSwipeLoader.active)
-                    cavaMonitor.running = true;
-
-            }
-        }
-
-        Process {
-            id: cavaMonitor
-
-            running: islandContainer.usesCavaModule && customSwipeLoader.active
-            command: ["sh", "-lc", "exec cava -p /dev/stdin <<'EOF'\n[general]\nframerate = 60\nbars = 8\nautosens = 1\n[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\nascii_max_range = 7\nchannels = mono\nEOF"]
-            onExited: {
-                if (islandContainer.usesCavaModule && customSwipeLoader.active)
-                    cavaRestartTimer.restart();
-
-            }
-
-            stdout: SplitParser {
-                splitMarker: "\n"
-                onRead: function(data) {
-                    islandContainer.applyCavaOutput(data);
-                }
-            }
-
-        }
-
-        Timer {
-            id: btBlockVolTimer
-
-            interval: 2000
-            onTriggered: islandContainer.btJustConnected = false
-        }
-
-        Timer {
-            id: volDebounce
-
-            interval: 16
-            onTriggered: {
-                if (islandContainer.btJustConnected)
-                    return ;
-
-                if (islandContainer._pendingVolType !== islandContainer._lastVolType || Math.abs(islandContainer._pendingVolVal - islandContainer._lastVolVal) > 0.001) {
-                    islandContainer._lastVolType = islandContainer._pendingVolType;
-                    islandContainer._lastVolVal = islandContainer._pendingVolVal;
-                    islandContainer.showTransientCapsule(islandContainer._pendingVolType === "MUTE" ? UserConfig.statusIcons["mute"] : UserConfig.statusIcons["volume"], islandContainer._pendingVolVal, "");
-                }
-            }
-        }
-
-        Timer {
-            id: blDebounce
-
-            interval: 16
-            onTriggered: {
-                islandContainer.showTransientCapsule(islandContainer.brightnessStatusIcon(islandContainer._pendingBlVal), islandContainer._pendingBlVal, "");
-            }
-        }
-
-        Connections {
-            function onVolumeChanged(volPercentage, isMuted) {
-                islandContainer._pendingVolType = isMuted ? "MUTE" : "VOL";
-                islandContainer._pendingVolVal = volPercentage / 100;
-                islandContainer.currentVolume = volPercentage / 100;
-                islandContainer.isMuted = isMuted;
-                volDebounce.restart();
-            }
-
-            function onBatteryChanged(capacity, statusString) {
-                islandContainer.batteryCapacity = capacity;
-                islandContainer.isCharging = (statusString === "Charging" || statusString === "Full");
-                if (islandContainer._lastChargeStatus !== "" && islandContainer._lastChargeStatus !== statusString) {
-                    if (statusString === "Charging")
-                        islandContainer.showTransientCapsule(UserConfig.statusIcons["charging"]);
-                    else if (statusString === "Discharging")
-                        islandContainer.showTransientCapsule(UserConfig.statusIcons["discharging"]);
-                }
-                islandContainer._lastChargeStatus = statusString;
-            }
-
-            function onBrightnessChanged(val) {
-                islandContainer._pendingBlVal = val;
-                islandContainer.currentBrightness = val;
-                blDebounce.restart();
-            }
-
-            function onCapsLockChanged(isOn) {
-                islandContainer.showTransientCapsule(isOn ? UserConfig.statusIcons["capsLockOn"] : UserConfig.statusIcons["capsLockOff"], -1, isOn ? "Caps Lock ON" : "Caps Lock OFF");
-            }
-
-            function onBluetoothChanged(isConnected) {
-                islandContainer.btJustConnected = true;
-                btBlockVolTimer.restart();
-                islandContainer.showTransientCapsule(UserConfig.statusIcons["bluetooth"], -1, isConnected ? "Connected" : "Disconnected");
-            }
-
-            target: SysBackend
-        }
-
         Connections {
             function onRawEvent(event) {
                 root.handleWorkspaceEvent(event);
@@ -2319,212 +1770,6 @@ PanelWindow {
             }
 
             target: root.hyprMonitor
-        }
-
-        QtObject {
-            id: notificationBridge
-
-            property bool captureActive: false
-            property int captureStage: -1
-            property string pendingAppName: ""
-            property string pendingSummary: ""
-            property string pendingBody: ""
-
-            function resetCapture() {
-                captureActive = false;
-                captureStage = -1;
-                pendingAppName = "";
-                pendingSummary = "";
-                pendingBody = "";
-            }
-
-            function beginCapture() {
-                resetCapture();
-                captureActive = true;
-                captureStage = 0;
-            }
-
-            function decodeMonitorString(line) {
-                const match = line.match(/^\s*string "(.*)"\s*$/);
-                if (!match)
-                    return "";
-
-                try {
-                    return JSON.parse("\"" + match[1] + "\"");
-                } catch (error) {
-                    return match[1].replace(/\\"/g, "\"").replace(/\\\\/g, "\\");
-                }
-            }
-
-            function commitCapture() {
-                islandContainer.showNotificationCapsule(pendingAppName, pendingSummary, pendingBody);
-                resetCapture();
-            }
-
-            function handleLine(rawLine) {
-                const line = String(rawLine === undefined || rawLine === null ? "" : rawLine).trim();
-                if (line === "")
-                    return ;
-
-                if (line.indexOf("member=Notify") !== -1) {
-                    beginCapture();
-                    return ;
-                }
-                if (!captureActive)
-                    return ;
-
-                switch (captureStage) {
-                case 0:
-                    if (!line.startsWith("string "))
-                        return ;
-
-                    pendingAppName = decodeMonitorString(line);
-                    captureStage = 1;
-                    return ;
-                case 1:
-                    if (!line.startsWith("uint32 "))
-                        return ;
-
-                    captureStage = 2;
-                    return ;
-                case 2:
-                    if (!line.startsWith("string "))
-                        return ;
-
-                    captureStage = 3;
-                    return ;
-                case 3:
-                    if (!line.startsWith("string "))
-                        return ;
-
-                    pendingSummary = decodeMonitorString(line);
-                    captureStage = 4;
-                    return ;
-                case 4:
-                    if (!line.startsWith("string "))
-                        return ;
-
-                    pendingBody = decodeMonitorString(line);
-                    commitCapture();
-                    return ;
-                default:
-                    resetCapture();
-                }
-            }
-
-        }
-
-        Timer {
-            id: notificationMonitorRestartTimer
-
-            interval: 1200
-            repeat: false
-            onTriggered: notificationMonitor.running = true
-        }
-
-        Process {
-            id: notificationMonitor
-
-            running: true
-            command: ["dbus-monitor", "--session", "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"]
-            onExited: notificationMonitorRestartTimer.restart()
-
-            stdout: SplitParser {
-                splitMarker: "\n"
-                onRead: function(data) {
-                    notificationBridge.handleLine(data);
-                }
-            }
-
-        }
-
-        QtObject {
-            id: lyricsBridge
-
-            readonly property string title: islandContainer.currentTrack
-            readonly property string artist: islandContainer.currentArtist
-            readonly property string currentLyric: SysBackend && SysBackend.lyricsCurrentLyric !== undefined ? SysBackend.lyricsCurrentLyric : ""
-            readonly property bool isSynced: SysBackend && SysBackend.lyricsIsSynced !== undefined ? SysBackend.lyricsIsSynced : false
-            readonly property string backendStatus: SysBackend && SysBackend.lyricsBackendStatus !== undefined ? SysBackend.lyricsBackendStatus : "idle"
-            readonly property var plainLines: islandContainer.parsePlainLyrics(islandContainer.inlineLyricsRaw)
-            readonly property string plainLyric: plainLines.length > 0 ? plainLines[0] : ""
-            readonly property string trackUrl: islandContainer.activePlayer && islandContainer.activePlayer.metadata && islandContainer.activePlayer.metadata["xesam:url"] ? islandContainer.activePlayer.metadata["xesam:url"] : ""
-            readonly property bool isYtUrl: trackUrl.indexOf("youtube.com") > -1 || trackUrl.indexOf("youtu.be") > -1
-            readonly property bool ytActive: (isYtUrl || backendStatus === "missing" || backendStatus === "error") && islandContainer.ytCaption !== ""
-            readonly property string displayText: {
-                if (title === "")
-                    return "";
-
-                if (isSynced && currentLyric !== "")
-                    return currentLyric;
-
-                if (plainLyric !== "")
-                    return plainLyric;
-
-                // YT captions fallback
-                if (isYtUrl || backendStatus === "missing" || backendStatus === "error") {
-                    if (islandContainer.ytFetchingCaptions && islandContainer.ytCaption === "")
-                        return "";
-                    if (islandContainer.ytCaption !== "")
-                        return islandContainer.ytCaption;
-                    return "";
-                }
-
-                return "";
-            }
-        }
-
-        Timer {
-            id: progressPoller
-
-            interval: 500
-            running: islandContainer.activePlayer !== null && islandContainer.islandState === "expanded"
-            repeat: true
-            onTriggered: {
-                let player = islandContainer.activePlayer;
-                if (!player)
-                    return ;
-
-                let currentPos = Number(player.position) || 0;
-                let totalLen = Number(player.length) || 0;
-                if (totalLen <= 0 && player.metadata && player.metadata["mpris:length"])
-                    totalLen = Number(player.metadata["mpris:length"]);
-
-                if (totalLen > 0) {
-                    islandContainer.trackProgress = currentPos / totalLen;
-                    islandContainer.timePlayed = islandContainer.formatTime(currentPos);
-                    islandContainer.timeTotal = islandContainer.formatTime(totalLen);
-                } else {
-                    islandContainer.trackProgress = 0;
-                    islandContainer.timePlayed = islandContainer.formatTime(currentPos);
-                    islandContainer.timeTotal = "0:00";
-                }
-            }
-        }
-
-        Timer {
-            id: ytCaptionPoller
-
-            // Poll every 1.5s while captions are active, 3s while still fetching
-            interval: islandContainer.ytFetchingCaptions ? 3000 : 1500
-            repeat: true
-            // Run whenever lyricsmpris found nothing and a track is playing —
-            // no restingState gate so we can poll even before capsule transitions.
-            running: {
-                if (!islandContainer.activePlayer) return false;
-                if (islandContainer.activePlayer.playbackState !== MprisPlaybackState.Playing) return false;
-                if (!islandContainer.currentTrack || islandContainer.currentTrack === "Unknown") return false;
-                if (lyricsBridge.isSynced || lyricsBridge.plainLyric !== "" || lyricsBridge.currentLyric !== "") return false;
-
-                const trackUrl = islandContainer.activePlayer.metadata && islandContainer.activePlayer.metadata["xesam:url"] ? islandContainer.activePlayer.metadata["xesam:url"] : "";
-                const isYtUrl = trackUrl.indexOf("youtube.com") > -1 || trackUrl.indexOf("youtu.be") > -1;
-
-                if (!isYtUrl && (lyricsBridge.backendStatus === "starting" || lyricsBridge.backendStatus === "idle")) return false;
-                return true;
-            }
-            onTriggered: {
-                islandContainer.pollYtCaptions();
-            }
         }
 
         // Background dismiss area to collapse dynamic island on click outside
@@ -2545,7 +1790,7 @@ PanelWindow {
 
             property int morphDuration: 400
             property real outlineWidth: root.overviewContentVisible ? 1 : 1.2
-            property color outlineColor: root.overviewContentVisible ? root.overviewCapsuleBorderColor : "#3affffff"
+            property color outlineColor: root.overviewContentVisible ? root.overviewCapsuleBorderColor : "#52ffffff"
             property real displayedWidth: baseTargetWidth
             readonly property real baseTargetWidth: {
                 if (root.overviewVisible)
@@ -2568,7 +1813,7 @@ PanelWindow {
                 case "long_capsule":
                     return 220;
                 case "custom":
-                    return islandContainer.customStatsHovered ? 340 : islandContainer.customCapsuleWidth;
+                    return islandContainer.customStatsHovered ? 360 : islandContainer.customCapsuleWidth;
                 case "aiprompt":
                     return 420;
                 case "clipboard":
@@ -2576,7 +1821,7 @@ PanelWindow {
                 case "dropzone":
                     return 380;
                 case "volume_mixer":
-                    return 360;
+                    return 380;
                 case "lyrics":
                     return islandContainer.lyricsCapsuleWidth;
                 case "stopwatch":
@@ -2622,13 +1867,13 @@ PanelWindow {
                 case "dropzone":
                     return 340;
                 case "volume_mixer":
-                    return 260;
+                    return 360;
                 case "custom":
-                    return islandContainer.customStatsHovered ? 130 : 38;
+                    return islandContainer.customStatsHovered ? 256 : Math.max(24, UserConfig.islandHeight);
                 case "notification":
                     return notificationLoader.item ? Math.max(56, Math.min(68, notificationLoader.item.preferredHeight)) : 56;
                 default:
-                    return 38;
+                    return Math.max(24, UserConfig.islandHeight);
                 }
             }
             readonly property real targetRadius: {
@@ -2651,11 +1896,11 @@ PanelWindow {
                 case "volume_mixer":
                     return 24;
                 case "custom":
-                    return islandContainer.customStatsHovered ? 24 : 19;
+                    return islandContainer.customStatsHovered ? 24 : Math.max(12, UserConfig.islandHeight / 2);
                 case "notification":
                     return mainCapsule.targetHeight / 2;
                 default:
-                    return 19;
+                    return Math.max(12, UserConfig.islandHeight / 2);
                 }
             }
             readonly property real sideSwipePreviewWidth: mainCapsule.sideSwipeWidthForProgress(islandContainer.swipeTransitionProgress)
@@ -2673,9 +1918,9 @@ PanelWindow {
 
             z: 5
             visible: !root.shouldHideClockPill
-            color: root.overviewContentVisible ? root.overviewCapsuleColor : "#c40d111a"
-            y: 4
-            anchors.horizontalCenter: parent.horizontalCenter
+            color: root.overviewContentVisible ? root.overviewCapsuleColor : Qt.rgba(11 / 255, 15 / 255, 24 / 255, Math.max(0, Math.min(100, UserConfig.islandBackgroundOpacity)) / 100.0)
+            y: Math.max(0, UserConfig.islandTopMargin)
+            x: Math.round((parent.width - width) * (Math.max(0, Math.min(100, UserConfig.islandPositionX)) / 100.0))
             clip: true
             width: displayedWidth
             height: targetHeight
@@ -2698,10 +1943,11 @@ PanelWindow {
                 radius: parent.radius
                 opacity: root.overviewContentVisible ? 0.35 : 1
                 gradient: Gradient {
-                    GradientStop { position: 0.0; color: "#26ffffff" }
-                    GradientStop { position: 0.38; color: "#08ffffff" }
-                    GradientStop { position: 0.72; color: "#02ffffff" }
-                    GradientStop { position: 1.0; color: "#12ffffff" }
+                    GradientStop { position: 0.0; color: "#38ffffff" }
+                    GradientStop { position: 0.22; color: "#16ffffff" }
+                    GradientStop { position: 0.55; color: "#03ffffff" }
+                    GradientStop { position: 0.82; color: "#05ffffff" }
+                    GradientStop { position: 1.0; color: "#1affffff" }
                 }
             }
 
@@ -2712,11 +1958,11 @@ PanelWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.max(0, parent.width - parent.radius * 1.1)
                 height: 1
-                opacity: root.overviewContentVisible ? 0.4 : 0.9
+                opacity: root.overviewContentVisible ? 0.4 : 0.95
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: "#00ffffff" }
-                    GradientStop { position: 0.5; color: "#5cffffff" }
+                    GradientStop { position: 0.5; color: "#88ffffff" }
                     GradientStop { position: 1.0; color: "#00ffffff" }
                 }
             }
@@ -2728,7 +1974,7 @@ PanelWindow {
                 radius: Math.max(parent.radius - 1, 0)
                 color: "transparent"
                 border.width: 1
-                border.color: root.overviewContentVisible ? "#14ffffff" : "#22ffffff"
+                border.color: root.overviewContentVisible ? "#14ffffff" : "#2cffffff"
             }
 
             MouseArea {
@@ -3064,6 +2310,8 @@ PanelWindow {
                         iconFontFamily: root.iconFontFamily
                         textFontFamily: root.heroFontFamily
                         timeFontFamily: root.heroFontFamily
+                        textPixelSize: UserConfig.bodyFontSize
+                        iconPixelSize: UserConfig.bodyFontSize
                         persistentRingActive: root.persistentRingActive
                         bothRunning: root.bothRunning
                         minimumWidth: 220
@@ -3074,16 +2322,27 @@ PanelWindow {
                         onPreferredWidthChanged: islandContainer.syncCustomCapsuleWidth()
 
                         hovered: islandContainer.customStatsHovered
-                        cpuUsage: islandContainer.currentCpuUsage
-                        cpuTemp: islandContainer.currentCpuTemp
-                        cpuFreq: islandContainer.currentCpuFreq
-                        cpuProcesses: islandContainer.currentCpuProcesses
-                        ramUsage: islandContainer.currentRamUsage
-                        ramTotalGB: islandContainer.currentRamTotalGB
-                        ramUsedGB: islandContainer.currentRamUsedGB
-                        diskUsage: islandContainer.currentDiskUsage
-                        diskTotalGB: islandContainer.currentDiskTotalGB
-                        diskUsedGB: islandContainer.currentDiskUsedGB
+                        cpuUsage: telemetry.currentCpuUsage
+                        cpuTemp: telemetry.currentCpuTemp
+                        fanRpm: telemetry.currentFanRpm
+                        fanMaxRpm: telemetry.currentFanMaxRpm
+                        gpuUsage: telemetry.currentGpuUsage
+                        gpuTemp: telemetry.currentGpuTemp >= 0 ? telemetry.currentGpuTemp : telemetry.currentCpuTemp
+                        gpuFreqMHz: telemetry.currentGpuFreqMHz
+                        systemWatts: telemetry.currentSystemWatts
+                        systemWattsSource: telemetry.currentSystemWattsSource
+                        batteryWatts: telemetry.currentBatteryWatts
+                        batteryPowerStatus: telemetry.currentBatteryPowerStatus
+                        acPlugged: telemetry.currentAcPlugged
+                        chargerWatts: telemetry.currentChargerWatts
+                        cpuFreq: telemetry.currentCpuFreq
+                        cpuProcesses: telemetry.currentCpuProcesses
+                        ramUsage: telemetry.currentRamUsage
+                        ramTotalGB: telemetry.currentRamTotalGB
+                        ramUsedGB: telemetry.currentRamUsedGB
+                        diskUsage: telemetry.currentDiskUsage
+                        diskTotalGB: telemetry.currentDiskTotalGB
+                        diskUsedGB: telemetry.currentDiskUsedGB
                     }
 
                 }
@@ -3107,7 +2366,7 @@ PanelWindow {
                         timeFontFamily: root.timeFontFamily
                         persistentRingActive: root.persistentRingActive
                         bothRunning: root.bothRunning
-                        textPixelSize: 16
+                        textPixelSize: UserConfig.bodyFontSize
                         minimumWidth: root.normalPillWidth
                         maximumWidth: Math.max(root.normalPillWidth, root.width - 48)
                         transitionProgress: islandContainer.swipeTransitionProgress
@@ -3179,7 +2438,7 @@ PanelWindow {
                         workspaceId: islandContainer.currentWs
                         displayText: "Workspace " + islandContainer.currentWs
                         textFontFamily: root.textFontFamily
-                        textPixelSize: 16
+                        textPixelSize: UserConfig.bodyFontSize
                         animateVisibility: islandContainer.restingState === "normal"
                         transitionProgress: islandContainer.swipeTransitionProgress
                         showCondition: true
@@ -3263,7 +2522,6 @@ PanelWindow {
                         iconFontFamily: root.iconFontFamily
                         textFontFamily: root.textFontFamily
                         heroFontFamily: root.heroFontFamily
-                        sliderIntroDelay: mainCapsule.morphDuration
                         currentTime: timeObj.currentTime
                         currentDateLabel: timeObj.currentDateLabel
                         batteryCapacity: islandContainer.batteryCapacity
@@ -3404,15 +2662,18 @@ PanelWindow {
 
             Loader {
                 id: dropzoneLayerLoader
+
                 anchors.fill: parent
                 active: islandContainer.islandState === "dropzone"
-                source: "DropzoneLayer.qml"
-                onLoaded: {
-                    item.showCondition = Qt.binding(function() {
-                        return islandContainer.islandState === "dropzone";
-                    });
-                    item.textFontFamily = root.textFontFamily;
-                    item.iconFontFamily = root.iconFontFamily;
+                asynchronous: false
+                visible: active
+
+                sourceComponent: Component {
+                    DropzoneLayer {
+                        showCondition: islandContainer.islandState === "dropzone"
+                        textFontFamily: root.textFontFamily
+                        iconFontFamily: root.iconFontFamily
+                    }
                 }
             }
 
@@ -3463,220 +2724,52 @@ PanelWindow {
 
             }
 
-            Item {
+            PersistentTimerRing {
                 id: persistentRing
-
-                readonly property bool active: root.rightRingType !== ""
-                readonly property bool isTimer: root.rightRingType === "timer"
-                readonly property bool isPomodoro: root.rightRingType === "pomodoro"
-                readonly property color ringCol: (timerLoader.item && timerLoader.item.finished && isTimer) ? "#f38ba8" : isPomodoro ? (root.pomodoroIsOnBreak ? "#a6e3a1" : "#cba6f7") : "#cba6f7"
-                readonly property real ringProg: isTimer ? (timerLoader.item ? timerLoader.item.ringProgress : 0) : isPomodoro ? (pomodoroLoader.item ? pomodoroLoader.item.ringProgress : 0) : (stopwatchLoader.item ? stopwatchLoader.item.ringProgress : 0)
-                readonly property string ringTime: isTimer ? (timerLoader.item ? timerLoader.item.timeString : "") : isPomodoro ? (pomodoroLoader.item ? pomodoroLoader.item.timeString : "") : (stopwatchLoader.item ? stopwatchLoader.item.timeString : "")
 
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                width: 36
-                height: 36
-                visible: active && (islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics")
-                opacity: visible ? 1 : 0
-
-                Canvas {
-                    anchors.fill: parent
-                    antialiasing: true
-                    Component.onCompleted: requestPaint()
-                    onPaint: {
-                        const ctx = getContext("2d");
-                        const cx = width / 2, cy = height / 2, r = cx - 3;
-                        ctx.clearRect(0, 0, width, height);
-                        ctx.lineWidth = 2.5;
-                        ctx.strokeStyle = "#313244";
-                        ctx.beginPath();
-                        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-                        ctx.stroke();
-                    }
-                }
-
-                Canvas {
-                    property real prog: persistentRing.ringProg
-                    property color col: persistentRing.ringCol
-
-                    anchors.fill: parent
-                    antialiasing: true
-                    onProgChanged: requestPaint()
-                    onColChanged: requestPaint()
-                    onPaint: {
-                        const ctx = getContext("2d");
-                        const cx = width / 2, cy = height / 2, r = cx - 3;
-                        const s = -Math.PI / 2, e = s + Math.PI * 2 * Math.max(0, Math.min(1, prog));
-                        ctx.clearRect(0, 0, width, height);
-                        if (prog <= 0)
-                            return ;
-
-                        ctx.lineWidth = 2.5;
-                        ctx.lineCap = "round";
-                        ctx.strokeStyle = col;
-                        ctx.beginPath();
-                        ctx.arc(cx, cy, r, s, e, false);
-                        ctx.stroke();
-                    }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: persistentRing.ringTime
-                    color: persistentRing.ringCol
-                    font.pixelSize: 8
-                    font.family: root.heroFontFamily
-                    font.weight: Font.Bold
-                    horizontalAlignment: Text.AlignHCenter
-                }
-
-                Rectangle {
-                    width: 4
-                    height: 4
-                    radius: 2
-                    color: persistentRing.ringCol
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    anchors.margins: 1
-                    visible: persistentRing.active
-
-                    SequentialAnimation on opacity {
-                        running: persistentRing.active
-                        loops: Animation.Infinite
-
-                        NumberAnimation {
-                            to: 0.2
-                            duration: 600
-                            easing.type: Easing.InOutSine
-                        }
-
-                        NumberAnimation {
-                            to: 1
-                            duration: 600
-                            easing.type: Easing.InOutSine
-                        }
-
-                    }
-
-                }
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: 250
-                    }
-
-                }
-
+                active: root.rightRingType !== ""
+                stateVisible: islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics"
+                heroFontFamily: root.heroFontFamily
+                ringColor: (timerLoader.item && timerLoader.item.finished && root.rightRingType === "timer")
+                    ? "#f38ba8"
+                    : (root.rightRingType === "pomodoro" ? (root.pomodoroIsOnBreak ? "#a6e3a1" : "#cba6f7") : "#cba6f7")
+                ringProgress: root.rightRingType === "timer"
+                    ? (timerLoader.item ? timerLoader.item.ringProgress : 0)
+                    : (root.rightRingType === "pomodoro"
+                        ? (pomodoroLoader.item ? pomodoroLoader.item.ringProgress : 0)
+                        : (stopwatchLoader.item ? stopwatchLoader.item.ringProgress : 0))
+                ringTime: root.rightRingType === "timer"
+                    ? (timerLoader.item ? timerLoader.item.timeString : "")
+                    : (root.rightRingType === "pomodoro"
+                        ? (pomodoroLoader.item ? pomodoroLoader.item.timeString : "")
+                        : (stopwatchLoader.item ? stopwatchLoader.item.timeString : ""))
             }
 
-            Item {
+            PersistentTimerRing {
                 id: persistentLeftRing
-
-                readonly property bool active: root.leftRingType !== ""
-                readonly property bool isTimer: root.leftRingType === "timer"
-                readonly property bool isPomodoro: root.leftRingType === "pomodoro"
-                readonly property color ringCol: (timerLoader.item && timerLoader.item.finished && isTimer) ? "#f38ba8" : isPomodoro ? (root.pomodoroIsOnBreak ? "#a6e3a1" : "#cba6f7") : "#cba6f7"
-                readonly property real ringProg: isTimer ? (timerLoader.item ? timerLoader.item.ringProgress : 0) : isPomodoro ? (pomodoroLoader.item ? pomodoroLoader.item.ringProgress : 0) : (stopwatchLoader.item ? stopwatchLoader.item.ringProgress : 0)
-                readonly property string ringTime: isTimer ? (timerLoader.item ? timerLoader.item.timeString : "") : isPomodoro ? (pomodoroLoader.item ? pomodoroLoader.item.timeString : "") : (stopwatchLoader.item ? stopwatchLoader.item.timeString : "")
 
                 anchors.left: parent.left
                 anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                width: 36
-                height: 36
-                visible: active && (islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics")
-                opacity: visible ? 1 : 0
-
-                Canvas {
-                    anchors.fill: parent
-                    antialiasing: true
-                    Component.onCompleted: requestPaint()
-                    onPaint: {
-                        const ctx = getContext("2d");
-                        const cx = width / 2, cy = height / 2, r = cx - 3;
-                        ctx.clearRect(0, 0, width, height);
-                        ctx.lineWidth = 2.5;
-                        ctx.strokeStyle = "#313244";
-                        ctx.beginPath();
-                        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-                        ctx.stroke();
-                    }
-                }
-
-                Canvas {
-                    property real prog: persistentLeftRing.ringProg
-                    property color col: persistentLeftRing.ringCol
-
-                    anchors.fill: parent
-                    antialiasing: true
-                    onProgChanged: requestPaint()
-                    onColChanged: requestPaint()
-                    onPaint: {
-                        const ctx = getContext("2d");
-                        const cx = width / 2, cy = height / 2, r = cx - 3;
-                        const s = -Math.PI / 2, e = s + Math.PI * 2 * Math.max(0, Math.min(1, prog));
-                        ctx.clearRect(0, 0, width, height);
-                        if (prog <= 0)
-                            return ;
-
-                        ctx.lineWidth = 2.5;
-                        ctx.lineCap = "round";
-                        ctx.strokeStyle = col;
-                        ctx.beginPath();
-                        ctx.arc(cx, cy, r, s, e, false);
-                        ctx.stroke();
-                    }
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: persistentLeftRing.ringTime
-                    color: persistentLeftRing.ringCol
-                    font.pixelSize: 8
-                    font.family: root.heroFontFamily
-                    font.weight: Font.Bold
-                    horizontalAlignment: Text.AlignHCenter
-                }
-
-                Rectangle {
-                    width: 4
-                    height: 4
-                    radius: 2
-                    color: persistentLeftRing.ringCol
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    anchors.margins: 1
-                    visible: persistentLeftRing.active
-
-                    SequentialAnimation on opacity {
-                        running: persistentLeftRing.active
-                        loops: Animation.Infinite
-
-                        NumberAnimation {
-                            to: 0.2
-                            duration: 600
-                            easing.type: Easing.InOutSine
-                        }
-
-                        NumberAnimation {
-                            to: 1
-                            duration: 600
-                            easing.type: Easing.InOutSine
-                        }
-
-                    }
-
-                }
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: 250
-                    }
-
-                }
-
+                active: root.leftRingType !== ""
+                stateVisible: islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics"
+                heroFontFamily: root.heroFontFamily
+                ringColor: (timerLoader.item && timerLoader.item.finished && root.leftRingType === "timer")
+                    ? "#f38ba8"
+                    : (root.leftRingType === "pomodoro" ? (root.pomodoroIsOnBreak ? "#a6e3a1" : "#cba6f7") : "#cba6f7")
+                ringProgress: root.leftRingType === "timer"
+                    ? (timerLoader.item ? timerLoader.item.ringProgress : 0)
+                    : (root.leftRingType === "pomodoro"
+                        ? (pomodoroLoader.item ? pomodoroLoader.item.ringProgress : 0)
+                        : (stopwatchLoader.item ? stopwatchLoader.item.ringProgress : 0))
+                ringTime: root.leftRingType === "timer"
+                    ? (timerLoader.item ? timerLoader.item.timeString : "")
+                    : (root.leftRingType === "pomodoro"
+                        ? (pomodoroLoader.item ? pomodoroLoader.item.timeString : "")
+                        : (stopwatchLoader.item ? stopwatchLoader.item.timeString : ""))
             }
 
             // ── PetCat ────────────────────────────────────────────────────────
@@ -3761,483 +2854,201 @@ PanelWindow {
 
         }
 
-        Item {
+        FloatingPopupShell {
             id: wifiConnectivityDetailShell
 
-            property real revealProgress: 0
-            readonly property real shownX: Math.max(16, mainCapsule.x - width - root.connectivityDetailGap)
-            readonly property real hiddenX: mainCapsule.x + 28
-            readonly property real hiddenY: mainCapsule.y + 20
-            readonly property real panelScale: revealProgress
-
-            function startPanelAnimation(open) {
-                wifiRevealAnimation.stop();
-                if (open) {
-                    wifiRevealAnimation.to = 1;
-                    wifiRevealAnimation.duration = 420;
-                    wifiRevealAnimation.easing.type = Easing.OutBack;
-                    wifiRevealAnimation.easing.overshoot = 0.5;
-                    wifiRevealAnimation.start();
-                } else {
-                    wifiRevealAnimation.to = 0;
-                    wifiRevealAnimation.duration = 180;
-                    wifiRevealAnimation.easing.type = Easing.InCubic;
-                    wifiRevealAnimation.start();
-                }
-            }
-
-            x: hiddenX + (shownX - hiddenX) * revealProgress
-            y: hiddenY + (mainCapsule.y - hiddenY) * revealProgress
+            open: root.wifiConnectivityDetailOpen
+            mounted: root.wifiConnectivityDetailMounted
             width: root.connectivityDetailWidth
             height: root.connectivityDetailHeight
-            opacity: revealProgress
-            visible: root.wifiConnectivityDetailMounted || opacity > 0.001
+            shownX: Math.max(16, mainCapsule.x - width - root.connectivityDetailGap)
+            hiddenX: mainCapsule.x + 28
+            shownY: mainCapsule.y
+            hiddenY: mainCapsule.y + 20
+            scaleOriginX: width
+            scaleOriginY: Math.min(height - 32, Math.max(36, mainCapsule.height - 215))
+            openOvershoot: 0.5
             z: 3
-            Component.onCompleted: revealProgress = root.wifiConnectivityDetailOpen ? 1 : 0
 
-            HoverHandler {
-                id: wifiHoverHandler
-            }
-
-            NumberAnimation {
-                id: wifiRevealAnimation
-
-                target: wifiConnectivityDetailShell
-                property: "revealProgress"
-            }
-
-            Connections {
-                function onWifiConnectivityDetailOpenChanged() {
-                    wifiConnectivityDetailShell.startPanelAnimation(root.wifiConnectivityDetailOpen);
+            sourceComponent: Component {
+                ConnectivityDetailPanel {
+                    provider: controlCenterLoader.item
+                    panelKind: "wifi"
+                    iconFontFamily: root.iconFontFamily
+                    textFontFamily: root.textFontFamily
+                    heroFontFamily: root.heroFontFamily
+                    presentationProgress: wifiConnectivityDetailShell.revealProgress
                 }
-
-                target: root
             }
-
-            Item {
-                id: wifiPanelBody
-
-                anchors.fill: parent
-
-                Loader {
-                    anchors.fill: parent
-                    active: root.wifiConnectivityDetailMounted
-                    asynchronous: false
-                    visible: active
-
-                    sourceComponent: Component {
-                        ConnectivityDetailPanel {
-                            provider: controlCenterLoader.item
-                            panelKind: "wifi"
-                            iconFontFamily: root.iconFontFamily
-                            textFontFamily: root.textFontFamily
-                            heroFontFamily: root.heroFontFamily
-                            presentationProgress: wifiConnectivityDetailShell.revealProgress
-                        }
-
-                    }
-
-                }
-
-                transform: Scale {
-                    origin.x: wifiPanelBody.width
-                    origin.y: Math.min(wifiPanelBody.height - 32, Math.max(36, mainCapsule.height - 215))
-                    xScale: wifiConnectivityDetailShell.panelScale
-                    yScale: wifiConnectivityDetailShell.panelScale
-                }
-
-            }
-
         }
 
-        Item {
+        FloatingPopupShell {
             id: bluetoothConnectivityDetailShell
 
-            property real revealProgress: 0
-            readonly property real shownX: Math.min(root.width - width - 16, mainCapsule.x + mainCapsule.width + root.connectivityDetailGap)
-            readonly property real hiddenX: mainCapsule.x + mainCapsule.width - width - 28
-            readonly property real hiddenY: mainCapsule.y + 20
-            readonly property real panelScale: revealProgress
-
-            function startPanelAnimation(open) {
-                bluetoothRevealAnimation.stop();
-                if (open) {
-                    bluetoothRevealAnimation.to = 1;
-                    bluetoothRevealAnimation.duration = 420;
-                    bluetoothRevealAnimation.easing.type = Easing.OutBack;
-                    bluetoothRevealAnimation.easing.overshoot = 0.5;
-                    bluetoothRevealAnimation.start();
-                } else {
-                    bluetoothRevealAnimation.to = 0;
-                    bluetoothRevealAnimation.duration = 180;
-                    bluetoothRevealAnimation.easing.type = Easing.InCubic;
-                    bluetoothRevealAnimation.start();
-                }
-            }
-
-            x: hiddenX + (shownX - hiddenX) * revealProgress
-            y: hiddenY + (mainCapsule.y - hiddenY) * revealProgress
+            open: root.bluetoothConnectivityDetailOpen
+            mounted: root.bluetoothConnectivityDetailMounted
             width: root.connectivityDetailWidth
             height: root.connectivityDetailHeight
-            opacity: revealProgress
-            visible: root.bluetoothConnectivityDetailMounted || opacity > 0.001
+            shownX: Math.min(root.width - width - 16, mainCapsule.x + mainCapsule.width + root.connectivityDetailGap)
+            hiddenX: mainCapsule.x + mainCapsule.width - width - 28
+            shownY: mainCapsule.y
+            hiddenY: mainCapsule.y + 20
+            scaleOriginX: 0
+            scaleOriginY: Math.min(height - 32, Math.max(36, mainCapsule.height - 215))
+            openOvershoot: 0.5
             z: 3
-            Component.onCompleted: revealProgress = root.bluetoothConnectivityDetailOpen ? 1 : 0
 
-            HoverHandler {
-                id: bluetoothHoverHandler
-            }
-
-            NumberAnimation {
-                id: bluetoothRevealAnimation
-
-                target: bluetoothConnectivityDetailShell
-                property: "revealProgress"
-            }
-
-            Connections {
-                function onBluetoothConnectivityDetailOpenChanged() {
-                    bluetoothConnectivityDetailShell.startPanelAnimation(root.bluetoothConnectivityDetailOpen);
+            sourceComponent: Component {
+                ConnectivityDetailPanel {
+                    provider: controlCenterLoader.item
+                    panelKind: "bluetooth"
+                    iconFontFamily: root.iconFontFamily
+                    textFontFamily: root.textFontFamily
+                    heroFontFamily: root.heroFontFamily
+                    presentationProgress: bluetoothConnectivityDetailShell.revealProgress
                 }
-
-                target: root
             }
-
-            Item {
-                id: bluetoothPanelBody
-
-                anchors.fill: parent
-
-                Loader {
-                    anchors.fill: parent
-                    active: root.bluetoothConnectivityDetailMounted
-                    asynchronous: false
-                    visible: active
-
-                    sourceComponent: Component {
-                        ConnectivityDetailPanel {
-                            provider: controlCenterLoader.item
-                            panelKind: "bluetooth"
-                            iconFontFamily: root.iconFontFamily
-                            textFontFamily: root.textFontFamily
-                            heroFontFamily: root.heroFontFamily
-                            presentationProgress: bluetoothConnectivityDetailShell.revealProgress
-                        }
-
-                    }
-
-                }
-
-                transform: Scale {
-                    origin.x: 0
-                    origin.y: Math.min(bluetoothPanelBody.height - 32, Math.max(36, mainCapsule.height - 215))
-                    xScale: bluetoothConnectivityDetailShell.panelScale
-                    yScale: bluetoothConnectivityDetailShell.panelScale
-                }
-
-            }
-
         }
 
-        // ── Calendar panel — opens below the capsule on double-click ──────
-        Item {
+        Connections {
+            target: root
+
+            function onCalendarOpenChanged() {
+                if (root.calendarOpen) {
+                    autoHideTimer.interval = 10000;
+                    autoHideTimer.restart();
+                }
+            }
+        }
+
+        FloatingPopupShell {
             id: calendarShell
 
-            readonly property real panelW: root.calendarPanelWidth
-            readonly property real panelH: root.calendarPanelHeight
-            // Centred horizontally under the capsule
-            readonly property real shownX: Math.round((root.width - panelW) / 2)
-            readonly property real shownY: mainCapsule.y + mainCapsule.height + 10
-            readonly property real hiddenY: mainCapsule.y + mainCapsule.height - 12
-            property real revealProgress: 0
-
-            x: shownX
-            y: hiddenY + (shownY - hiddenY) * revealProgress
-            width: panelW
-            height: panelH
-            opacity: revealProgress
-            visible: root.calendarMounted || opacity > 0.001
+            open: root.calendarOpen
+            mounted: root.calendarMounted
+            width: root.calendarPanelWidth
+            height: root.calendarPanelHeight
+            shownX: Math.round((root.width - width) / 2)
+            hiddenX: shownX
+            shownY: mainCapsule.y + mainCapsule.height + 10
+            hiddenY: mainCapsule.y + mainCapsule.height - 12
+            scaleOriginX: width / 2
+            scaleOriginY: 0
+            openOvershoot: 0.45
             z: 3
-            Component.onCompleted: revealProgress = root.calendarOpen ? 1 : 0
 
-            HoverHandler {
-                id: calendarHoverHandler
-            }
-
-            NumberAnimation {
-                id: calendarRevealAnimation
-
-                target: calendarShell
-                property: "revealProgress"
-            }
-
-            Connections {
-                function onCalendarOpenChanged() {
-                    calendarRevealAnimation.stop();
-                    if (root.calendarOpen) {
-                        calendarRevealAnimation.to = 1;
-                        calendarRevealAnimation.duration = 420;
-                        calendarRevealAnimation.easing.type = Easing.OutBack;
-                        calendarRevealAnimation.easing.overshoot = 0.45;
-                        // restartAutoHideTimer lives on islandContainer; calendarShell is a
-                        // direct child of islandContainer so we are already in that scope.
+            onContentLoaded: {
+                if (item) {
+                    item.userInteracted.connect(function() {
                         autoHideTimer.interval = 10000;
                         autoHideTimer.restart();
-                    } else {
-                        calendarRevealAnimation.to = 0;
-                        calendarRevealAnimation.duration = 180;
-                        calendarRevealAnimation.easing.type = Easing.InCubic;
-                    }
-                    calendarRevealAnimation.start();
+                    });
                 }
-
-                target: root
             }
 
-            // Scale-from-top-centre reveal
-            Item {
-                id: calendarBody
-
-                anchors.fill: parent
-
-                Loader {
-                    anchors.fill: parent
-                    active: root.calendarMounted
-                    asynchronous: false
-                    visible: active
-                    // Reset the shared inactivity timer whenever the user interacts
-                    // with the calendar (month nav, day selection, Today chip).
-                    onLoaded: {
-                        if (item)
-                            item.userInteracted.connect(function() {
-                            autoHideTimer.interval = 10000;
-                            autoHideTimer.restart();
-                        });
-
-                    }
-
-                    sourceComponent: Component {
-                        CalendarLayer {
-                            textFontFamily: root.textFontFamily
-                            heroFontFamily: root.heroFontFamily
-                            iconFontFamily: root.iconFontFamily
-                            presentationProgress: calendarShell.revealProgress
-                        }
-
-                    }
-
+            sourceComponent: Component {
+                CalendarLayer {
+                    textFontFamily: root.textFontFamily
+                    heroFontFamily: root.heroFontFamily
+                    iconFontFamily: root.iconFontFamily
+                    presentationProgress: calendarShell.revealProgress
                 }
-
-                transform: Scale {
-                    origin.x: calendarBody.width / 2
-                    origin.y: 0
-                    xScale: calendarShell.revealProgress
-                    yScale: calendarShell.revealProgress
-                }
-
             }
-
         }
 
-        Item {
+        FloatingPopupShell {
             id: aiPromptShell
 
-            readonly property real panelW: 420
-            readonly property real panelH: 340
-            readonly property real shownX: Math.round((root.width - panelW) / 2)
-            readonly property real shownY: mainCapsule.y + mainCapsule.height + 10
-            readonly property real hiddenY: mainCapsule.y + mainCapsule.height - 12
-            property real revealProgress: 0
-
-            x: shownX
-            y: hiddenY + (shownY - hiddenY) * revealProgress
-            width: panelW
-            height: panelH
-            opacity: revealProgress
-            visible: root.aiPromptMounted || opacity > 0.001
+            open: root.aiPromptOpen
+            mounted: root.aiPromptMounted
+            width: 420
+            height: 340
+            shownX: Math.round((root.width - width) / 2)
+            hiddenX: shownX
+            shownY: mainCapsule.y + mainCapsule.height + 10
+            hiddenY: mainCapsule.y + mainCapsule.height - 12
+            scaleOriginX: width / 2
+            scaleOriginY: 0
+            openOvershoot: 0.45
             z: 3
-            Component.onCompleted: revealProgress = root.aiPromptOpen ? 1 : 0
 
-            HoverHandler {
-                id: aiPromptHoverHandler
-            }
-
-            NumberAnimation {
-                id: aiPromptRevealAnimation
-
-                target: aiPromptShell
-                property: "revealProgress"
-            }
-
-            Connections {
-                function onAiPromptOpenChanged() {
-                    aiPromptRevealAnimation.stop();
-                    if (root.aiPromptOpen) {
-                        aiPromptRevealAnimation.to = 1;
-                        aiPromptRevealAnimation.duration = 420;
-                        aiPromptRevealAnimation.easing.type = Easing.OutBack;
-                        aiPromptRevealAnimation.easing.overshoot = 0.45;
-                    } else {
-                        aiPromptRevealAnimation.to = 0;
-                        aiPromptRevealAnimation.duration = 180;
-                        aiPromptRevealAnimation.easing.type = Easing.InCubic;
-                    }
-                    aiPromptRevealAnimation.start();
+            onContentLoaded: {
+                if (item && root.pendingAiPromptText.length > 0) {
+                    const prompt = root.pendingAiPromptText;
+                    root.pendingAiPromptText = "";
+                    item.initialPrompt = prompt;
+                    item.consumeInitialPrompt();
                 }
-
-                target: root
             }
 
-            Item {
-                id: aiPromptBody
-
-                anchors.fill: parent
-
-                Loader {
-                    id: aiPromptLoader
-
-                    anchors.fill: parent
-                    active: root.aiPromptMounted
-                    asynchronous: false
-                    visible: active
-                    onLoaded: {
-                        if (item && root.pendingAiPromptText.length > 0) {
-                            const prompt = root.pendingAiPromptText;
-                            root.pendingAiPromptText = "";
-                            item.initialPrompt = prompt;
-                            item.consumeInitialPrompt();
-                        }
-                    }
-
-                    sourceComponent: Component {
-                        AiPromptLayer {
-                            textFontFamily: root.textFontFamily
-                            ollamaEndpoint: UserConfig.ollamaEndpoint
-                            ollamaModel: UserConfig.ollamaModel
-                            ollamaApiKey: UserConfig.ollamaApiKey
-                            onCloseRequested: root.setAiPromptVisible(false)
-                        }
-                    }
-                }
-
-                transform: Scale {
-                    origin.x: aiPromptBody.width / 2
-                    origin.y: 0
-                    xScale: aiPromptShell.revealProgress
-                    yScale: aiPromptShell.revealProgress
+            sourceComponent: Component {
+                AiPromptLayer {
+                    textFontFamily: root.textFontFamily
+                    ollamaEndpoint: UserConfig.ollamaEndpoint
+                    ollamaModel: UserConfig.ollamaModel
+                    ollamaApiKey: UserConfig.ollamaApiKey
+                    onCloseRequested: root.setAiPromptVisible(false)
                 }
             }
         }
 
-        Item {
+        FloatingPopupShell {
             id: appLauncherShell
 
-            readonly property real panelW: 540
-            readonly property real panelH: 430
-            readonly property real shownX: Math.round((root.width - panelW) / 2)
-            readonly property real shownY: mainCapsule.y + mainCapsule.height + 10
-            readonly property real hiddenY: mainCapsule.y + mainCapsule.height - 14
-            property real revealProgress: 0
-
-            x: shownX
-            y: hiddenY + (shownY - hiddenY) * revealProgress
-            width: panelW
-            height: panelH
-            opacity: revealProgress
-            visible: root.appLauncherMounted || opacity > 0.001
+            open: root.appLauncherOpen
+            mounted: root.appLauncherMounted
+            width: 540
+            height: 430
+            shownX: Math.round((root.width - width) / 2)
+            hiddenX: shownX
+            shownY: mainCapsule.y + mainCapsule.height + 10
+            hiddenY: mainCapsule.y + mainCapsule.height - 14
+            scaleOriginX: width / 2
+            scaleOriginY: 0
+            minScaleX: 0.92
+            openOvershoot: 0.42
             z: 4
-            Component.onCompleted: revealProgress = root.appLauncherOpen ? 1 : 0
 
-            HoverHandler {
-                id: appLauncherHoverHandler
-            }
-
-            NumberAnimation {
-                id: appLauncherRevealAnimation
-
-                target: appLauncherShell
-                property: "revealProgress"
-            }
-
-            Connections {
-                function onAppLauncherOpenChanged() {
-                    appLauncherRevealAnimation.stop();
-                    if (root.appLauncherOpen) {
-                        appLauncherRevealAnimation.to = 1;
-                        appLauncherRevealAnimation.duration = 420;
-                        appLauncherRevealAnimation.easing.type = Easing.OutBack;
-                        appLauncherRevealAnimation.easing.overshoot = 0.42;
-                    } else {
-                        appLauncherRevealAnimation.to = 0;
-                        appLauncherRevealAnimation.duration = 180;
-                        appLauncherRevealAnimation.easing.type = Easing.InCubic;
+            sourceComponent: Component {
+                AppLauncherLayer {
+                    textFontFamily: root.textFontFamily
+                    iconFontFamily: root.iconFontFamily
+                    heroFontFamily: root.heroFontFamily
+                    wallpaperPath: UserConfig.wallpaperPath
+                    runningWindows: globalHyprlandData ? globalHyprlandData.windowList : []
+                    onCloseRequested: root.setAppLauncherVisible(false)
+                    onAiHandoffRequested: function(promptText) {
+                        root.setAiPromptVisible(true, promptText);
                     }
-                    appLauncherRevealAnimation.start();
-                }
-
-                target: root
-            }
-
-            Item {
-                id: appLauncherBody
-
-                anchors.fill: parent
-
-                Loader {
-                    anchors.fill: parent
-                    active: root.appLauncherMounted
-                    asynchronous: false
-                    visible: active
-
-                    sourceComponent: Component {
-                        AppLauncherLayer {
-                            textFontFamily: root.textFontFamily
-                            iconFontFamily: root.iconFontFamily
-                            heroFontFamily: root.heroFontFamily
-                            wallpaperPath: UserConfig.wallpaperPath
-                            runningWindows: globalHyprlandData ? globalHyprlandData.windowList : []
-                            onCloseRequested: root.setAppLauncherVisible(false)
-                            onAiHandoffRequested: function(promptText) {
-                                root.setAiPromptVisible(true, promptText);
-                            }
-                            onIslandActionRequested: function(actionId) {
-                                root.setAppLauncherVisible(false);
-                                switch (actionId) {
-                                case "__control_center__":
-                                    if (islandContainer) islandContainer.showControlCenter();
-                                    break;
-                                case "__clipboard__":
-                                    root.toggleClipboard();
-                                    break;
-                                case "__volume_mixer__":
-                                    root.toggleVolumeMixer();
-                                    break;
-                                case "__todo__":
-                                    if (root.shellRootController && root.shellRootController.toggleTodo)
-                                        root.shellRootController.toggleTodo();
-                                    break;
-                                case "__pomodoro__":
-                                    if (pomodoroLoader.item) pomodoroLoader.item.toggle();
-                                    break;
-                                case "__overview__":
-                                    root.openOverviewEverywhere();
-                                    break;
-                                case "__ai_prompt__":
-                                    root.setAiPromptVisible(true);
-                                    break;
-                                default:
-                                    break;
-                                }
-                            }
+                    onIslandActionRequested: function(actionId) {
+                        root.setAppLauncherVisible(false);
+                        switch (actionId) {
+                        case "__control_center__":
+                            if (islandContainer) islandContainer.showControlCenter();
+                            break;
+                        case "__clipboard__":
+                            root.toggleClipboard();
+                            break;
+                        case "__volume_mixer__":
+                            root.toggleVolumeMixer();
+                            break;
+                        case "__todo__":
+                            if (root.shellRootController && root.shellRootController.toggleTodo)
+                                root.shellRootController.toggleTodo();
+                            break;
+                        case "__pomodoro__":
+                            if (pomodoroLoader.item) pomodoroLoader.item.toggle();
+                            break;
+                        case "__overview__":
+                            root.openOverviewEverywhere();
+                            break;
+                        case "__ai_prompt__":
+                            root.setAiPromptVisible(true);
+                            break;
+                        default:
+                            break;
                         }
                     }
-                }
-
-                transform: Scale {
-                    origin.x: appLauncherBody.width / 2
-                    origin.y: 0
-                    xScale: 0.92 + 0.08 * appLauncherShell.revealProgress
-                    yScale: appLauncherShell.revealProgress
                 }
             }
         }
@@ -4342,12 +3153,6 @@ PanelWindow {
             height: appLauncherShell.visible ? Math.ceil(appLauncherShell.height) : 0
         }
 
-    }
-
-    Process {
-        id: clipboardDaemon
-        command: ["wl-paste", "--watch", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/append_clip.py"]
-        Component.onCompleted: exec(command)
     }
 
     DropArea {

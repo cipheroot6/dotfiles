@@ -1,48 +1,41 @@
 # hypr/
 
-Hyprland Wayland compositor config — modular `.conf` split per concern.
+Hyprland Wayland compositor configuration (Hyprland Lua API + companion `.conf` files).
 
 ## STRUCTURE
 
 ```
 hypr/
-├── hyprland.conf          # Entry point: sources Omarchy defaults → user overrides
-├── bindings.conf          # Super-based keybinds (apps, music, screenshots, QS)
-├── autostart.conf         # Startup: KDE Connect, ydotoold, hyprpm, QS, hot corners
-├── input.conf             # KB repeat 40/600, numlock, touchpad clickfinger
-├── looknfeel.conf         # 35px rounding, opacity per app class (0.75/0.65)
-├── monitors.conf          # Display config with Retina scaling notes
-├── mocha.config           # 78 Catppuccin Mocha RGB variables (source of truth)
-├── hypridle.conf          # Idle/lock/suspend timeouts
-├── hyprlock.conf          # Lock screen with time/date/avatar (Catppuccin themed)
-├── hyprpaper.conf         # Wallpaper preload/display
-├── hyprsunset.conf        # Night light (disabled by default)
-├── xdph.conf              # XDG Desktop Portal config
-├── scripts/               # Shell helpers (quickshell manager, wallpaper toggle, focus-time)
-│   └── quickshell/focustime/  # FocusTime QML popup + Python daemon
-└── shaders/               # 138 GLSL effects (ALL BROKEN — dead symlinks to /usr/share/aether/)
+├── hyprland.lua            # Entry point: env vars → requires modular Lua configs
+├── monitors.lua            # Display config + GDK_SCALE
+├── input.lua               # Keyboard, touchpad, and cursor settings
+├── looknfeel.lua           # Gaps, rounding, hyprimate animations, DPMS misc
+├── rules.lua               # All window rules and layer rules (ordered cleanly)
+├── bindings.lua            # Super-based keybinds, gestures, media & screenshots
+├── autostart.lua           # Startup apps/daemons on `hyprland.start`
+├── mocha.lua               # Catppuccin Mocha RGB table for Lua configs
+├── mocha.config            # Catppuccin Mocha color variables (sourced by hyprlock.conf)
+├── hypridle.conf           # Default idle/lock/DPMS/suspend timeouts
+├── hypridle-caffeinate.conf# Caffeinate idle profile (DPMS only; lock & suspend off)
+├── hyprlock.conf           # Lock screen with avatar, media card, and GitHub widget
+├── hyprsunset.conf         # Night light identity profile (disabled unless launched)
+├── xdph.conf               # xdg-desktop-portal-hyprland screencopy/picker config
+└── scripts/                # Shell/Python helpers (VPN, hot corners, recording, lock widgets)
 ```
 
 ## WHERE TO LOOK
 
 | File | Purpose |
 |------|---------|
-| `hyprland.conf` | Orchestrator — reads in order: Omarchy defaults → theme → user overrides |
-| `bindings.conf` | All keybindings with `$mainMod = SUPER` |
-| `mocha.config` | Single source of truth for all Catppuccin Mocha color values |
-| `autostart.conf` | Apps launched on Hyprland start |
-| `scripts/qs_manager.sh` | QuickShell watchdog + workspace navigation (173 lines) |
+| `hyprland.lua` | Orchestrator — sets env vars and loads modules in order |
+| `rules.lua` | Single place for all `hl.window_rule` and `hl.layer_rule` definitions |
+| `bindings.lua` | Keybindings, touchpad gestures, cyclic focus, screenshot commands |
+| `autostart.lua` | Startup tasks; `scripts/planet.sh` toggles `nms-sky` / `skwd-daemon` here |
+| `mocha.config` | Catppuccin Mocha palette sourced by `hyprlock.conf` |
 
 ## CONVENTIONS
 
-- **3-tier config**: Omarchy defaults → `~/.config/omarchy/current/theme/` → `~/.config/hypr/*.conf`
-- **All configs sourced** from `hyprland.conf` (never `exec-once` directly)
-- **Keybinds**: `$mainMod = SUPER`, organized by category (apps, music, screenshots, QS)
-- **Windows**: `rounding = 35`, window rules for opacity by app class
-- **mocha.config**: 26 colors × 2 forms (`$name = rgb(hex)` + `$nameAlpha = hex`)
-
-## ANTI-PATTERNS
-
-- **`shaders/` directory**: All 138 `.glsl` files are broken symlinks to `/usr/share/aether/shaders/`. Install `aether` or remove the directory.
-- **Commented-out alternatives** in `bindings.conf`, `input.conf`, `monitors.conf`, `looknfeel.conf` — noisy dead documentation.
-- **`hyprpaper.conf`**: Hardcoded wallpaper path to `~/.local/share/wallpapers/...`.
+- **Modular Lua**: Settings live in `monitors.lua`, `input.lua`, `looknfeel.lua`; all window/layer rules live in `rules.lua`; keybinds/gestures live in `bindings.lua`.
+- **Rule ordering**: `rules.lua` defines `default-opacity` first, app-specific overrides after, and `floating-size` excludes `ai-moeru-airi` (plus `airi-companion` follows it) so custom floating sizes are preserved.
+- **`autostart.lua` ↔ `scripts/planet.sh`**: Keep `hl.exec_cmd("setpriv --ambient-caps -all /usr/bin/skwd-daemon")` and `-- hl.exec_cmd("qs -c nms-sky")` in their exact single-line format so `planet.sh` can toggle them safely.
+- **Self-contained commands**: `bindings.lua` and `autostart.lua` only invoke binaries installed on this host (no Omarchy helpers).

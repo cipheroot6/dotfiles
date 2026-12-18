@@ -1,4 +1,5 @@
 #include "backend.hpp"
+#include "shortcut_utils.hpp"
 
 #include <QClipboard>
 #include <QDir>
@@ -17,66 +18,14 @@
 #include <QVariantList>
 
 namespace {
+using namespace DynamicIslandConfigUtils;
+
 constexpr auto shortcutBindingsKey = "shortcutBindings";
 constexpr auto colorSchemeKey = "appearance/colorScheme";
-constexpr auto tideShortcutPrefix = "/usr/bin/quickshell ipc --any-display -p /usr/share/tide-island call ";
-constexpr auto legacyTideShortcutPrefix = "/usr/bin/quickshell ipc -p /usr/share/tide-island call ";
-constexpr auto quickshellPath = "/usr/bin/quickshell";
-constexpr auto tideQmlPath = "/usr/share/tide-island";
-
-struct ShortcutBinding {
-    QString mods;
-    QString key;
-    QString target;
-    QString method;
-};
-
-QVariantMap shortcutMap(const QString &mods, const QString &key, const QString &target, const QString &method)
-{
-    return {
-        {QStringLiteral("mods"), mods},
-        {QStringLiteral("key"), key},
-        {QStringLiteral("target"), target},
-        {QStringLiteral("method"), method},
-    };
-}
-
-bool isOverviewBinding(const ShortcutBinding &binding)
-{
-    return binding.target.compare(QStringLiteral("overview"), Qt::CaseInsensitive) == 0;
-}
-
-QVariantList defaultShortcutBindings()
-{
-    return {
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("TAB"), QStringLiteral("overview"), QStringLiteral("toggle")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("right"), QStringLiteral("tide"), QStringLiteral("swipeRight")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("left"), QStringLiteral("tide"), QStringLiteral("swipeLeft")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("down"), QStringLiteral("tide"), QStringLiteral("showClock")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("T"), QStringLiteral("tide"), QStringLiteral("showTimer")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("M"), QStringLiteral("tide"), QStringLiteral("togglePlayer")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("C"), QStringLiteral("tide"), QStringLiteral("toggleControlCenter")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("P"), QStringLiteral("tide"), QStringLiteral("togglePowerMenu")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("N"), QStringLiteral("tide"), QStringLiteral("toggleNotificationCenter")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("W"), QStringLiteral("tide"), QStringLiteral("toggleWallpaperPicker")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("slash"), QStringLiteral("tide"), QStringLiteral("toggleApplicationLauncher")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("O"), QStringLiteral("tide"), QStringLiteral("toggleFileShelf")),
-        shortcutMap(QStringLiteral("SUPER"), QStringLiteral("F"), QStringLiteral("island"), QStringLiteral("toggle")),
-    };
-}
-
-QString configHome()
-{
-    const QByteArray xdgConfigHome = qgetenv("XDG_CONFIG_HOME");
-    if (!xdgConfigHome.isEmpty())
-        return QString::fromLocal8Bit(xdgConfigHome);
-
-    return QDir::homePath() + QStringLiteral("/.config");
-}
 
 QString configAppSettingsPath()
 {
-    return configHome() + QStringLiteral("/tide-island/config-app.ini");
+    return configHome() + QStringLiteral("/dynamic-island/config-app.ini");
 }
 
 QString normalizedColorScheme(const QString &colorScheme)
@@ -168,342 +117,6 @@ bool desktopEnvironmentContains(const QString &desktopNames, const QString &desk
     return false;
 }
 
-QString cleanShortcutPart(const QVariant &value)
-{
-    QString text = value.toString().trimmed();
-    text.replace(u'\n', u' ');
-    text.replace(u'\r', u' ');
-    text.replace(u',', u' ');
-    return text.simplified();
-}
-
-ShortcutBinding bindingFromVariant(const QVariant &value)
-{
-    const QVariantMap map = value.toMap();
-    return {
-        cleanShortcutPart(map.value(QStringLiteral("mods"))),
-        cleanShortcutPart(map.value(QStringLiteral("key"))),
-        cleanShortcutPart(map.value(QStringLiteral("target"))),
-        cleanShortcutPart(map.value(QStringLiteral("method"))),
-    };
-}
-
-QVariantList filteredShortcutBindingsForCapabilities(const QVariantList &shortcutBindings, bool includeWorkspaceOverview)
-{
-    QVariantList filtered;
-    for (const QVariant &value : shortcutBindings) {
-        const ShortcutBinding binding = bindingFromVariant(value);
-        if (!includeWorkspaceOverview && isOverviewBinding(binding))
-            continue;
-        filtered.append(value);
-    }
-    return filtered;
-}
-
-bool isIslandBinding(const ShortcutBinding &binding)
-{
-    return binding.target.compare(QStringLiteral("island"), Qt::CaseInsensitive) == 0;
-}
-
-ShortcutBinding migratedShortcutBinding(ShortcutBinding binding)
-{
-    if (isIslandBinding(binding)
-        && binding.method.compare(QStringLiteral("toggle"), Qt::CaseInsensitive) == 0
-        && binding.mods.compare(QStringLiteral("SUPER"), Qt::CaseInsensitive) == 0
-        && binding.key.compare(QStringLiteral("I"), Qt::CaseInsensitive) == 0) {
-        binding.key = QStringLiteral("F");
-    }
-
-    if (binding.target.compare(QStringLiteral("tide"), Qt::CaseInsensitive) == 0
-        && binding.method.compare(QStringLiteral("showLyrics"), Qt::CaseInsensitive) == 0
-        && binding.mods.compare(QStringLiteral("SUPER"), Qt::CaseInsensitive) == 0
-        && binding.key.compare(QStringLiteral("right"), Qt::CaseInsensitive) == 0) {
-        binding.method = QStringLiteral("swipeRight");
-    }
-
-    if (binding.target.compare(QStringLiteral("tide"), Qt::CaseInsensitive) == 0
-        && binding.method.compare(QStringLiteral("showCustom"), Qt::CaseInsensitive) == 0
-        && binding.mods.compare(QStringLiteral("SUPER"), Qt::CaseInsensitive) == 0
-        && binding.key.compare(QStringLiteral("left"), Qt::CaseInsensitive) == 0) {
-        binding.method = QStringLiteral("swipeLeft");
-    }
-
-    return binding;
-}
-
-QVariantList normalizedShortcutBindings(const QVariantList &shortcutBindings)
-{
-    QVariantList normalized;
-    for (const QVariant &value : shortcutBindings) {
-        const ShortcutBinding binding = migratedShortcutBinding(bindingFromVariant(value));
-        if (binding.target.isEmpty() || binding.method.isEmpty())
-            continue;
-        if (isIslandBinding(binding) && binding.method.compare(QStringLiteral("toggle"), Qt::CaseInsensitive) != 0)
-            continue;
-
-        normalized.append(shortcutMap(binding.mods, binding.key, binding.target, binding.method));
-    }
-    return normalized;
-}
-
-QString shortcutIdentity(const ShortcutBinding &binding)
-{
-    return binding.target.toLower() + u':' + binding.method.toLower();
-}
-
-QVariantList mergedShortcutBindings(const QVariantList &baseBindings, const QVariantList &updates)
-{
-    QVariantList merged = normalizedShortcutBindings(baseBindings);
-    const QVariantList normalizedUpdates = normalizedShortcutBindings(updates);
-
-    for (const QVariant &value : normalizedUpdates) {
-        const QString identity = shortcutIdentity(bindingFromVariant(value));
-        bool replaced = false;
-        for (qsizetype index = 0; index < merged.size(); ++index) {
-            if (shortcutIdentity(bindingFromVariant(merged.at(index))) == identity) {
-                merged[index] = value;
-                replaced = true;
-                break;
-            }
-        }
-        if (!replaced)
-            merged.append(value);
-    }
-
-    return merged;
-}
-
-QString shortcutCommand(const ShortcutBinding &binding)
-{
-    return QString::fromLatin1(tideShortcutPrefix) + binding.target + u' ' + binding.method;
-}
-
-QStringList shortcutCommandArgs(const ShortcutBinding &binding)
-{
-    return {
-        QString::fromLatin1(quickshellPath),
-        QStringLiteral("ipc"),
-        QStringLiteral("--any-display"),
-        QStringLiteral("-p"),
-        QString::fromLatin1(tideQmlPath),
-        QStringLiteral("call"),
-        binding.target,
-        binding.method,
-    };
-}
-
-QString hyprlandConfBindLine(const ShortcutBinding &binding)
-{
-    return QStringLiteral("bind = %1, %2, exec, %3")
-        .arg(binding.mods, binding.key, shortcutCommand(binding));
-}
-
-QString kdlQuote(QString value);
-
-QString hyprlandLuaShortcutBlock(const QVariantList &shortcutBindings)
-{
-    QStringList lines;
-    lines.append(QStringLiteral("-- Dynamic Island shortcuts: begin (managed by Dynamic Island Config App)."));
-    lines.append(QStringLiteral("-- Empty shortcuts are disabled and intentionally omitted."));
-    for (const QVariant &value : shortcutBindings) {
-        ShortcutBinding binding = bindingFromVariant(value);
-        if (binding.key.isEmpty())
-            continue;
-
-        binding.mods.replace(u'+', u' ');
-        const QStringList modifiers = binding.mods.split(u' ', Qt::SkipEmptyParts);
-        QStringList chordParts = modifiers;
-        chordParts.append(binding.key);
-
-        lines.append(QStringLiteral("hl.bind(%1, hl.dsp.exec_cmd(%2))")
-            .arg(kdlQuote(chordParts.join(QStringLiteral(" + "))), kdlQuote(shortcutCommand(binding))));
-    }
-    lines.append(QStringLiteral("-- Dynamic Island shortcuts: end."));
-    return lines.join(u'\n');
-}
-
-QString kdlQuote(QString value)
-{
-    value.replace(u'\\', QStringLiteral("\\\\"));
-    value.replace(u'"', QStringLiteral("\\\""));
-    value.replace(u'\n', QStringLiteral("\\n"));
-    value.replace(u'\r', QStringLiteral("\\r"));
-    return u'"' + value + u'"';
-}
-
-QString niriModifierName(const QString &modifier)
-{
-    const QString normalized = modifier.trimmed().toUpper();
-    if (normalized == QStringLiteral("SUPER") || normalized == QStringLiteral("MOD"))
-        return QStringLiteral("Super");
-    if (normalized == QStringLiteral("CTRL") || normalized == QStringLiteral("CONTROL"))
-        return QStringLiteral("Ctrl");
-    if (normalized == QStringLiteral("ALT"))
-        return QStringLiteral("Alt");
-    if (normalized == QStringLiteral("SHIFT"))
-        return QStringLiteral("Shift");
-    return modifier.trimmed();
-}
-
-QString niriKeyName(const QString &key)
-{
-    const QString normalized = key.trimmed();
-    const QString lower = normalized.toLower();
-    const QString upper = normalized.toUpper();
-
-    if (upper == QStringLiteral("TAB"))
-        return QStringLiteral("Tab");
-    if (lower == QStringLiteral("left"))
-        return QStringLiteral("Left");
-    if (lower == QStringLiteral("right"))
-        return QStringLiteral("Right");
-    if (lower == QStringLiteral("up"))
-        return QStringLiteral("Up");
-    if (lower == QStringLiteral("down"))
-        return QStringLiteral("Down");
-    if (lower == QStringLiteral("space"))
-        return QStringLiteral("space");
-    if (lower == QStringLiteral("return") || lower == QStringLiteral("enter"))
-        return QStringLiteral("Return");
-    if (lower == QStringLiteral("backspace"))
-        return QStringLiteral("BackSpace");
-    if (lower == QStringLiteral("delete"))
-        return QStringLiteral("Delete");
-    if (lower == QStringLiteral("insert"))
-        return QStringLiteral("Insert");
-    if (lower == QStringLiteral("home"))
-        return QStringLiteral("Home");
-    if (lower == QStringLiteral("end"))
-        return QStringLiteral("End");
-    if (lower == QStringLiteral("page_up"))
-        return QStringLiteral("Page_Up");
-    if (lower == QStringLiteral("page_down"))
-        return QStringLiteral("Page_Down");
-
-    return normalized;
-}
-
-QString niriBindChord(ShortcutBinding binding)
-{
-    QStringList parts;
-    binding.mods.replace(u'+', u' ');
-    const QStringList mods = binding.mods.split(u' ', Qt::SkipEmptyParts);
-    for (const QString &modifier : mods) {
-        const QString name = niriModifierName(modifier);
-        if (!name.isEmpty())
-            parts.append(name);
-    }
-
-    const QString key = niriKeyName(binding.key);
-    if (!key.isEmpty())
-        parts.append(key);
-
-    return parts.join(u'+');
-}
-
-QString niriSpawnLine(const ShortcutBinding &binding)
-{
-    QStringList quotedArgs;
-    const QStringList args = shortcutCommandArgs(binding);
-    quotedArgs.reserve(args.size());
-    for (const QString &arg : args)
-        quotedArgs.append(kdlQuote(arg));
-
-    return QStringLiteral("    %1 { spawn %2; }").arg(niriBindChord(binding), quotedArgs.join(u' '));
-}
-
-QString niriConfigForBindings(const QVariantList &shortcutBindings)
-{
-    QStringList lines;
-    lines.append(QStringLiteral("// Generated by Dynamic Island. Edit shortcuts in the Dynamic Island config app."));
-    lines.append(QStringLiteral("// These binds call Quickshell IPC; the same commands can be reused in scripts."));
-    lines.append(QStringLiteral("binds {"));
-
-    for (const QVariant &value : shortcutBindings) {
-        const ShortcutBinding binding = bindingFromVariant(value);
-        if (binding.key.isEmpty() || niriBindChord(binding).isEmpty())
-            continue;
-        lines.append(niriSpawnLine(binding));
-    }
-
-    lines.append(QStringLiteral("}"));
-    lines.append(QString());
-    return lines.join(u'\n');
-}
-
-QByteArray stripJsonComments(const QByteArray &input){
-    QByteArray output;
-    output.reserve(input.size());
-
-    enum class State {
-        Normal,
-        String,
-        LineComment,
-        BlockComment,
-    };
-
-    State state = State::Normal;
-    bool escaped = false;
-
-    for (qsizetype i = 0; i < input.size(); ++i) {
-        const char ch = input.at(i);
-        const char next = i + 1 < input.size() ? input.at(i + 1) : '\0';
-
-        switch (state) {
-        case State::Normal:
-            if (ch == '"') {
-                output.append(ch);
-                state = State::String;
-            } else if (ch == '/' && next == '/') {
-                output.append(' ');
-                output.append(' ');
-                ++i;
-                state = State::LineComment;
-            } else if (ch == '/' && next == '*') {
-                output.append(' ');
-                output.append(' ');
-                ++i;
-                state = State::BlockComment;
-            } else {
-                output.append(ch);
-            }
-            break;
-        case State::String:
-            output.append(ch);
-            if (escaped) {
-                escaped = false;
-            } else if (ch == '\\') {
-                escaped = true;
-            } else if (ch == '"') {
-                state = State::Normal;
-            }
-            break;
-        case State::LineComment:
-            if (ch == '\n' || ch == '\r') {
-                output.append(ch);
-                state = State::Normal;
-            } else {
-                output.append(' ');
-            }
-            break;
-        case State::BlockComment:
-            if (ch == '*' && next == '/') {
-                output.append(' ');
-                output.append(' ');
-                ++i;
-                state = State::Normal;
-            } else if (ch == '\n' || ch == '\r') {
-                output.append(ch);
-            } else {
-                output.append(' ');
-            }
-            break;
-        }
-    }
-
-    return output;
-}
-
 UserConfigMap toUserConfigMap(const QVariantMap &userConfig){
     UserConfigMap result;
     result.reserve(static_cast<std::size_t>(userConfig.size()));
@@ -521,8 +134,9 @@ std::size_t QStringHash::operator()(const QString &key) const noexcept{
 
 Backend::Backend(QObject *parent)
     : QObject(parent)
-    , m_userConfigPath(configHome() + QStringLiteral("/tide-island/userconfig.json"))
+    , m_userConfigPath(configHome() + QStringLiteral("/dynamic-island/userconfig.json"))
 {
+    migrateLegacyConfigDir(configHome());
     QSettings settings(configAppSettingsPath(), QSettings::IniFormat);
     m_colorScheme = normalizedColorScheme(
         settings.value(QString::fromLatin1(colorSchemeKey), QStringLiteral("light")).toString());
@@ -601,7 +215,7 @@ bool Backend::copyToClipboard(const QString &text){
 }
 
 QVariantList Backend::shortcutBindings() const{
-    const bool includeWorkspaceOverview = supportsTideWorkspaceOverview();
+    const bool includeWorkspaceOverview = supportsWorkspaceOverview();
     QVariantList bindings = defaultShortcutBindings();
     const auto it = m_userConfig.find(QString::fromLatin1(shortcutBindingsKey));
     if (it != m_userConfig.end())
@@ -613,7 +227,7 @@ QVariantList Backend::shortcutBindings() const{
 }
 
 QString Backend::currentCompositor() const{
-    const QString requested = QString::fromLocal8Bit(qgetenv("TIDE_ISLAND_COMPOSITOR")).trimmed().toLower();
+    const QString requested = envWithLegacyFallback("DYNAMIC_ISLAND_COMPOSITOR", "TIDE_ISLAND_COMPOSITOR").trimmed().toLower();
     if (requested == QStringLiteral("niri"))
         return QStringLiteral("niri");
     if (requested == QStringLiteral("hypr") || requested == QStringLiteral("hyprland"))
@@ -643,7 +257,7 @@ QString Backend::compositorDisplayName() const{
         : QStringLiteral("Hyprland");
 }
 
-bool Backend::supportsTideWorkspaceOverview() const{
+bool Backend::supportsWorkspaceOverview() const{
     return currentCompositor() == QStringLiteral("hyprland");
 }
 
@@ -716,7 +330,7 @@ bool Backend::ensureNiriShortcutBindings(){
 }
 
 bool Backend::applyShortcutBindings(const QVariantList &shortcutBindings){
-    const bool includeWorkspaceOverview = supportsTideWorkspaceOverview();
+    const bool includeWorkspaceOverview = supportsWorkspaceOverview();
     const QVariantList updates = normalizedShortcutBindings(shortcutBindings);
     if (updates.isEmpty()) {
         setErrorString(QStringLiteral("Shortcut bindings are empty."));
@@ -763,7 +377,7 @@ bool Backend::applyShortcutBindings(const QVariantList &shortcutBindings){
 }
 
 QString Backend::applicationLauncherFavoritesPath() const{
-    return configHome() + QStringLiteral("/tide-island/application-launcher.json");
+    return configHome() + QStringLiteral("/dynamic-island/application-launcher.json");
 }
 
 QVariantList Backend::applicationLauncherFavoriteEntries() const{
@@ -821,16 +435,20 @@ bool Backend::saveApplicationLauncherFavorites(const QVariantList &favoriteIds){
     return true;
 }
 
+QString Backend::ipcCommandPrefix() const{
+    return ipcShortcutPrefix();
+}
+
 bool Backend::toggleApplicationLauncher(){
     const bool started = QProcess::startDetached(
-        QString::fromLatin1(quickshellPath),
+        resolvedQuickshellPath(),
         {
             QStringLiteral("ipc"),
             QStringLiteral("--any-display"),
             QStringLiteral("-p"),
-            QString::fromLatin1(tideQmlPath),
+            resolvedIslandQmlPath(),
             QStringLiteral("call"),
-            QStringLiteral("tide"),
+            QStringLiteral("dynamic_island"),
             QStringLiteral("toggleApplicationLauncher"),
         });
     setErrorString(started ? QString() : QStringLiteral("Could not start the application launcher command."));
@@ -838,7 +456,7 @@ bool Backend::toggleApplicationLauncher(){
 }
 
 QString Backend::hyprlandConfigPath() const{
-    const QString override = QString::fromLocal8Bit(qgetenv("TIDE_ISLAND_HYPRLAND_CONFIG"));
+    const QString override = envWithLegacyFallback("DYNAMIC_ISLAND_HYPRLAND_CONFIG", "TIDE_ISLAND_HYPRLAND_CONFIG");
     if (!override.isEmpty())
         return expandedPath(override);
 
@@ -846,7 +464,7 @@ QString Backend::hyprlandConfigPath() const{
 }
 
 QString Backend::hyprlandLuaConfigPath() const{
-    const QString override = QString::fromLocal8Bit(qgetenv("TIDE_ISLAND_HYPRLAND_LUA_CONFIG"));
+    const QString override = envWithLegacyFallback("DYNAMIC_ISLAND_HYPRLAND_LUA_CONFIG", "TIDE_ISLAND_HYPRLAND_LUA_CONFIG");
     if (!override.isEmpty())
         return expandedPath(override);
 
@@ -854,7 +472,7 @@ QString Backend::hyprlandLuaConfigPath() const{
 }
 
 QString Backend::niriConfigPath() const{
-    const QString override = QString::fromLocal8Bit(qgetenv("TIDE_ISLAND_NIRI_CONFIG"));
+    const QString override = envWithLegacyFallback("DYNAMIC_ISLAND_NIRI_CONFIG", "TIDE_ISLAND_NIRI_CONFIG");
     if (!override.isEmpty())
         return expandedPath(override);
 
@@ -866,11 +484,11 @@ QString Backend::niriConfigPath() const{
 }
 
 QString Backend::managedShortcutConfigPath() const{
-    return configHome() + QStringLiteral("/tide-island/hyprland-shortcuts.conf");
+    return configHome() + QStringLiteral("/dynamic-island/hyprland-shortcuts.conf");
 }
 
 QString Backend::managedNiriShortcutConfigPath() const{
-    return configHome() + QStringLiteral("/tide-island/niri-shortcuts.kdl");
+    return configHome() + QStringLiteral("/dynamic-island/niri-shortcuts.kdl");
 }
 
 bool Backend::writeManagedShortcutConfig(const QVariantList &shortcutBindings){
@@ -1000,21 +618,26 @@ bool Backend::installManagedNiriShortcutConfig(const QVariantList &shortcutBindi
     candidateManagedConfig.write(managedConfigContents);
     candidateManagedConfig.flush();
 
+    const QString legacyManagedPath = configHome() + QStringLiteral("/tide-island/niri-shortcuts.kdl");
     const QString managedIncludeLine = QStringLiteral("include %1").arg(kdlQuote(managedConfigInfo.absoluteFilePath()));
+    const QString legacyIncludeLine = QStringLiteral("include %1").arg(kdlQuote(legacyManagedPath));
     const QString candidateIncludeLine = QStringLiteral("include %1").arg(kdlQuote(candidateManagedConfig.fileName()));
     const QStringList existingLines = existingMainConfig.split(u'\n');
     QStringList validationLines;
     validationLines.reserve(existingLines.size() + 3);
     bool includePresent = false;
+    bool legacyIncludeReplaced = false;
     for (const QString &line : existingLines) {
-        if (line.trimmed() == managedIncludeLine) {
-            includePresent = true;
+        const QString trimmed = line.trimmed();
+        if (trimmed == managedIncludeLine || trimmed == legacyIncludeLine) {
+            includePresent = includePresent || trimmed == managedIncludeLine;
+            legacyIncludeReplaced = legacyIncludeReplaced || trimmed == legacyIncludeLine;
             validationLines.append(candidateIncludeLine);
         } else {
             validationLines.append(line);
         }
     }
-    if (!includePresent) {
+    if (!includePresent && !legacyIncludeReplaced) {
         if (!validationLines.isEmpty() && !validationLines.last().trimmed().isEmpty())
             validationLines.append(QString());
         validationLines.append(QStringLiteral("// Dynamic Island shortcut bindings"));
@@ -1038,14 +661,29 @@ bool Backend::installManagedNiriShortcutConfig(const QVariantList &shortcutBindi
         return false;
     }
 
-    if (includePresent)
+    if (includePresent && !legacyIncludeReplaced)
         return true;
 
-    QStringList outputLines = existingLines;
-    if (!outputLines.isEmpty() && !outputLines.last().trimmed().isEmpty())
-        outputLines.append(QString());
-    outputLines.append(QStringLiteral("// Dynamic Island shortcut bindings"));
-    outputLines.append(managedIncludeLine);
+    QStringList outputLines;
+    outputLines.reserve(existingLines.size() + 3);
+    bool wroteInclude = false;
+    for (const QString &line : existingLines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed == legacyIncludeLine || trimmed == managedIncludeLine) {
+            if (!wroteInclude) {
+                outputLines.append(managedIncludeLine);
+                wroteInclude = true;
+            }
+            continue;
+        }
+        outputLines.append(line);
+    }
+    if (!wroteInclude) {
+        if (!outputLines.isEmpty() && !outputLines.last().trimmed().isEmpty())
+            outputLines.append(QString());
+        outputLines.append(QStringLiteral("// Dynamic Island shortcut bindings"));
+        outputLines.append(managedIncludeLine);
+    }
     QString output = outputLines.join(u'\n');
     if (!output.endsWith(u'\n'))
         output.append(u'\n');
@@ -1083,6 +721,7 @@ bool Backend::ensureManagedShortcutSource(){
 
     const QString sourcePath = managedShortcutConfigPath();
     const QString sourceLine = QStringLiteral("source = %1").arg(sourcePath);
+    const QString legacySourceLine = QStringLiteral("source = %1").arg(configHome() + QStringLiteral("/tide-island/hyprland-shortcuts.conf"));
     const QStringList inputLines = existing.split(u'\n');
     QStringList outputLines;
     outputLines.reserve(inputLines.size() + 4);
@@ -1095,12 +734,18 @@ bool Backend::ensureManagedShortcutSource(){
             outputLines.append(line);
             continue;
         }
+        if (trimmed == legacySourceLine)
+            continue;
 
-        if (trimmed.contains(QString::fromLatin1(tideShortcutPrefix))
+        if (trimmed.contains(ipcShortcutPrefix())
+            || trimmed.contains(QString::fromLatin1(legacyAnyDisplayDynamicShortcutPrefix))
+            || trimmed.contains(QString::fromLatin1(legacyDynamicShortcutPrefix))
+            || trimmed.contains(QString::fromLatin1(legacyAnyDisplayTideShortcutPrefix))
             || trimmed.contains(QString::fromLatin1(legacyTideShortcutPrefix)))
             continue;
         if (trimmed == QStringLiteral("# Dynamic Island shortcuts")
-            || trimmed == QStringLiteral("# Dynamic Island shortcut bindings"))
+            || trimmed == QStringLiteral("# Dynamic Island shortcut bindings")
+            || trimmed.contains(QStringLiteral("~/.config/tide-island/hyprland-shortcuts.conf")))
             continue;
 
         outputLines.append(line);
@@ -1110,7 +755,7 @@ bool Backend::ensureManagedShortcutSource(){
         if (!outputLines.isEmpty() && !outputLines.last().trimmed().isEmpty())
             outputLines.append(QString());
         outputLines.append(QStringLiteral("# Dynamic Island shortcut bindings"));
-        outputLines.append(QStringLiteral("# Generated binds are stored in ~/.config/tide-island/hyprland-shortcuts.conf."));
+        outputLines.append(QStringLiteral("# Generated binds are stored in ~/.config/dynamic-island/hyprland-shortcuts.conf."));
         outputLines.append(QStringLiteral("# They call Quickshell IPC and can also be reused from your own scripts."));
         outputLines.append(sourceLine);
     }
@@ -1148,7 +793,7 @@ bool Backend::reloadHyprland(){
 
 bool Backend::validateNiriConfig(const QString &configText){
     const QString configDirectory = QFileInfo(niriConfigPath()).absolutePath();
-    QTemporaryFile tempFile(configDirectory + QStringLiteral("/.tide-island-niri-validate-XXXXXX.kdl"));
+    QTemporaryFile tempFile(configDirectory + QStringLiteral("/.dynamic-island-niri-validate-XXXXXX.kdl"));
     tempFile.setAutoRemove(true);
     if (!tempFile.open()) {
         setErrorString(QStringLiteral("Could not create a temporary niri config for validation."));

@@ -1,10 +1,8 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import IslandBackend
 import "../core"
-import "../island"
-import "../controlcenter"
-import "../workspace"
-import "../extras"
 
 
 Item {
@@ -31,12 +29,12 @@ Item {
     property real presentationProgress: 1.0
 
     // ── Theme colours (Liquid Glass) ───────────────────────────────────────
-    readonly property color panelBg:        "#c40d111a"
+    readonly property color panelBg:        "#960b0f18"
     readonly property color moduleColor:    "#18ffffff"
     readonly property color moduleHover:    "#26ffffff"
     readonly property color trackColor:     "#22ffffff"
     readonly property color textPrimary:    "#f5f5f7"
-    readonly property color textSecondary:  "#a8acb5"
+    readonly property color textSecondary:  "#c2c6cf"
     readonly property color cardAccent:     "#f5f5f7"
     readonly property color saturdayColor:  "#d4d4d8"
     readonly property color sundayColor:    "#d4d4d8"
@@ -112,10 +110,10 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 28
-        color: panelBg
+        radius: StyleTokens.radiusPanel
+        color: calendarPanel.panelBg
         border.width: 1.2
-        border.color: "#3affffff"
+        border.color: "#52ffffff"
         clip: true
 
         // Liquid glass vertical refraction sheen
@@ -123,9 +121,11 @@ Item {
             anchors.fill: parent
             radius: parent.radius
             gradient: Gradient {
-                GradientStop { position: 0.0; color: "#24ffffff" }
-                GradientStop { position: 0.38; color: "#08ffffff" }
-                GradientStop { position: 1.0; color: "#10ffffff" }
+                GradientStop { position: 0.0; color: "#38ffffff" }
+                GradientStop { position: 0.22; color: "#16ffffff" }
+                GradientStop { position: 0.55; color: "#03ffffff" }
+                GradientStop { position: 0.82; color: "#05ffffff" }
+                GradientStop { position: 1.0; color: "#1affffff" }
             }
         }
 
@@ -139,7 +139,7 @@ Item {
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: "#00ffffff" }
-                GradientStop { position: 0.5; color: "#5cffffff" }
+                GradientStop { position: 0.5; color: "#88ffffff" }
                 GradientStop { position: 1.0; color: "#00ffffff" }
             }
         }
@@ -155,9 +155,9 @@ Item {
             anchors.fill: parent
             anchors.margins: 1
             radius: parent.radius - 1
-            color: "transparent"
+            color: StyleTokens.transparent
             border.width: 1
-            border.color: "#1effffff"
+            border.color: "#2cffffff"
         }
 
         Column {
@@ -178,7 +178,7 @@ Item {
                     width: todayChipText.implicitWidth + 16
                     height: 24
                     radius: 12
-                    color: todayChipMouse.containsMouse ? moduleHover : moduleColor
+                    color: todayChipMouse.containsMouse ? calendarPanel.moduleHover : calendarPanel.moduleColor
                     border.width: 1
                     border.color: "#2affffff"
 
@@ -188,9 +188,9 @@ Item {
                         id: todayChipText
                         anchors.centerIn: parent
                         text: "Today"
-                        color: cardAccent
+                        color: calendarPanel.cardAccent
                         font.pixelSize: 11
-                        font.family: textFontFamily
+                        font.family: calendarPanel.textFontFamily
                         font.weight: Font.DemiBold
                     }
 
@@ -209,10 +209,10 @@ Item {
                 // Month + Year label (centred)
                 Text {
                     anchors.centerIn: parent
-                    text: monthNames[viewMonth] + " " + viewYear
-                    color: textPrimary
+                    text: calendarPanel.monthNames[calendarPanel.viewMonth] + " " + calendarPanel.viewYear
+                    color: calendarPanel.textPrimary
                     font.pixelSize: 15
-                    font.family: heroFontFamily
+                    font.family: calendarPanel.heroFontFamily
                     font.weight: Font.Bold
                     font.letterSpacing: -0.3
                 }
@@ -225,15 +225,15 @@ Item {
 
                     Rectangle {
                         width: 28; height: 28; radius: 14
-                        color: prevHover.containsMouse ? moduleHover : "transparent"
+                        color: prevHover.containsMouse ? calendarPanel.moduleHover : StyleTokens.transparent
                         Behavior on color { ColorAnimation { duration: 100 } }
 
                         Text {
                             anchors.centerIn: parent
                             text: "‹"
-                            color: textPrimary
+                            color: calendarPanel.textPrimary
                             font.pixelSize: 20
-                            font.family: textFontFamily
+                            font.family: calendarPanel.textFontFamily
                             font.weight: Font.Light
                         }
 
@@ -251,15 +251,15 @@ Item {
 
                     Rectangle {
                         width: 28; height: 28; radius: 14
-                        color: nextHover.containsMouse ? moduleHover : "transparent"
+                        color: nextHover.containsMouse ? calendarPanel.moduleHover : StyleTokens.transparent
                         Behavior on color { ColorAnimation { duration: 100 } }
 
                         Text {
                             anchors.centerIn: parent
                             text: "›"
-                            color: textPrimary
+                            color: calendarPanel.textPrimary
                             font.pixelSize: 20
-                            font.family: textFontFamily
+                            font.family: calendarPanel.textFontFamily
                             font.weight: Font.Light
                         }
 
@@ -286,26 +286,29 @@ Item {
 
             // ── Day-of-week column headers ───────────────────────────────
             Row {
+                id: dayHeaderRow
                 width: parent.width
                 spacing: 0
 
                 Repeater {
-                    model: dayHeaders
+                    model: calendarPanel.dayHeaders
 
                     Item {
-                        width: parent.width / 7
+                        required property int index
+                        required property string modelData
+                        width: dayHeaderRow.width / 7
                         height: 24
 
                         Text {
                             anchors.centerIn: parent
-                            text: modelData
+                            text: parent.modelData
                             color: {
-                                if (index === 0) return sundayColor;
-                                if (index === 6) return saturdayColor;
-                                return textSecondary;
+                                if (parent.index === 0) return calendarPanel.sundayColor;
+                                if (parent.index === 6) return calendarPanel.saturdayColor;
+                                return calendarPanel.textSecondary;
                             }
                             font.pixelSize: 10
-                            font.family: textFontFamily
+                            font.family: calendarPanel.textFontFamily
                             font.weight: Font.DemiBold
                             font.letterSpacing: 0.4
                         }
@@ -321,14 +324,15 @@ Item {
                 rowSpacing: 2
                 columnSpacing: 0
 
-                property int firstDay: calendarPanel.firstWeekday(viewYear, viewMonth)
-                property int numDays:  calendarPanel.daysInMonth(viewYear, viewMonth)
+                property int firstDay: calendarPanel.firstWeekday(calendarPanel.viewYear, calendarPanel.viewMonth)
+                property int numDays:  calendarPanel.daysInMonth(calendarPanel.viewYear, calendarPanel.viewMonth)
 
                 Repeater {
                     model: 42
 
                     Item {
                         id: dayCell
+                        required property int index
                         width: dayGrid.width / 7
                         height: width
 
@@ -340,7 +344,7 @@ Item {
 
                         readonly property int dayNum: {
                             if (cellType === "prev") {
-                                let prevMoDays = calendarPanel.daysInMonth(prevMonthYear, prevMonthMonth);
+                                let prevMoDays = calendarPanel.daysInMonth(calendarPanel.prevMonthYear, calendarPanel.prevMonthMonth);
                                 return prevMoDays - (dayGrid.firstDay - 1 - index);
                             }
                             if (cellType === "curr") {
@@ -362,11 +366,11 @@ Item {
                             radius: width / 2
 
                             color: {
-                                if (cellType !== "curr") return "transparent";
-                                if (isToday) return "#40ffffff";
-                                if (isSelected) return moduleHover;
-                                if (hovered) return "#18ffffff";
-                                return "transparent";
+                                if (dayCell.cellType !== "curr") return StyleTokens.transparent;
+                                if (dayCell.isToday) return "#40ffffff";
+                                if (dayCell.isSelected) return calendarPanel.moduleHover;
+                                if (dayCell.hovered) return "#18ffffff";
+                                return StyleTokens.transparent;
                             }
 
                             Behavior on color { ColorAnimation { duration: 110 } }
@@ -374,39 +378,39 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: parent.radius
-                                color: "transparent"
+                                color: StyleTokens.transparent
                                 border.width: 1.5
-                                border.color: isSelected && !isToday ? "#40ffffff" : "transparent"
+                                border.color: dayCell.isSelected && !dayCell.isToday ? "#40ffffff" : StyleTokens.transparent
                                 Behavior on border.color { ColorAnimation { duration: 110 } }
                             }
                         }
 
                         Text {
                             anchors.centerIn: parent
-                            text: dayNum
+                            text: dayCell.dayNum
                             color: {
-                                if (cellType !== "curr") return "#2effffff";
-                                if (isToday) return "#ffffff";
-                                if (weekCol === 0) return sundayColor;
-                                if (weekCol === 6) return saturdayColor;
-                                return textPrimary;
+                                if (dayCell.cellType !== "curr") return "#5cffffff";
+                                if (dayCell.isToday) return StyleTokens.white;
+                                if (dayCell.weekCol === 0) return calendarPanel.sundayColor;
+                                if (dayCell.weekCol === 6) return calendarPanel.saturdayColor;
+                                return calendarPanel.textPrimary;
                             }
                             opacity: 1.0
                             font.pixelSize: 13
-                            font.family: textFontFamily
-                            font.weight: isToday ? Font.Bold : Font.Normal
+                            font.family: calendarPanel.textFontFamily
+                            font.weight: dayCell.isToday ? Font.Bold : Font.Normal
                         }
 
                         MouseArea {
                             id: cellMouse
                             anchors.fill: parent
-                            enabled: cellType === "curr"
+                            enabled: dayCell.cellType === "curr"
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                calendarPanel.selectedDay   = dayNum;
-                                calendarPanel.selectedMonth = viewMonth;
-                                calendarPanel.selectedYear  = viewYear;
+                                calendarPanel.selectedDay   = dayCell.dayNum;
+                                calendarPanel.selectedMonth = calendarPanel.viewMonth;
+                                calendarPanel.selectedYear  = calendarPanel.viewYear;
                                 calendarPanel.userInteracted();
                             }
                         }
@@ -422,7 +426,7 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: 14
-                    color: moduleColor
+                    color: calendarPanel.moduleColor
 
                     Row {
                         anchors.centerIn: parent
@@ -431,7 +435,7 @@ Item {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "󰃭"    // calendar icon via Nerd Font
-                            color: cardAccent
+                            color: calendarPanel.cardAccent
                             font.pixelSize: 12
                             font.family: UserConfig.iconFontFamily
                         }
@@ -439,15 +443,15 @@ Item {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: {
-                                let d = new Date(selectedYear, selectedMonth, selectedDay);
+                                let d = new Date(calendarPanel.selectedYear, calendarPanel.selectedMonth, calendarPanel.selectedDay);
                                 let days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
                                 let mos  = ["Jan","Feb","Mar","Apr","May","Jun",
                                             "Jul","Aug","Sep","Oct","Nov","Dec"];
                                 return days[d.getDay()] + ", " + mos[d.getMonth()] + " " + d.getDate() + " " + d.getFullYear();
                             }
-                            color: textSecondary
+                            color: calendarPanel.textSecondary
                             font.pixelSize: 11
-                            font.family: textFontFamily
+                            font.family: calendarPanel.textFontFamily
                             font.weight: Font.Medium
                         }
                     }

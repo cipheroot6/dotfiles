@@ -1,11 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import IslandBackend
 import Quickshell.Io
-import "../core"
-import "../island"
-import "../controlcenter"
-import "../workspace"
-import "../extras"
 
 
 Item {
@@ -69,10 +64,11 @@ Item {
             if (sessionCount >= 4) sessionCount = 0
         }
         running = true
-        sessionNotifier.exec(["notify-send", "-u", "critical", "-t", "0", onBreak ? "Break time! 🍃" : "Focus time! 🍅",
-            onBreak ? "5 minute break" : "25 minute session"])
+        sessionNotifier.exec(["notify-send", "-u", "critical", "-t", "0", pm.onBreak ? "Break time! 🍃" : "Focus time! 🍅",
+            pm.onBreak ? "5 minute break" : "25 minute session"])
         soundPlayer.exec(["sh", "-c", "pw-play /usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga || paplay /usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga || canberra-gtk-play -i alarm-clock-elapsed"])
-        islandContainer.showPomodoro()
+        if (typeof islandContainer !== "undefined" && islandContainer && islandContainer.showPomodoro)
+            islandContainer.showPomodoro()
     }
 
     function toggle() {
@@ -101,7 +97,7 @@ Item {
         Behavior on color { ColorAnimation { duration: 400 } }
     }
 
-    opacity: showCondition ? 1.0 : 0.0
+    opacity: pm.showCondition ? 1.0 : 0.0
     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
 
     // ── Full-width layout ─────────────────────────────────────────────────────
