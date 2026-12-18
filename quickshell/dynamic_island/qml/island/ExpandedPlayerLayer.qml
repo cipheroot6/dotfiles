@@ -1,14 +1,13 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import IslandBackend
 import Quickshell.Services.Mpris
 import "../core"
-import "../controlcenter"
-import "../productivity"
-import "../workspace"
-import "../extras"
 
 
 Item {
+    id: root
     signal controlPressed()
     signal cyclePlayerRequested()
 
@@ -59,11 +58,11 @@ Item {
 
     anchors.fill: parent
     anchors.margins: 20
-    opacity: showCondition ? 1 : 0
+    opacity: root.showCondition ? 1 : 0
 
     Behavior on opacity {
         NumberAnimation {
-            duration: showCondition ? 300 : 100
+            duration: root.showCondition ? 300 : 100
             easing.type: Easing.InOutQuad
         }
     }
@@ -71,10 +70,10 @@ Item {
     Timer {
         interval: 32
         repeat: true
-        running: showCondition && isPlaying
+        running: root.showCondition && root.isPlaying
         onTriggered: {
-            visualizerPhase += 0.18;
-            if (visualizerPhase > Math.PI * 2) visualizerPhase -= Math.PI * 2;
+            root.visualizerPhase += 0.18;
+            if (root.visualizerPhase > Math.PI * 2) root.visualizerPhase -= Math.PI * 2;
         }
     }
 
@@ -106,7 +105,7 @@ Item {
 
                     Image {
                         anchors.fill: parent
-                        source: currentArtUrl
+                        source: root.currentArtUrl
                         fillMode: Image.PreserveAspectCrop
                         visible: source.toString() !== ""
                         sourceSize: Qt.size(120, 120)
@@ -124,9 +123,9 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: "󰑐"
-                            color: "white"
+                            color: StyleTokens.white
                             font.pixelSize: 22
-                            font.family: iconFontFamily
+                            font.family: root.iconFontFamily
                         }
                     }
 
@@ -135,7 +134,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         onClicked: {
-                            cyclePlayerRequested();
+                            root.cyclePlayerRequested();
                         }
                     }
                 }
@@ -145,20 +144,20 @@ Item {
                     spacing: 2
 
                     Text {
-                        text: activePlayerName.toUpperCase()
+                        text: root.activePlayerName.toUpperCase()
                         color: "#b56cff"
                         font.pixelSize: 10
-                        font.family: textFontFamily
+                        font.family: root.textFontFamily
                         font.weight: Font.Bold
                         font.letterSpacing: 1.0
-                        visible: activePlayerName !== ""
+                        visible: root.activePlayerName !== ""
                     }
 
                     Text {
-                        text: currentTrack
-                        color: "white"
+                        text: root.currentTrack
+                        color: StyleTokens.white
                         font.pixelSize: 16
-                        font.family: textFontFamily
+                        font.family: root.textFontFamily
                         font.weight: Font.DemiBold
                         font.letterSpacing: -0.15
                         width: 180
@@ -166,10 +165,10 @@ Item {
                     }
 
                     Text {
-                        text: currentArtist
-                        color: "#8e8e93"
+                        text: root.currentArtist
+                        color: "#b0b3bb"
                         font.pixelSize: 14
-                        font.family: textFontFamily
+                        font.family: root.textFontFamily
                         font.weight: Font.Medium
                         width: 200
                         elide: Text.ElideRight
@@ -184,6 +183,7 @@ Item {
                 height: 22
 
                 Row {
+                    id: visualizerRow
                     anchors.centerIn: parent
                     height: parent.height
                     spacing: 4
@@ -192,24 +192,25 @@ Item {
                         model: 5
 
                         delegate: Rectangle {
+                            required property int index
                             width: 4
-                            height: isPlaying
-                                ? 6 + (parent.height - 6) * visualizerLevel(index)
-                                : 6 + (parent.height - 6) * pausedVisualizerLevel(index)
+                            height: root.isPlaying
+                                ? 6 + (visualizerRow.height - 6) * root.visualizerLevel(index)
+                                : 6 + (visualizerRow.height - 6) * root.pausedVisualizerLevel(index)
                             radius: 2
-                            color: isPlaying ? "#b56cff" : "#5f4b72"
-                            anchors.verticalCenter: parent.verticalCenter
+                            color: root.isPlaying ? "#b56cff" : "#7b6294"
+                            anchors.verticalCenter: visualizerRow.verticalCenter
 
                             Behavior on height {
                                 NumberAnimation {
-                                    duration: isPlaying ? 120 : 260
+                                    duration: root.isPlaying ? 120 : 260
                                     easing.type: Easing.InOutQuad
                                 }
                             }
 
                             Behavior on color {
                                 ColorAnimation {
-                                    duration: isPlaying ? 140 : 280
+                                    duration: root.isPlaying ? 140 : 280
                                     easing.type: Easing.InOutQuad
                                 }
                             }
@@ -226,10 +227,10 @@ Item {
             Text {
                 id: timeL
                 anchors.left: parent.left
-                text: timePlayed
-                color: "#8e8e93"
+                text: root.timePlayed
+                color: "#b0b3bb"
                 font.pixelSize: 12
-                font.family: textFontFamily
+                font.family: root.textFontFamily
                 font.weight: Font.Medium
             }
 
@@ -240,13 +241,13 @@ Item {
                 anchors.margins: 12
                 height: 6
                 radius: 3
-                color: "#333333"
+                color: "#383a42"
 
                 Rectangle {
                     height: parent.height
                     radius: 3
-                    color: "white"
-                    width: parent.width * trackProgress
+                    color: StyleTokens.white
+                    width: parent.width * root.trackProgress
 
                     Behavior on width {
                         NumberAnimation {
@@ -260,10 +261,10 @@ Item {
             Text {
                 id: timeR
                 anchors.right: parent.right
-                text: timeTotal
-                color: "#8e8e93"
+                text: root.timeTotal
+                color: "#b0b3bb"
                 font.pixelSize: 12
-                font.family: textFontFamily
+                font.family: root.textFontFamily
                 font.weight: Font.Medium
             }
         }
@@ -287,7 +288,7 @@ Item {
 
                     Canvas {
                         anchors.fill: parent
-                        property color fillColor: prevArea.pressed ? "#888" : "white"
+                        property color fillColor: prevArea.pressed ? "#888" : StyleTokens.white
 
                         onFillColorChanged: requestPaint()
                         onPaint: {
@@ -318,10 +319,10 @@ Item {
                         anchors.margins: -15
                         preventStealing: true
                         onPressed: (mouse) => {
-                            controlPressed();
+                            root.controlPressed();
                             mouse.accepted = true;
                         }
-                        onClicked: if (activePlayer) activePlayer.previous()
+                        onClicked: if (root.activePlayer) root.activePlayer.previous()
                     }
                 }
 
@@ -337,16 +338,16 @@ Item {
                     Row {
                         anchors.centerIn: parent
                         spacing: 6
-                        visible: activePlayer && activePlayer.playbackState === MprisPlaybackState.Playing
+                        visible: root.activePlayer && root.activePlayer.playbackState === MprisPlaybackState.Playing
 
-                        Rectangle { width: 6; height: 20; radius: 2; color: playArea.pressed ? "#888" : "white" }
-                        Rectangle { width: 6; height: 20; radius: 2; color: playArea.pressed ? "#888" : "white" }
+                        Rectangle { width: 6; height: 20; radius: 2; color: playArea.pressed ? "#888" : StyleTokens.white }
+                        Rectangle { width: 6; height: 20; radius: 2; color: playArea.pressed ? "#888" : StyleTokens.white }
                     }
 
                     Canvas {
                         anchors.fill: parent
-                        visible: !activePlayer || activePlayer.playbackState !== MprisPlaybackState.Playing
-                        property color fillColor: playArea.pressed ? "#888" : "white"
+                        visible: !root.activePlayer || root.activePlayer.playbackState !== MprisPlaybackState.Playing
+                        property color fillColor: playArea.pressed ? "#888" : StyleTokens.white
 
                         onFillColorChanged: requestPaint()
                         onPaint: {
@@ -372,10 +373,10 @@ Item {
                         anchors.margins: -15
                         preventStealing: true
                         onPressed: (mouse) => {
-                            controlPressed();
+                            root.controlPressed();
                             mouse.accepted = true;
                         }
-                        onClicked: togglePlayback()
+                        onClicked: root.togglePlayback()
                     }
                 }
 
@@ -390,7 +391,7 @@ Item {
 
                     Canvas {
                         anchors.fill: parent
-                        property color fillColor: nextArea.pressed ? "#888" : "white"
+                        property color fillColor: nextArea.pressed ? "#888" : StyleTokens.white
 
                         onFillColorChanged: requestPaint()
                         onPaint: {
@@ -421,10 +422,10 @@ Item {
                         anchors.margins: -15
                         preventStealing: true
                         onPressed: (mouse) => {
-                            controlPressed();
+                            root.controlPressed();
                             mouse.accepted = true;
                         }
-                        onClicked: if (activePlayer) activePlayer.next()
+                        onClicked: if (root.activePlayer) root.activePlayer.next()
                     }
                 }
             }

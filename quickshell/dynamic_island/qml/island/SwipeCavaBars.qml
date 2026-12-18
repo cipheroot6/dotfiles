@@ -1,10 +1,5 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import IslandBackend
-import "../core"
-import "../controlcenter"
-import "../productivity"
-import "../workspace"
-import "../extras"
 
 
 Item {
@@ -23,6 +18,7 @@ Item {
     height: implicitHeight
 
     Row {
+        id: barRow
         anchors.fill: parent
         spacing: root.barSpacing
 
@@ -30,17 +26,19 @@ Item {
             model: root.barCount
 
             delegate: Rectangle {
+                id: barRect
+                required property int index
                 readonly property real rawLevel: {
-                    if (!Array.isArray(root.levels) || index >= root.levels.length) return 0;
-                    return Number(root.levels[index]);
+                    if (!root.levels || typeof root.levels === "string" || typeof root.levels.length !== "number" || barRect.index >= root.levels.length) return 0;
+                    return Number(root.levels[barRect.index]);
                 }
                 readonly property real clampedLevel: Math.max(0, Math.min(1, isNaN(rawLevel) ? 0 : rawLevel))
 
                 width: root.barWidth
-                height: root.minimumBarHeight + (parent.height - root.minimumBarHeight) * clampedLevel
+                height: root.minimumBarHeight + (barRow.height - root.minimumBarHeight) * clampedLevel
                 radius: width / 2
                 color: root.barColor
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenter: barRow ? barRow.verticalCenter : undefined
 
                 Behavior on height {
                     NumberAnimation {

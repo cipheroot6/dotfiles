@@ -1,14 +1,10 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import IslandBackend
-import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
-import Quickshell.Networking
 import "../core"
-import "../island"
-import "../productivity"
-import "../workspace"
-import "../extras"
 
 
 Item {
@@ -23,16 +19,8 @@ Item {
     property string heroFontFamily: UserConfig.heroFontFamily
     // ... rest of properties ...
 
-    opacity: showCondition ? 1.0 : 0.0
     scale: showCondition ? 1.0 : 0.12
     transformOrigin: Item.Top
-
-    Behavior on opacity {
-        NumberAnimation {
-            duration: 250
-            easing.type: Easing.OutCubic
-        }
-    }
 
     Behavior on scale {
         NumberAnimation {
@@ -46,20 +34,10 @@ Item {
     property bool isCharging: false
     property real volumeLevel: -1
     property real brightnessLevel: -1
-    property int sliderIntroDelay: 400
     property int currentWorkspace: 1
     property string currentTrack: ""
     property string currentArtist: ""
 
-    property real localVolume: 0.5
-    property real localBrightness: 0.5
-    property real displayedVolume: 0.5
-    property real displayedBrightness: 0.5
-    property real pendingVolume: 0.5
-    property real pendingBrightness: 0.5
-    property real lastAppliedVolume: -1
-    property real lastAppliedBrightness: -1
-    property bool sliderIntroPending: false
     property bool wifiPanelOpen: false
     property bool bluetoothPanelOpen: false
 
@@ -73,34 +51,28 @@ Item {
     property string bluetoothPairAndConnectPath: ""
     property string bluetoothPendingSecretValue: ""
     readonly property var bluetoothPairingAgent: BluetoothPairingAgent
-    property bool nmcliWifiEnabled: false
-    property var nmcliWifiNetworks: []
-    property bool nmcliWifiBusy: false
-    property bool nmcliWifiScanning: false
-    property string nmcliCurrentSsid: ""
 
-    property string powerProfileName: "balanced"
-    property var powerProfileChoices: ["performance", "balanced", "quiet"]
+    property string powerProfileName: "performance"
+    property var powerProfileChoices: ["performance", "power-saver"]
     property bool nightLightActive: false
     property bool localScreenRecActive: false
     readonly property bool isScreenRecording: SystemServices.screenRecordingActive || localScreenRecActive
-    readonly property string nightLightShaderPath: (Quickshell.env("HOME") || "") + "/.config/quickshell/dynamic_island/shaders/nightlight.glsl"
+    readonly property string nightLightShaderPath: decodeURIComponent(String(Qt.resolvedUrl("../../shaders/nightlight.glsl")).replace(/^file:\/\//, ""))
 
-    readonly property var wifiNetworks: nmcliWifiNetworks
+    readonly property var wifiNetworks: WifiController.networks
 
-    readonly property real sliderKnobSize: 24
-    readonly property color panelColor: "transparent"
+    readonly property color panelColor: StyleTokens.transparent
     readonly property color moduleColor: "#18ffffff"
     readonly property color moduleHover: "#26ffffff"
     readonly property color trackColor: "#22ffffff"
-    readonly property color textPrimary: "#f5f5f7"
-    readonly property color textSecondary: "#a8acb5"
-    readonly property color cardAccent: "#f5f5f7"
+    readonly property color textPrimary: StyleTokens.textPrimary
+    readonly property color textSecondary: "#b6bac3"
+    readonly property color cardAccent: StyleTokens.textPrimary
     readonly property color cardAccentPressed: "#d4d4d8"
     readonly property color cardFillActive: "#28ffffff"
     readonly property color cardFillHover: "#22ffffff"
-    readonly property color buttonFill: "#f5f5f7"
-    readonly property color buttonFillHover: "#ffffff"
+    readonly property color buttonFill: StyleTokens.textPrimary
+    readonly property color buttonFillHover: StyleTokens.white
     readonly property color buttonFillPressed: "#e9e9ec"
     readonly property string wifiGlyph: ""
     readonly property string bluetoothGlyph: ""
@@ -108,17 +80,17 @@ Item {
     readonly property var bluetoothAdapter: Bluetooth.defaultAdapter
     readonly property var bluetoothDeviceValues: deduplicateBluetoothDevices(bluetoothAdapter ? bluetoothAdapter.devices.values : [])
     readonly property var bluetoothPairAndConnectDevice: findBluetoothDeviceByPath(bluetoothPairAndConnectPath)
-    readonly property bool wifiSupported: true
-    readonly property bool wifiReadOnly: false
-    readonly property bool wifiAvailable: true
-    readonly property bool wifiEnabled: nmcliWifiEnabled
-    readonly property bool wifiBusy: nmcliWifiBusy
-    readonly property bool wifiListRunning: nmcliWifiScanning
-    readonly property string wifiCurrentSsid: nmcliCurrentSsid
-    readonly property string wifiInfoMessage: wifiLocalInfoMessage
-    readonly property string wifiError: wifiLocalError
-    readonly property string wifiUnsupportedReason: ""
-    readonly property string wifiAvailabilityMessage: ""
+    readonly property bool wifiSupported: WifiController.supported
+    readonly property bool wifiReadOnly: WifiController.readOnly
+    readonly property bool wifiAvailable: WifiController.available
+    readonly property bool wifiEnabled: WifiController.enabled
+    readonly property bool wifiBusy: WifiController.busy
+    readonly property bool wifiListRunning: WifiController.scanning
+    readonly property string wifiCurrentSsid: WifiController.currentSsid
+    readonly property string wifiInfoMessage: wifiLocalInfoMessage.length > 0 ? wifiLocalInfoMessage : WifiController.infoMessage
+    readonly property string wifiError: wifiLocalError.length > 0 ? wifiLocalError : WifiController.errorMessage
+    readonly property string wifiUnsupportedReason: WifiController.unsupportedReason
+    readonly property string wifiAvailabilityMessage: (!wifiSupported || !wifiAvailable) ? wifiUnsupportedReason : ""
     readonly property bool bluetoothEnabled: bluetoothAdapter ? bluetoothAdapter.enabled : false
     readonly property bool bluetoothBusy: bluetoothAdapter
         ? bluetoothAdapter.state === BluetoothAdapterState.Enabling
@@ -134,17 +106,14 @@ Item {
     readonly property bool hasConnectivityPrompt: wifiPendingPasswordSsid.length > 0 || bluetoothPairingActive
     readonly property bool anyConnectivityPanelOpen: wifiPanelOpen || bluetoothPanelOpen
     readonly property string wifiStatusText: {
+        if (!wifiSupported && wifiUnsupportedReason.length > 0) return WifiController.statusText;
         if (!wifiEnabled) return "Off";
-        let ssid = wifiCurrentSsid;
-        if (ssid.length > 0) return ssid;
+        if (wifiCurrentSsid.length > 0) return wifiCurrentSsid;
+        if (wifiListRunning) return "Scanning...";
         return "Not Connected";
     }
     readonly property string bluetoothStatusText: buildBluetoothStatusText()
     readonly property string bluetoothAvailabilityMessage: bluetoothAvailable ? "" : "No Bluetooth adapter is available."
-
-    function clamp01(value) {
-        return Math.max(0, Math.min(1, value));
-    }
 
     function trimString(value) {
         if (value === undefined || value === null) return "";
@@ -161,7 +130,7 @@ Item {
     function clearWifiMessages() {
         wifiLocalInfoMessage = "";
         wifiLocalError = "";
-
+        WifiController.clearMessages();
     }
 
     function clearBluetoothMessages() {
@@ -280,39 +249,43 @@ Item {
 
     function requestWifiStateRefresh() {
         if (!showCondition) return;
-        nmcliWifiStatusProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "status"]);
+        WifiController.refreshState();
     }
 
     function requestWifiListRefresh(rescan) {
         if (!showCondition) return;
         if (!wifiAvailable || !wifiEnabled) return;
-        if (rescan) nmcliWifiScanning = true;
-        nmcliWifiNetworksProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "networks"]);
+        WifiController.refreshNetworks(!!rescan);
     }
 
     function toggleWifiEnabled() {
         clearWifiPrompt();
         clearWifiMessages();
-        nmcliWifiBusy = true;
-        nmcliWifiToggleProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "toggle", nmcliWifiEnabled ? "off" : "on"]);
+        WifiController.setEnabled(!wifiEnabled);
     }
 
     function disconnectWifi() {
         clearWifiPrompt();
         clearWifiMessages();
-        nmcliWifiDisconnectProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "disconnect"]);
+        WifiController.disconnectCurrent();
     }
 
     function connectWifiNetwork(network) {
         if (!network) return;
+        if (!wifiSupported || wifiReadOnly) {
+            wifiLocalError = wifiUnsupportedReason || "Wi-Fi control is unavailable.";
+            return;
+        }
         if (!wifiEnabled) {
             wifiLocalError = "Turn on Wi-Fi first.";
             return;
         }
         if (network.connected) return;
 
-        const ssid = trimString(network.name);
-        const secure = network.security !== 0;
+        const rawSsid = network.ssid !== undefined ? network.ssid : network.name;
+        const ssid = trimString(rawSsid);
+        const secure = network.secure !== undefined ? !!network.secure : (network.security !== 0);
+        const savedConnection = !!network.savedConnection;
 
         if (!ssid) {
             wifiLocalError = "Hidden networks are not supported in this panel yet.";
@@ -322,14 +295,14 @@ Item {
         clearWifiPrompt();
         clearWifiMessages();
 
-        if (secure) {
+        if (secure && !savedConnection) {
             wifiPendingPasswordSsid = ssid;
             wifiPendingPasswordValue = "";
-            wifiLocalInfoMessage = "Enter the password for " + ssid + " (Leave blank if already saved).";
+            wifiLocalInfoMessage = "Enter the password for " + ssid + ".";
             return;
         }
 
-        nmcliWifiConnectProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "connect", ssid]);
+        WifiController.connectToNetwork(ssid);
     }
 
     function submitWifiPassword() {
@@ -337,83 +310,14 @@ Item {
         if (!ssid) return;
 
         const password = trimString(wifiPendingPasswordValue);
+        if (password.length === 0) {
+            wifiLocalError = "Enter a password first.";
+            return;
+        }
+
         clearWifiPrompt();
         clearWifiMessages();
-        
-        if (password.length > 0) {
-            nmcliWifiConnectProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "connect", ssid, password]);
-        } else {
-            nmcliWifiConnectProcess.exec(["/usr/bin/env", "python3", "/home/cipheroot/.config/quickshell/dynamic_island/bin/nmcli_backend.py", "connect", ssid]);
-        }
-    }
-
-    function applyBrightnessOutput(text) {
-        const match = text.match(/,(\d+)%/);
-        if (match) localBrightness = clamp01(parseInt(match[1], 10) / 100);
-    }
-
-    function applyVolumeOutput(text) {
-        const match = text.match(/([0-9]*\.?[0-9]+)/);
-        if (match) localVolume = clamp01(parseFloat(match[1]));
-    }
-
-    function flushBrightness(force) {
-        const nextValue = clamp01(pendingBrightness);
-        if (!force && Math.abs(nextValue - lastAppliedBrightness) < 0.01) return;
-        if (brightnessSetter.running) {
-            brightnessApplyTimer.restart();
-            return;
-        }
-
-        lastAppliedBrightness = nextValue;
-        brightnessSetter.exec(["brightnessctl", "set", Math.round(nextValue * 100) + "%"]);
-    }
-
-    function queueBrightness(value) {
-        localBrightness = clamp01(value);
-        if (showCondition && !sliderIntroPending) displayedBrightness = localBrightness;
-        pendingBrightness = localBrightness;
-        brightnessApplyTimer.restart();
-    }
-
-    function flushVolume(force) {
-        const nextValue = clamp01(pendingVolume);
-        if (!force && Math.abs(nextValue - lastAppliedVolume) < 0.01) return;
-        if (volumeSetter.running) {
-            volumeApplyTimer.restart();
-            return;
-        }
-
-        lastAppliedVolume = nextValue;
-        volumeSetter.exec(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", nextValue.toFixed(2)]);
-    }
-
-    function queueVolume(value) {
-        localVolume = clamp01(value);
-        if (showCondition && !sliderIntroPending) displayedVolume = localVolume;
-        pendingVolume = localVolume;
-        volumeApplyTimer.restart();
-    }
-
-    function syncBrightnessFromLevel(level) {
-        if (level < 0) return;
-        localBrightness = clamp01(level);
-        if (showCondition && !sliderIntroPending) displayedBrightness = localBrightness;
-        pendingBrightness = localBrightness;
-        lastAppliedBrightness = localBrightness;
-    }
-
-    function syncVolumeFromLevel(level) {
-        if (level < 0) return;
-        localVolume = clamp01(level);
-        if (showCondition && !sliderIntroPending) displayedVolume = localVolume;
-        pendingVolume = localVolume;
-        lastAppliedVolume = localVolume;
-    }
-
-    function syncLevelsFromProps() {
-        syncBrightnessFromLevel(brightnessLevel);
-        syncVolumeFromLevel(volumeLevel);
+        WifiController.connectToNetwork(ssid, password);
     }
 
     function bluetoothDeviceName(device) {
@@ -692,7 +596,7 @@ Item {
 
     Behavior on opacity {
         NumberAnimation {
-            duration: showCondition ? 240 : 100
+            duration: controlCenter.showCondition ? 240 : 100
             easing.type: Easing.InOutQuad
         }
     }
@@ -704,14 +608,15 @@ Item {
     }
 
     function cyclePowerProfile() {
-        const choices = powerProfileChoices && powerProfileChoices.length > 0 ? powerProfileChoices : ["performance", "balanced", "quiet"];
+        const choices = powerProfileChoices && powerProfileChoices.length > 0 ? powerProfileChoices : ["performance", "power-saver"];
         const idx = choices.indexOf(powerProfileName);
         const next = choices[(idx + 1) % choices.length];
+        const acpiNext = next === "power-saver" ? "quiet" : next;
         powerProfileName = next;
         powerProfileSetter.exec(["sh", "-c",
             "if command -v powerprofilesctl >/dev/null 2>&1; then powerprofilesctl set " + next + "; " +
-            "elif [ -w /sys/firmware/acpi/platform_profile ]; then echo " + next + " > /sys/firmware/acpi/platform_profile; " +
-            "elif sudo -n sh -c 'echo " + next + " > /sys/firmware/acpi/platform_profile' 2>/dev/null; then true; " +
+            "elif [ -w /sys/firmware/acpi/platform_profile ]; then echo " + acpiNext + " > /sys/firmware/acpi/platform_profile; " +
+            "elif sudo -n sh -c 'echo " + acpiNext + " > /sys/firmware/acpi/platform_profile' 2>/dev/null; then true; " +
             "else notify-send 'Power Profile' 'Install power-profiles-daemon or allow write access to /sys/firmware/acpi/platform_profile' 2>/dev/null || true; fi"
         ]);
     }
@@ -720,7 +625,11 @@ Item {
         const next = !nightLightActive;
         nightLightActive = next;
         const target = next ? nightLightShaderPath : "[[EMPTY]]";
-        nightLightSetter.exec(["hyprctl", "keyword", "decoration:screen_shader", target]);
+        const escaped = target.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        nightLightSetter.exec(["sh", "-c",
+            "if hyprctl eval \"hl.config({ decoration = { screen_shader = '" + escaped + "' } })\" 2>/dev/null | grep -q '^ok'; then true; " +
+            "else hyprctl keyword decoration:screen_shader \"" + target + "\"; fi"
+        ]);
     }
 
     function toggleScreenRecording() {
@@ -743,7 +652,8 @@ Item {
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: {
-                const val = controlCenter.trimString(text).toLowerCase();
+                const raw = controlCenter.trimString(text).toLowerCase();
+                const val = (raw === "quiet" || raw === "cool" || raw === "low-power") ? "power-saver" : raw;
                 if (val.length > 0)
                     controlCenter.powerProfileName = val;
             }
@@ -765,7 +675,10 @@ Item {
         }
     }
 
-    Process { id: nightLightSetter }
+    Process {
+        id: nightLightSetter
+        onExited: controlCenter.refreshSystemToggles()
+    }
 
     Process {
         id: screenRecGetter
@@ -790,71 +703,6 @@ Item {
 
     Process { id: actionExec }
 
-    Process {
-        id: nmcliWifiStatusProcess
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                try {
-                    let res = JSON.parse(text);
-                    controlCenter.nmcliWifiEnabled = res.enabled;
-                } catch(e) {}
-                controlCenter.nmcliWifiBusy = false;
-            }
-        }
-    }
-
-    Process {
-        id: nmcliWifiNetworksProcess
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                try {
-                    let res = JSON.parse(text);
-                    controlCenter.nmcliWifiNetworks = res;
-                    controlCenter.nmcliWifiScanning = false;
-                    
-                    let activeSsid = "";
-                    for(let i=0; i<res.length; ++i) {
-                        if (res[i].connected) {
-                            activeSsid = res[i].name;
-                            break;
-                        }
-                    }
-                    controlCenter.nmcliCurrentSsid = activeSsid;
-                } catch(e) {
-                    controlCenter.nmcliWifiScanning = false;
-                }
-            }
-        }
-    }
-
-    Process {
-        id: nmcliWifiToggleProcess
-        onExited: controlCenter.requestWifiStateRefresh()
-    }
-
-    Process {
-        id: nmcliWifiConnectProcess
-        onExited: controlCenter.requestWifiListRefresh(true)
-    }
-
-    Process {
-        id: nmcliWifiDisconnectProcess
-        onExited: controlCenter.requestWifiListRefresh(true)
-    }
-
-    Timer {
-        id: nmcliWifiPollTimer
-        interval: 10000
-        repeat: true
-        running: controlCenter.wifiPanelOpen
-        onTriggered: {
-            controlCenter.requestWifiStateRefresh();
-            controlCenter.requestWifiListRefresh(false);
-        }
-    }
-
     property var onTodoToggle: null
     property var onPomodoroToggle: null
     property var onClipboardToggle: null
@@ -872,9 +720,13 @@ Item {
         }
     }
 
-    onNmcliWifiEnabledChanged: {
-        if (!nmcliWifiEnabled)
-            controlCenter.clearWifiPrompt();
+    Connections {
+        target: WifiController
+
+        function onEnabledChanged() {
+            if (!WifiController.enabled)
+                controlCenter.clearWifiPrompt();
+        }
     }
 
     onBluetoothDeviceValuesChanged: {
@@ -886,7 +738,7 @@ Item {
     }
 
     Connections {
-        target: bluetoothAdapter
+        target: controlCenter.bluetoothAdapter
 
         function onEnabledChanged() {
             if (!controlCenter.bluetoothAdapter.enabled) {
@@ -912,7 +764,7 @@ Item {
     }
 
     Connections {
-        target: bluetoothPairingAgent
+        target: controlCenter.bluetoothPairingAgent
 
         function onRequestChanged() {
             controlCenter.bluetoothPendingSecretValue = "";
@@ -1021,10 +873,10 @@ Item {
                     id: timeLabel
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    text: currentTime
+                    text: controlCenter.currentTime
                     color: "#f7f8fb"
                     font.pixelSize: 19
-                    font.family: heroFontFamily
+                    font.family: controlCenter.heroFontFamily
                     font.weight: Font.Bold
                     font.letterSpacing: -0.45
                 }
@@ -1033,10 +885,10 @@ Item {
                     anchors.left: timeLabel.right
                     anchors.leftMargin: 10
                     anchors.baseline: timeLabel.baseline
-                    text: currentDateLabel
-                    color: textSecondary
+                    text: controlCenter.currentDateLabel
+                    color: controlCenter.textSecondary
                     font.pixelSize: 12
-                    font.family: textFontFamily
+                    font.family: controlCenter.textFontFamily
                     font.weight: Font.Medium
                 }
             }
@@ -1049,18 +901,18 @@ Item {
 
                 Text {
                     text: UserConfig.controlCenterIcons["charging"]
-                    color: "#ffffff"
+                    color: StyleTokens.white
                     font.pixelSize: 13
-                    font.family: iconFontFamily
-                    visible: isCharging
+                    font.family: controlCenter.iconFontFamily
+                    visible: controlCenter.isCharging
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
                 Text {
-                    text: batteryCapacity + "%"
-                    color: "#ffffff"
+                    text: controlCenter.batteryCapacity + "%"
+                    color: StyleTokens.white
                     font.pixelSize: 13
-                    font.family: textFontFamily
+                    font.family: controlCenter.textFontFamily
                     font.weight: Font.DemiBold
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -1074,8 +926,8 @@ Item {
                         anchors.fill: parent
                         anchors.rightMargin: 2
                         radius: 4
-                        color: "transparent"
-                        border.color: "#8e8e93"
+                        color: StyleTokens.transparent
+                        border.color: "#b4b8c2"
                         border.width: 1
 
                         Rectangle {
@@ -1084,10 +936,10 @@ Item {
                             anchors.bottom: parent.bottom
                             anchors.margins: 2
                             radius: 2
-                            width: (parent.width - 4) * (batteryCapacity / 100.0)
+                            width: (parent.width - 4) * (controlCenter.batteryCapacity / 100.0)
                             color: {
-                                if (batteryCapacity <= 10) return "#88ffffff";
-                                if (batteryCapacity <= 20) return "#b8ffffff";
+                                if (controlCenter.batteryCapacity <= 10) return "#88ffffff";
+                                if (controlCenter.batteryCapacity <= 20) return "#b8ffffff";
                                 return "#e6ffffff";
                             }
 
@@ -1104,7 +956,7 @@ Item {
                         width: 2
                         height: 6
                         radius: 1
-                        color: "#8e8e93"
+                        color: "#b4b8c2"
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                     }
@@ -1126,9 +978,9 @@ Item {
                     width: (connectivityCardsRow.width - connectivityCardsRow.spacing) / 2
                     height: connectivityCardsRow.height
                     radius: 20
-                    color: (wifiCardMouse.containsMouse || wifiPanelOpen) ? cardFillActive : moduleColor
+                    color: (wifiCardMouse.containsMouse || controlCenter.wifiPanelOpen) ? controlCenter.cardFillActive : controlCenter.moduleColor
                     border.width: 1
-                    border.color: wifiPanelOpen ? "#48ffffff" : "#26ffffff"
+                    border.color: controlCenter.wifiPanelOpen ? "#48ffffff" : "#26ffffff"
 
                     Behavior on color {
                         ColorAnimation {
@@ -1147,10 +999,10 @@ Item {
                         anchors.leftMargin: 14
                         anchors.top: parent.top
                         anchors.topMargin: 12
-                        text: wifiGlyph
-                        color: wifiEnabled ? cardAccent : "#878a92"
+                        text: controlCenter.wifiGlyph
+                        color: controlCenter.wifiEnabled ? controlCenter.cardAccent : "#b0b4be"
                         font.pixelSize: 18
-                        font.family: iconFontFamily
+                        font.family: controlCenter.iconFontFamily
                     }
 
                     Rectangle {
@@ -1162,7 +1014,7 @@ Item {
                         width: 34
                         height: 20
                         radius: 10
-                        color: wifiEnabled ? "#5cffffff" : "#24ffffff"
+                        color: controlCenter.wifiEnabled ? "#5cffffff" : "#24ffffff"
 
                         Behavior on color {
                             ColorAnimation {
@@ -1175,8 +1027,8 @@ Item {
                             height: 16
                             radius: 8
                             y: 2
-                            x: wifiEnabled ? 16 : 2
-                            color: "#ffffff"
+                            x: controlCenter.wifiEnabled ? 16 : 2
+                            color: StyleTokens.white
 
                             Behavior on x {
                                 NumberAnimation {
@@ -1189,7 +1041,7 @@ Item {
                         MouseArea {
                             id: wifiToggleArea
                             anchors.fill: parent
-                            enabled: wifiSupported && wifiAvailable && !wifiBusy
+                            enabled: controlCenter.wifiSupported && controlCenter.wifiAvailable && !controlCenter.wifiBusy
                             onClicked: controlCenter.toggleWifiEnabled()
                         }
                     }
@@ -1210,9 +1062,9 @@ Item {
                             anchors.rightMargin: 8
                             anchors.top: parent.top
                             text: "Wi-Fi"
-                            color: textPrimary
+                            color: controlCenter.textPrimary
                             font.pixelSize: 13
-                            font.family: textFontFamily
+                            font.family: controlCenter.textFontFamily
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
@@ -1222,10 +1074,10 @@ Item {
                             anchors.right: wifiChevron.left
                             anchors.rightMargin: 8
                             anchors.bottom: parent.bottom
-                            text: wifiStatusText
-                            color: "#9b9da4"
+                            text: controlCenter.wifiStatusText
+                            color: StyleTokens.textMuted
                             font.pixelSize: 10
-                            font.family: textFontFamily
+                            font.family: controlCenter.textFontFamily
                             font.weight: Font.Medium
                             elide: Text.ElideRight
                         }
@@ -1235,9 +1087,9 @@ Item {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             text: "›"
-                            color: wifiPanelOpen ? "#c7c9cf" : "#8f9198"
+                            color: controlCenter.wifiPanelOpen ? "#d4d6dc" : "#b4b8c2"
                             font.pixelSize: 17
-                            font.family: textFontFamily
+                            font.family: controlCenter.textFontFamily
                             font.weight: Font.DemiBold
                         }
 
@@ -1253,9 +1105,9 @@ Item {
                     width: (connectivityCardsRow.width - connectivityCardsRow.spacing) / 2
                     height: connectivityCardsRow.height
                     radius: 20
-                    color: (bluetoothCardMouse.containsMouse || bluetoothPanelOpen) ? cardFillActive : moduleColor
+                    color: (bluetoothCardMouse.containsMouse || controlCenter.bluetoothPanelOpen) ? controlCenter.cardFillActive : controlCenter.moduleColor
                     border.width: 1
-                    border.color: bluetoothPanelOpen ? "#48ffffff" : "#26ffffff"
+                    border.color: controlCenter.bluetoothPanelOpen ? "#48ffffff" : "#26ffffff"
 
                     Behavior on color {
                         ColorAnimation {
@@ -1274,10 +1126,10 @@ Item {
                         anchors.leftMargin: 14
                         anchors.top: parent.top
                         anchors.topMargin: 12
-                        text: bluetoothGlyph
-                        color: bluetoothEnabled ? cardAccent : "#878a92"
+                        text: controlCenter.bluetoothGlyph
+                        color: controlCenter.bluetoothEnabled ? controlCenter.cardAccent : "#b0b4be"
                         font.pixelSize: 18
-                        font.family: iconFontFamily
+                        font.family: controlCenter.iconFontFamily
                     }
 
                     Rectangle {
@@ -1289,7 +1141,7 @@ Item {
                         width: 34
                         height: 20
                         radius: 10
-                        color: bluetoothEnabled ? "#5cffffff" : "#24ffffff"
+                        color: controlCenter.bluetoothEnabled ? "#5cffffff" : "#24ffffff"
 
                         Behavior on color {
                             ColorAnimation {
@@ -1302,8 +1154,8 @@ Item {
                             height: 16
                             radius: 8
                             y: 2
-                            x: bluetoothEnabled ? 16 : 2
-                            color: "#ffffff"
+                            x: controlCenter.bluetoothEnabled ? 16 : 2
+                            color: StyleTokens.white
 
                             Behavior on x {
                                 NumberAnimation {
@@ -1316,7 +1168,7 @@ Item {
                         MouseArea {
                             id: bluetoothToggleArea
                             anchors.fill: parent
-                            enabled: bluetoothAvailable && !bluetoothBusy
+                            enabled: controlCenter.bluetoothAvailable && !controlCenter.bluetoothBusy
                             onClicked: controlCenter.toggleBluetoothEnabled()
                         }
                     }
@@ -1337,9 +1189,9 @@ Item {
                             anchors.rightMargin: 8
                             anchors.top: parent.top
                             text: "Bluetooth"
-                            color: textPrimary
+                            color: controlCenter.textPrimary
                             font.pixelSize: 13
-                            font.family: textFontFamily
+                            font.family: controlCenter.textFontFamily
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
@@ -1349,10 +1201,10 @@ Item {
                             anchors.right: bluetoothChevron.left
                             anchors.rightMargin: 8
                             anchors.bottom: parent.bottom
-                            text: bluetoothStatusText
-                            color: "#9b9da4"
+                            text: controlCenter.bluetoothStatusText
+                            color: StyleTokens.textMuted
                             font.pixelSize: 10
-                            font.family: textFontFamily
+                            font.family: controlCenter.textFontFamily
                             font.weight: Font.Medium
                             elide: Text.ElideRight
                         }
@@ -1362,9 +1214,9 @@ Item {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             text: "›"
-                            color: bluetoothPanelOpen ? "#c7c9cf" : "#8f9198"
+                            color: controlCenter.bluetoothPanelOpen ? "#d4d6dc" : "#b4b8c2"
                             font.pixelSize: 17
-                            font.family: textFontFamily
+                            font.family: controlCenter.textFontFamily
                             font.weight: Font.DemiBold
                         }
 
@@ -1390,9 +1242,9 @@ Item {
                 width: (utilityRow.width - utilityRow.spacing * 2) / 3
                 height: utilityRow.height
                 radius: 18
-                color: powerProfileMouse.containsMouse ? moduleHover : moduleColor
+                color: powerProfileMouse.containsMouse ? controlCenter.moduleHover : controlCenter.moduleColor
                 border.width: 1
-                border.color: powerProfileName === "performance" ? "#55ffffff" : "#26ffffff"
+                border.color: controlCenter.powerProfileName === "performance" ? "#55ffffff" : "#26ffffff"
 
                 Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -1411,27 +1263,27 @@ Item {
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: powerProfileName === "performance" ? "󰓅" : (powerProfileName === "quiet" || powerProfileName === "cool" ? "󰌪" : "󰾅")
-                        color: textPrimary
+                        text: controlCenter.powerProfileName === "performance" ? "󰓅" : (controlCenter.powerProfileName === "power-saver" || controlCenter.powerProfileName === "quiet" || controlCenter.powerProfileName === "cool" ? "󰌪" : "󰾅")
+                        color: controlCenter.textPrimary
                         font.pixelSize: 16
-                        font.family: iconFontFamily
+                        font.family: controlCenter.iconFontFamily
                     }
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "Power"
-                        color: textPrimary
+                        color: controlCenter.textPrimary
                         font.pixelSize: 11
-                        font.family: textFontFamily
+                        font.family: controlCenter.textFontFamily
                         font.weight: Font.DemiBold
                     }
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: powerProfileName.charAt(0).toUpperCase() + powerProfileName.slice(1)
-                        color: textSecondary
+                        text: controlCenter.powerProfileName === "power-saver" ? "Battery Saver" : (controlCenter.powerProfileName.charAt(0).toUpperCase() + controlCenter.powerProfileName.slice(1))
+                        color: controlCenter.textSecondary
                         font.pixelSize: 10
-                        font.family: textFontFamily
+                        font.family: controlCenter.textFontFamily
                         elide: Text.ElideRight
                     }
                 }
@@ -1443,11 +1295,11 @@ Item {
                 width: (utilityRow.width - utilityRow.spacing * 2) / 3
                 height: utilityRow.height
                 radius: 18
-                color: isScreenRecording
+                color: controlCenter.isScreenRecording
                     ? "#34ffffff"
-                    : (screenRecMouse.containsMouse ? moduleHover : moduleColor)
+                    : (screenRecMouse.containsMouse ? controlCenter.moduleHover : controlCenter.moduleColor)
                 border.width: 1
-                border.color: isScreenRecording ? "#66ffffff" : "#26ffffff"
+                border.color: controlCenter.isScreenRecording ? "#66ffffff" : "#26ffffff"
 
                 Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -1467,26 +1319,26 @@ Item {
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "󰑊"
-                        color: isScreenRecording ? "#ffffff" : "#d4d4d8"
+                        color: controlCenter.isScreenRecording ? StyleTokens.white : "#d4d4d8"
                         font.pixelSize: 16
-                        font.family: iconFontFamily
+                        font.family: controlCenter.iconFontFamily
                     }
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "Screen Rec"
-                        color: textPrimary
+                        color: controlCenter.textPrimary
                         font.pixelSize: 11
-                        font.family: textFontFamily
+                        font.family: controlCenter.textFontFamily
                         font.weight: Font.DemiBold
                     }
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: isScreenRecording ? "Recording" : "Ready"
-                        color: isScreenRecording ? "#f5f5f7" : textSecondary
+                        text: controlCenter.isScreenRecording ? "Recording" : "Ready"
+                        color: controlCenter.isScreenRecording ? StyleTokens.textPrimary : controlCenter.textSecondary
                         font.pixelSize: 10
-                        font.family: textFontFamily
+                        font.family: controlCenter.textFontFamily
                     }
                 }
             }
@@ -1497,11 +1349,11 @@ Item {
                 width: (utilityRow.width - utilityRow.spacing * 2) / 3
                 height: utilityRow.height
                 radius: 18
-                color: nightLightActive
+                color: controlCenter.nightLightActive
                     ? "#34ffffff"
-                    : (nightLightMouse.containsMouse ? moduleHover : moduleColor)
+                    : (nightLightMouse.containsMouse ? controlCenter.moduleHover : controlCenter.moduleColor)
                 border.width: 1
-                border.color: nightLightActive ? "#66ffffff" : "#26ffffff"
+                border.color: controlCenter.nightLightActive ? "#66ffffff" : "#26ffffff"
 
                 Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -1521,26 +1373,26 @@ Item {
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "󰖔"
-                        color: nightLightActive ? "#ffffff" : "#d4d4d8"
+                        color: controlCenter.nightLightActive ? StyleTokens.white : "#d4d4d8"
                         font.pixelSize: 16
-                        font.family: iconFontFamily
+                        font.family: controlCenter.iconFontFamily
                     }
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "Night Light"
-                        color: textPrimary
+                        color: controlCenter.textPrimary
                         font.pixelSize: 11
-                        font.family: textFontFamily
+                        font.family: controlCenter.textFontFamily
                         font.weight: Font.DemiBold
                     }
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: nightLightActive ? "On" : "Off"
-                        color: nightLightActive ? "#f5f5f7" : textSecondary
+                        text: controlCenter.nightLightActive ? "On" : "Off"
+                        color: controlCenter.nightLightActive ? StyleTokens.textPrimary : controlCenter.textSecondary
                         font.pixelSize: 10
-                        font.family: textFontFamily
+                        font.family: controlCenter.textFontFamily
                     }
                 }
             }
@@ -1555,6 +1407,7 @@ Item {
             Repeater {
                 model: UserConfig.controlCenterActions
                 delegate: Rectangle {
+                    id: actionDelegate
                     required property var modelData
                     required property int index
                     width:  (actionRow.width - 24) / 4
@@ -1567,8 +1420,8 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
-                        text:  modelData.icon
-                        color: "#f5f5f7"
+                        text:  actionDelegate.modelData.icon
+                        color: StyleTokens.textPrimary
                         font.pixelSize: 18
                         font.family:    controlCenter.iconFontFamily
                     }
@@ -1578,18 +1431,18 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         onClicked: {
-                            if (modelData.command === "__todo__") {
+                            if (actionDelegate.modelData.command === "__todo__") {
                                 if (controlCenter.onTodoToggle) controlCenter.onTodoToggle();
-                            } else if (modelData.command === "__pomodoro__") {
+                            } else if (actionDelegate.modelData.command === "__pomodoro__") {
                                 if (controlCenter.onPomodoroToggle) controlCenter.onPomodoroToggle();
-                            } else if (modelData.command === "__clipboard__") {
+                            } else if (actionDelegate.modelData.command === "__clipboard__") {
                                 if (controlCenter.onClipboardToggle) controlCenter.onClipboardToggle();
-                            } else if (modelData.command === "__volume_mixer__") {
+                            } else if (actionDelegate.modelData.command === "__volume_mixer__") {
                                 if (controlCenter.onVolumeMixerToggle) controlCenter.onVolumeMixerToggle();
-                            } else if (modelData.command === "__launcher__") {
+                            } else if (actionDelegate.modelData.command === "__launcher__") {
                                 if (controlCenter.onAppLauncherToggle) controlCenter.onAppLauncherToggle();
                             } else {
-                                actionExec.exec(["sh", "-c", modelData.command]);
+                                actionExec.exec(["sh", "-c", actionDelegate.modelData.command]);
                             }
                         }
                     }

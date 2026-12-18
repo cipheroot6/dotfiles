@@ -1,5 +1,5 @@
-import TideIsland 1.0
-import QtQuick.Controls
+pragma ComponentBehavior: Bound
+import DynamicIslandConfig 1.0
 import QtQuick
 
 PagePanel {
@@ -294,7 +294,7 @@ PagePanel {
         }
 
         function commit() {
-            if (numeric) {
+            if (row.numeric) {
                 field.text = String(root.saveInt(row.keyName, field.text, Number(row.fallbackText), row.minimumValue, row.maximumValue))
             }
         }
@@ -337,14 +337,15 @@ PagePanel {
 
                 Rectangle {
                     id: formatButton
+                    required property string modelData
                     readonly property bool selected: clockRow.selectedFormat === modelData
 
                     width: 82
                     height: 36
                     radius: 7
-                    color: selected ? Theme.cardBgColor
-                                    : formatMouse.pressed ? Theme.controlPressedColor
-                                                          : Theme.componentBgColor
+                    color: formatButton.selected ? Theme.cardBgColor
+                                                 : formatMouse.pressed ? Theme.controlPressedColor
+                                                                       : Theme.componentBgColor
                     border.width: 1
                     border.color: Theme.inputBorderColor
 
@@ -353,7 +354,7 @@ PagePanel {
 
                     Text {
                         anchors.centerIn: parent
-                        text: modelData + " hour"
+                        text: formatButton.modelData + " hour"
                         color: formatButton.selected ? Theme.textColor : Theme.secondaryTextColor
                         font.family: Theme.textFontFamily
                         font.pixelSize: 14
@@ -366,8 +367,8 @@ PagePanel {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            clockRow.selectedFormat = modelData
-                            ConfigStore.setValue("clockFormat", modelData)
+                            clockRow.selectedFormat = formatButton.modelData
+                            ConfigStore.setValue("clockFormat", formatButton.modelData)
                             ConfigStore.save()
                         }
                     }

@@ -57,6 +57,7 @@ private slots:
     void niriValidationFailurePreservesManagedConfig();
     void niriValidationFailureDoesNotIncludeManagedFile();
     void configAppColorSchemePersists();
+    void legacyTideIslandConfigMigratesAndShortcutsUpgrade();
 };
 
 void ShortcutConfigTests::hyprlandDefaultsIncludeWorkspaceOverview()
@@ -64,10 +65,10 @@ void ShortcutConfigTests::hyprlandDefaultsIncludeWorkspaceOverview()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     Backend backend;
-    QVERIFY(backend.supportsTideWorkspaceOverview());
+    QVERIFY(backend.supportsWorkspaceOverview());
     QCOMPARE(backend.compositorDisplayName(), QStringLiteral("Hyprland"));
 
     bool foundOverview = false;
@@ -85,7 +86,7 @@ void ShortcutConfigTests::defaultsCycleIslandViewsWithArrowKeys()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     Backend backend;
     bool foundNextView = false;
@@ -95,12 +96,12 @@ void ShortcutConfigTests::defaultsCycleIslandViewsWithArrowKeys()
         foundNextView = foundNextView
             || (binding.value(QStringLiteral("mods")).toString() == QStringLiteral("SUPER")
                 && binding.value(QStringLiteral("key")).toString() == QStringLiteral("right")
-                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("swipeRight"));
         foundPreviousView = foundPreviousView
             || (binding.value(QStringLiteral("mods")).toString() == QStringLiteral("SUPER")
                 && binding.value(QStringLiteral("key")).toString() == QStringLiteral("left")
-                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("swipeLeft"));
     }
 
@@ -113,7 +114,7 @@ void ShortcutConfigTests::defaultsIncludeFileShelf()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     Backend backend;
     bool foundFileShelf = false;
@@ -122,7 +123,7 @@ void ShortcutConfigTests::defaultsIncludeFileShelf()
         foundFileShelf = foundFileShelf
             || (binding.value(QStringLiteral("mods")).toString() == QStringLiteral("SUPER")
                 && binding.value(QStringLiteral("key")).toString() == QStringLiteral("O")
-                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("toggleFileShelf"));
     }
 
@@ -134,7 +135,7 @@ void ShortcutConfigTests::defaultsIncludeTimer()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     Backend backend;
     bool foundTimer = false;
@@ -143,7 +144,7 @@ void ShortcutConfigTests::defaultsIncludeTimer()
         foundTimer = foundTimer
             || (binding.value(QStringLiteral("mods")).toString() == QStringLiteral("SUPER")
                 && binding.value(QStringLiteral("key")).toString() == QStringLiteral("T")
-                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("showTimer"));
     }
 
@@ -155,7 +156,7 @@ void ShortcutConfigTests::defaultsIncludePowerMenu()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     Backend backend;
     bool foundPowerMenu = false;
@@ -164,7 +165,7 @@ void ShortcutConfigTests::defaultsIncludePowerMenu()
         foundPowerMenu = foundPowerMenu
             || (binding.value(QStringLiteral("mods")).toString() == QStringLiteral("SUPER")
                 && binding.value(QStringLiteral("key")).toString() == QStringLiteral("P")
-                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("togglePowerMenu"));
     }
 
@@ -176,7 +177,7 @@ void ShortcutConfigTests::legacyArrowShortcutsMigrateToBidirectionalCycle()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     Backend backend;
     QVariantMap config;
@@ -203,9 +204,11 @@ void ShortcutConfigTests::legacyArrowShortcutsMigrateToBidirectionalCycle()
         const QVariantMap binding = value.toMap();
         migratedRight = migratedRight
             || (binding.value(QStringLiteral("key")).toString() == QStringLiteral("right")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("swipeRight"));
         migratedLeft = migratedLeft
             || (binding.value(QStringLiteral("key")).toString() == QStringLiteral("left")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("swipeLeft"));
     }
 
@@ -218,7 +221,7 @@ void ShortcutConfigTests::defaultsIncludeNotificationHistory()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     Backend backend;
     bool foundNotificationHistory = false;
@@ -227,7 +230,7 @@ void ShortcutConfigTests::defaultsIncludeNotificationHistory()
         foundNotificationHistory = foundNotificationHistory
             || (binding.value(QStringLiteral("mods")).toString() == QStringLiteral("SUPER")
                 && binding.value(QStringLiteral("key")).toString() == QStringLiteral("N")
-                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("toggleNotificationCenter"));
     }
     QVERIFY(foundNotificationHistory);
@@ -238,7 +241,7 @@ void ShortcutConfigTests::defaultsIncludeApplicationLauncher()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     Backend backend;
     bool foundApplicationLauncher = false;
@@ -247,7 +250,7 @@ void ShortcutConfigTests::defaultsIncludeApplicationLauncher()
         foundApplicationLauncher = foundApplicationLauncher
             || (binding.value(QStringLiteral("mods")).toString() == QStringLiteral("SUPER")
                 && binding.value(QStringLiteral("key")).toString() == QStringLiteral("slash")
-                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
                 && binding.value(QStringLiteral("method")).toString() == QStringLiteral("toggleApplicationLauncher"));
     }
     QVERIFY(foundApplicationLauncher);
@@ -292,7 +295,7 @@ void ShortcutConfigTests::applicationLauncherFavoritesPersistAndResolveNames()
 
     QCOMPARE(
         backend.applicationLauncherFavoritesPath(),
-        configHome.path() + QStringLiteral("/tide-island/application-launcher.json"));
+        configHome.path() + QStringLiteral("/dynamic-island/application-launcher.json"));
     QVERIFY(readTextFile(backend.applicationLauncherFavoritesPath())
         .contains(QStringLiteral("\"favoriteIds\"")));
 
@@ -309,14 +312,14 @@ void ShortcutConfigTests::disabledShortcutPersistsAndIsNotGenerated()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "niri");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "niri");
 
     Backend backend;
     QVariantList bindings = backend.shortcutBindings();
     bool disabledPlayer = false;
     for (QVariant &value : bindings) {
         QVariantMap binding = value.toMap();
-        if (binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+        if (binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
             && binding.value(QStringLiteral("method")).toString() == QStringLiteral("togglePlayer")) {
             binding.insert(QStringLiteral("mods"), QString());
             binding.insert(QStringLiteral("key"), QString());
@@ -334,7 +337,7 @@ void ShortcutConfigTests::disabledShortcutPersistsAndIsNotGenerated()
     bool foundDisabledPlayer = false;
     for (const QVariant &value : reloaded.shortcutBindings()) {
         const QVariantMap binding = value.toMap();
-        if (binding.value(QStringLiteral("target")).toString() == QStringLiteral("tide")
+        if (binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island")
             && binding.value(QStringLiteral("method")).toString() == QStringLiteral("togglePlayer")) {
             QVERIFY(binding.value(QStringLiteral("mods")).toString().isEmpty());
             QVERIFY(binding.value(QStringLiteral("key")).toString().isEmpty());
@@ -352,7 +355,7 @@ void ShortcutConfigTests::disabledShortcutUpdatesActiveHyprlandLuaBlock()
     QVERIFY(configHome.isValid());
     QVERIFY(fakeBin.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     const QByteArray originalPath = qgetenv("PATH");
     qputenv("PATH", fakeBin.path().toLocal8Bit() + ':' + originalPath);
@@ -399,13 +402,14 @@ void ShortcutConfigTests::hyprlandDesktopWinsOverInheritedNiriSocket()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
+    qunsetenv("DYNAMIC_ISLAND_COMPOSITOR");
     qunsetenv("TIDE_ISLAND_COMPOSITOR");
     qputenv("XDG_CURRENT_DESKTOP", "Hyprland");
     qputenv("NIRI_SOCKET", "/tmp/inherited-niri.sock");
 
     Backend backend;
     QCOMPARE(backend.currentCompositor(), QStringLiteral("hyprland"));
-    QVERIFY(backend.supportsTideWorkspaceOverview());
+    QVERIFY(backend.supportsWorkspaceOverview());
 }
 
 void ShortcutConfigTests::niriDefaultsExcludeWorkspaceOverview()
@@ -413,10 +417,10 @@ void ShortcutConfigTests::niriDefaultsExcludeWorkspaceOverview()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "niri");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "niri");
 
     Backend backend;
-    QVERIFY(!backend.supportsTideWorkspaceOverview());
+    QVERIFY(!backend.supportsWorkspaceOverview());
     QVERIFY(backend.supportsNiriShortcutSnippets());
     QCOMPARE(backend.shortcutBindings().size(), 12);
 
@@ -431,30 +435,30 @@ void ShortcutConfigTests::niriConfigUsesNiriKeyNames()
     QTemporaryDir configHome;
     QVERIFY(configHome.isValid());
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "niri");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "niri");
 
     Backend backend;
     const QString config = backend.niriConfigCommands();
     QVERIFY(config.contains(QStringLiteral("binds {")));
     QVERIFY(config.contains(QStringLiteral("\"--any-display\"")));
     QVERIFY(config.contains(QStringLiteral("Super+Right")));
-    QVERIFY(config.contains(QStringLiteral("\"tide\" \"swipeRight\"")));
+    QVERIFY(config.contains(QStringLiteral("\"dynamic_island\" \"swipeRight\"")));
     QVERIFY(config.contains(QStringLiteral("Super+Left")));
-    QVERIFY(config.contains(QStringLiteral("\"tide\" \"swipeLeft\"")));
-    QVERIFY(!config.contains(QStringLiteral("\"tide\" \"showCustom\"")));
-    QVERIFY(!config.contains(QStringLiteral("\"tide\" \"showLyrics\"")));
+    QVERIFY(config.contains(QStringLiteral("\"dynamic_island\" \"swipeLeft\"")));
+    QVERIFY(!config.contains(QStringLiteral("\"dynamic_island\" \"showCustom\"")));
+    QVERIFY(!config.contains(QStringLiteral("\"dynamic_island\" \"showLyrics\"")));
     QVERIFY(config.contains(QStringLiteral("Super+W")));
-    QVERIFY(config.contains(QStringLiteral("\"tide\" \"toggleWallpaperPicker\"")));
+    QVERIFY(config.contains(QStringLiteral("\"dynamic_island\" \"toggleWallpaperPicker\"")));
     QVERIFY(config.contains(QStringLiteral("Super+slash")));
-    QVERIFY(config.contains(QStringLiteral("\"tide\" \"toggleApplicationLauncher\"")));
+    QVERIFY(config.contains(QStringLiteral("\"dynamic_island\" \"toggleApplicationLauncher\"")));
     QVERIFY(config.contains(QStringLiteral("Super+O")));
-    QVERIFY(config.contains(QStringLiteral("\"tide\" \"toggleFileShelf\"")));
+    QVERIFY(config.contains(QStringLiteral("\"dynamic_island\" \"toggleFileShelf\"")));
     QVERIFY(config.contains(QStringLiteral("Super+N")));
-    QVERIFY(config.contains(QStringLiteral("\"tide\" \"toggleNotificationCenter\"")));
+    QVERIFY(config.contains(QStringLiteral("\"dynamic_island\" \"toggleNotificationCenter\"")));
     QVERIFY(config.contains(QStringLiteral("Super+T")));
-    QVERIFY(config.contains(QStringLiteral("\"tide\" \"showTimer\"")));
+    QVERIFY(config.contains(QStringLiteral("\"dynamic_island\" \"showTimer\"")));
     QVERIFY(config.contains(QStringLiteral("Super+P")));
-    QVERIFY(config.contains(QStringLiteral("\"tide\" \"togglePowerMenu\"")));
+    QVERIFY(config.contains(QStringLiteral("\"dynamic_island\" \"togglePowerMenu\"")));
     QVERIFY(!config.contains(QStringLiteral("overview")));
     QVERIFY(!config.contains(QStringLiteral("Super+Tab")));
     QVERIFY(!config.contains(QStringLiteral("SUPER+TAB")));
@@ -468,7 +472,7 @@ void ShortcutConfigTests::niriShortcutBindingsCanBeInstalled()
     QVERIFY(fakeBin.isValid());
 
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "niri");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "niri");
 
     const QByteArray originalPath = qgetenv("PATH");
     qputenv("PATH", (fakeBin.path().toLocal8Bit() + ':' + originalPath));
@@ -489,20 +493,20 @@ void ShortcutConfigTests::niriShortcutBindingsCanBeInstalled()
     QVERIFY(backend.niriShortcutBindingsNeedApply());
     QVERIFY(backend.applyShortcutBindings(backend.shortcutBindings()));
 
-    const QString managedConfig = readTextFile(configHome.path() + QStringLiteral("/tide-island/niri-shortcuts.kdl"));
+    const QString managedConfig = readTextFile(configHome.path() + QStringLiteral("/dynamic-island/niri-shortcuts.kdl"));
     QVERIFY(managedConfig.contains(QStringLiteral("Super+W")));
-    QVERIFY(managedConfig.contains(QStringLiteral("\"tide\" \"toggleWallpaperPicker\"")));
+    QVERIFY(managedConfig.contains(QStringLiteral("\"dynamic_island\" \"toggleWallpaperPicker\"")));
     QVERIFY(managedConfig.contains(QStringLiteral("Super+N")));
-    QVERIFY(managedConfig.contains(QStringLiteral("\"tide\" \"toggleNotificationCenter\"")));
+    QVERIFY(managedConfig.contains(QStringLiteral("\"dynamic_island\" \"toggleNotificationCenter\"")));
     QVERIFY(!managedConfig.contains(QStringLiteral("overview")));
 
     const QString installedConfig = readTextFile(niriConfig);
     QVERIFY(installedConfig.contains(QStringLiteral("include \"")
         + configHome.path()
-        + QStringLiteral("/tide-island/niri-shortcuts.kdl\"")));
+        + QStringLiteral("/dynamic-island/niri-shortcuts.kdl\"")));
     QVERIFY(!backend.niriShortcutBindingsNeedApply());
 
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
     Backend hyprlandBackend;
     bool foundOverview = false;
     for (const QVariant &value : hyprlandBackend.shortcutBindings()) {
@@ -522,7 +526,7 @@ void ShortcutConfigTests::hyprlandSessionPreconfiguresNiriShortcuts()
     QVERIFY(fakeBin.isValid());
 
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
 
     const QByteArray originalPath = qgetenv("PATH");
     qputenv("PATH", (fakeBin.path().toLocal8Bit() + ':' + originalPath));
@@ -537,13 +541,13 @@ void ShortcutConfigTests::hyprlandSessionPreconfiguresNiriShortcuts()
     QVERIFY(writeTextFile(niriConfig, "// niri config prepared while Hyprland is active\n"));
 
     Backend backend;
-    QVERIFY(backend.supportsTideWorkspaceOverview());
+    QVERIFY(backend.supportsWorkspaceOverview());
     QVERIFY(backend.niriShortcutBindingsNeedApply());
     QVERIFY(backend.ensureNiriShortcutBindings());
 
-    const QString managedConfig = readTextFile(configHome.path() + QStringLiteral("/tide-island/niri-shortcuts.kdl"));
+    const QString managedConfig = readTextFile(configHome.path() + QStringLiteral("/dynamic-island/niri-shortcuts.kdl"));
     QVERIFY(managedConfig.contains(QStringLiteral("Super+W")));
-    QVERIFY(managedConfig.contains(QStringLiteral("\"tide\" \"toggleWallpaperPicker\"")));
+    QVERIFY(managedConfig.contains(QStringLiteral("\"dynamic_island\" \"toggleWallpaperPicker\"")));
     QVERIFY(!managedConfig.contains(QStringLiteral("overview")));
     QVERIFY(readTextFile(niriConfig).contains(QStringLiteral("niri-shortcuts.kdl")));
     QVERIFY(!backend.niriShortcutBindingsNeedApply());
@@ -559,7 +563,7 @@ void ShortcutConfigTests::niriConfigEnvironmentOverrideIsUsed()
     QVERIFY(fakeBin.isValid());
 
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "hyprland");
     const QString customConfig = configHome.path() + QStringLiteral("/custom/niri.kdl");
     qputenv("NIRI_CONFIG", customConfig.toLocal8Bit());
 
@@ -589,7 +593,7 @@ void ShortcutConfigTests::niriValidationFailurePreservesManagedConfig()
     QVERIFY(fakeBin.isValid());
 
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "niri");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "niri");
     qunsetenv("NIRI_CONFIG");
 
     const QByteArray originalPath = qgetenv("PATH");
@@ -600,7 +604,7 @@ void ShortcutConfigTests::niriValidationFailurePreservesManagedConfig()
         "exit 1\n",
         QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
 
-    const QString managedConfig = configHome.path() + QStringLiteral("/tide-island/niri-shortcuts.kdl");
+    const QString managedConfig = configHome.path() + QStringLiteral("/dynamic-island/niri-shortcuts.kdl");
     const QByteArray originalManaged = "// keep this working config\nbinds {}\n";
     QVERIFY(writeTextFile(managedConfig, originalManaged));
     const QString niriConfig = configHome.path() + QStringLiteral("/niri/config.kdl");
@@ -625,7 +629,7 @@ void ShortcutConfigTests::niriValidationFailureDoesNotIncludeManagedFile()
     QVERIFY(fakeBin.isValid());
 
     qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
-    qputenv("TIDE_ISLAND_COMPOSITOR", "niri");
+    qputenv("DYNAMIC_ISLAND_COMPOSITOR", "niri");
 
     const QByteArray originalPath = qgetenv("PATH");
     qputenv("PATH", (fakeBin.path().toLocal8Bit() + ':' + originalPath));
@@ -646,6 +650,40 @@ void ShortcutConfigTests::niriValidationFailureDoesNotIncludeManagedFile()
     QCOMPARE(readTextFile(niriConfig), QString::fromUtf8(originalConfig));
     QVERIFY(!readTextFile(niriConfig).contains(QStringLiteral("niri-shortcuts.kdl")));
     QVERIFY(backend.errorString().contains(QStringLiteral("validation failed")));
+}
+
+void ShortcutConfigTests::legacyTideIslandConfigMigratesAndShortcutsUpgrade()
+{
+    QTemporaryDir configHome;
+    QVERIFY(configHome.isValid());
+    qputenv("XDG_CONFIG_HOME", configHome.path().toLocal8Bit());
+    qunsetenv("DYNAMIC_ISLAND_COMPOSITOR");
+    qputenv("TIDE_ISLAND_COMPOSITOR", "hyprland");
+
+    QVERIFY(writeTextFile(
+        configHome.path() + QStringLiteral("/tide-island/userconfig.json"),
+        "{\n"
+        "  \"clockFormat\": \"24\",\n"
+        "  \"shortcutBindings\": [\n"
+        "    { \"mods\": \"SUPER\", \"key\": \"K\", \"target\": \"tide\", \"method\": \"toggleControlCenter\" }\n"
+        "  ]\n"
+        "}\n"));
+
+    Backend backend;
+    QVERIFY(QFileInfo::exists(configHome.path() + QStringLiteral("/dynamic-island/userconfig.json")));
+    QCOMPARE(backend.userConfig().value(QStringLiteral("clockFormat")).toString(), QStringLiteral("24"));
+    QCOMPARE(backend.currentCompositor(), QStringLiteral("hyprland"));
+
+    bool upgradedControlCenter = false;
+    for (const QVariant &value : backend.shortcutBindings()) {
+        const QVariantMap binding = value.toMap();
+        if (binding.value(QStringLiteral("method")).toString() == QStringLiteral("toggleControlCenter")) {
+            upgradedControlCenter = binding.value(QStringLiteral("key")).toString() == QStringLiteral("K")
+                && binding.value(QStringLiteral("target")).toString() == QStringLiteral("dynamic_island");
+        }
+    }
+    QVERIFY(upgradedControlCenter);
+    qunsetenv("TIDE_ISLAND_COMPOSITOR");
 }
 
 QTEST_GUILESS_MAIN(ShortcutConfigTests)

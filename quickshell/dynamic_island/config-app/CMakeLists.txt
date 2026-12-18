@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(tide-island-config-app LANGUAGES CXX)
+project(dynamic-island-config-app LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,14 +19,16 @@ find_package(Qt6 REQUIRED COMPONENTS
     Test
 )
 
-qt_add_executable(tide-island-config-app
+qt_add_executable(dynamic-island-config-app
     main.cpp
     backend.hpp
     backend.cpp
+    shortcut_utils.hpp
+    shortcut_utils.cpp
     resources.qrc
 )
 
-target_link_libraries(tide-island-config-app PRIVATE
+target_link_libraries(dynamic-island-config-app PRIVATE
     Qt6::Gui
     Qt6::Qml
     Qt6::Quick
@@ -35,30 +37,32 @@ target_link_libraries(tide-island-config-app PRIVATE
 )
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/shortcut_config_tests.cpp")
-    add_executable(tide_island_shortcut_config_tests
+    add_executable(dynamic_island_shortcut_config_tests
         tests/shortcut_config_tests.cpp
         backend.hpp
         backend.cpp
+        shortcut_utils.hpp
+        shortcut_utils.cpp
     )
 
-    target_include_directories(tide_island_shortcut_config_tests PRIVATE
+    target_include_directories(dynamic_island_shortcut_config_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
     )
 
-    target_link_libraries(tide_island_shortcut_config_tests PRIVATE
+    target_link_libraries(dynamic_island_shortcut_config_tests PRIVATE
         Qt6::Gui
         Qt6::Test
     )
 
-    add_test(NAME tide_island_shortcut_config COMMAND tide_island_shortcut_config_tests)
+    add_test(NAME dynamic_island_shortcut_config COMMAND dynamic_island_shortcut_config_tests)
 endif()
 
 set_source_files_properties(Theme.qml ConfigStore.qml PROPERTIES
     QT_QML_SINGLETON_TYPE TRUE
 )
 
-qt_add_qml_module(tide-island-config-app
-    URI TideIsland
+qt_add_qml_module(dynamic-island-config-app
+    URI DynamicIslandConfig
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
 
@@ -80,22 +84,22 @@ qt_add_qml_module(tide-island-config-app
         ApplicationLauncherSettings.qml
 )
 
-install(TARGETS tide-island-config-app
+install(TARGETS dynamic-island-config-app
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/TideIsland
+install(DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/DynamicIslandConfig
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/qt6/qml
     PATTERN "*.qrc" EXCLUDE
 )
 
-install(FILES tide-island-config.desktop
+install(FILES dynamic-island-config.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
 )
 
-add_test(NAME tide_island_config_qml
-    COMMAND tide-island-config-app --validate-qml
+add_test(NAME dynamic_island_config_qml
+    COMMAND dynamic-island-config-app --validate-qml
 )
-set_tests_properties(tide_island_config_qml PROPERTIES
+set_tests_properties(dynamic_island_config_qml PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )

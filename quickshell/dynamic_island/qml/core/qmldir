@@ -1,4 +1,8 @@
 singleton UserConfig 1.0 UserConfig.qml
 DynamicIslandWindow 1.0 DynamicIslandWindow.qml
+FloatingPopupShell 1.0 FloatingPopupShell.qml
 HyprlandData 1.0 HyprlandData.qml
+IslandTelemetryBridge 1.0 IslandTelemetryBridge.qml
+MediaLyricsBridge 1.0 MediaLyricsBridge.qml
+PersistentTimerRing 1.0 PersistentTimerRing.qml
 WallpaperThumbnailCache 1.0 WallpaperThumbnailCache.qml

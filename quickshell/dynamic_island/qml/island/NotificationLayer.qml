@@ -1,13 +1,10 @@
 import QtQuick
 import IslandBackend
 import "../core"
-import "../controlcenter"
-import "../productivity"
-import "../workspace"
-import "../extras"
 
 
 Item {
+    id: root
 
     property bool showCondition: false
     property string appName: ""
@@ -43,54 +40,54 @@ Item {
 
     Behavior on opacity {
         NumberAnimation {
-            duration: showCondition ? 280 : 140
+            duration: root.showCondition ? 280 : 140
             easing.type: Easing.InOutQuad
         }
     }
 
     TextMetrics {
         id: contentMetrics
-        font.family: textFontFamily
+        font.family: root.textFontFamily
         font.pixelSize: 16
         font.weight: Font.DemiBold
-        text: contentText
+        text: root.contentText
     }
 
     Row {
         anchors.fill: parent
-        anchors.leftMargin: horizontalPadding
-        anchors.rightMargin: horizontalPadding
-        anchors.topMargin: verticalPadding
-        anchors.bottomMargin: verticalPadding
-        spacing: contentSpacing
+        anchors.leftMargin: root.horizontalPadding
+        anchors.rightMargin: root.horizontalPadding
+        anchors.topMargin: root.verticalPadding
+        anchors.bottomMargin: root.verticalPadding
+        spacing: root.contentSpacing
         anchors.verticalCenter: parent.verticalCenter
 
         Text {
-            width: iconSlotWidth
+            width: root.iconSlotWidth
             anchors.verticalCenter: parent.verticalCenter
-            text: iconText
-            color: "#f4f5f7"
+            text: root.iconText
+            color: StyleTokens.textPrimary
             font.pixelSize: 18
-            font.family: iconFontFamily
+            font.family: root.iconFontFamily
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
 
         Item {
-            width: parent.width - iconSlotWidth - contentSpacing
+            width: parent.width - root.iconSlotWidth - root.contentSpacing
             height: parent.height
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: contentText
-                color: "white"
+                text: root.contentText
+                color: StyleTokens.white
                 font.pixelSize: 16
-                font.family: textFontFamily
+                font.family: root.textFontFamily
                 font.weight: Font.DemiBold
                 font.letterSpacing: -0.15
                 width: parent.width
-                wrapMode: prefersWrappedContent ? Text.WordWrap : Text.NoWrap
-                maximumLineCount: prefersWrappedContent ? 2 : 1
+                wrapMode: root.prefersWrappedContent ? Text.WordWrap : Text.NoWrap
+                maximumLineCount: root.prefersWrappedContent ? 2 : 1
                 elide: Text.ElideRight
                 lineHeight: 0.95
             }

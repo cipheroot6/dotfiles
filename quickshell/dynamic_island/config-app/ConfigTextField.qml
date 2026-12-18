@@ -1,15 +1,15 @@
 import QtQuick
 import QtQuick.Controls
-import TideIsland 1.0
+import DynamicIslandConfig 1.0
 
 Rectangle {
     id: control
 
-    property alias text: field.text
-    property alias placeholderText: field.placeholderText
-    property alias inputMethodHints: field.inputMethodHints
-    property alias validator: field.validator
-    property alias field: field
+    property alias text: textField.text
+    property alias placeholderText: textField.placeholderText
+    property alias inputMethodHints: textField.inputMethodHints
+    property alias validator: textField.validator
+    property alias field: textField
     property int textPixelSize: 15
 
     signal accepted()
@@ -18,13 +18,13 @@ Rectangle {
     readonly property bool hovered: hoverHandler.hovered
 
     radius: 6
-    color: field.activeFocus ? Theme.cardBgColor
-                             : hovered ? Theme.inputHoverBgColor
-                                       : Theme.inputBgColor
+    color: textField.activeFocus ? Theme.cardBgColor
+                                 : hovered ? Theme.inputHoverBgColor
+                                           : Theme.inputBgColor
     border.width: 1
-    border.color: field.activeFocus ? Theme.focusBorderColor
-                                    : hovered ? Theme.inputHoverBorderColor
-                                              : Theme.inputBorderColor
+    border.color: textField.activeFocus ? Theme.focusBorderColor
+                                        : hovered ? Theme.inputHoverBorderColor
+                                                  : Theme.inputBorderColor
     implicitWidth: 100
     implicitHeight: 36
 
@@ -39,7 +39,7 @@ Rectangle {
         color: "transparent"
         border.width: 3
         border.color: Theme.focusRingColor
-        opacity: field.activeFocus ? 1 : 0
+        opacity: textField.activeFocus ? 1 : 0
 
         Behavior on opacity { NumberAnimation { duration: Theme.animationDuration } }
     }
@@ -50,7 +50,7 @@ Rectangle {
     }
 
     TextField {
-        id: field
+        id: textField
         background: null
         anchors.fill: parent
         color: Theme.textColor

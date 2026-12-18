@@ -1,10 +1,5 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import IslandBackend
-import "../core"
-import "../island"
-import "../controlcenter"
-import "../workspace"
-import "../extras"
 
 
 Item {
@@ -71,7 +66,7 @@ Item {
         onTriggered: sw.elapsedMs += interval
     }
 
-    opacity: showCondition ? 1.0 : 0.0
+    opacity: sw.showCondition ? 1.0 : 0.0
     Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.InOutQuad } }
 
     // Outer padding
@@ -247,6 +242,9 @@ Item {
                 Repeater {
                     model: sw.lapTimes
                     delegate: Row {
+                        id: lapDelegate
+                        required property int index
+                        required property var modelData
                         spacing: 8
                         Rectangle {
                             width: 22; height: 13; radius: 4
@@ -254,14 +252,14 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             Text {
                                 anchors.centerIn: parent
-                                text: "L" + modelData.n
+                                text: "L" + lapDelegate.modelData.n
                                 color: sw.cMauve; font.pixelSize: 8; font.family: sw.textFontFamily; font.weight: Font.Bold
                             }
                         }
                         Text {
-                            text: modelData.t
-                            color: index === 0 ? sw.cText : sw.cOverlay
-                            font.pixelSize: 10; font.family: sw.textFontFamily; font.weight: index === 0 ? Font.Bold : Font.Normal
+                            text: lapDelegate.modelData.t
+                            color: lapDelegate.index === 0 ? sw.cText : sw.cOverlay
+                            font.pixelSize: 10; font.family: sw.textFontFamily; font.weight: lapDelegate.index === 0 ? Font.Bold : Font.Normal
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }

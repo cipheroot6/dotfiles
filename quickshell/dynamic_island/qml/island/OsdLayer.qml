@@ -1,13 +1,10 @@
 import QtQuick
 import IslandBackend
 import "../core"
-import "../controlcenter"
-import "../productivity"
-import "../workspace"
-import "../extras"
 
 
 Item {
+    id: root
 
     property string iconText: ""
     property real progress: -1
@@ -39,19 +36,19 @@ Item {
     opacity: showCondition ? revealProgress : 0
 
     Behavior on opacity {
-        enabled: slideDirection === "none"
+        enabled: root.slideDirection === "none"
 
         NumberAnimation {
-            duration: showCondition ? 280 : 200
+            duration: root.showCondition ? 280 : 200
             easing.type: Easing.InOutQuad
         }
     }
 
     Item {
-        x: contentX
+        x: root.contentX
         width: parent.width
         height: parent.height
-        visible: showProgress
+        visible: root.showProgress
 
         Row {
             anchors.left: parent.left
@@ -60,18 +57,18 @@ Item {
             spacing: 12
 
             Text {
-                text: iconText
-                color: "white"
+                text: root.iconText
+                color: StyleTokens.white
                 font.pixelSize: 18
-                font.family: iconFontFamily
+                font.family: root.iconFontFamily
                 anchors.verticalCenter: parent.verticalCenter
             }
 
             Text {
-                text: Math.round(progress * 100) + "%"
-                color: "white"
+                text: Math.round(root.progress * 100) + "%"
+                color: StyleTokens.white
                 font.pixelSize: 20
-                font.family: heroFontFamily
+                font.family: root.heroFontFamily
                 font.weight: Font.Bold
                 font.letterSpacing: -0.35
                 anchors.verticalCenter: parent.verticalCenter
@@ -98,7 +95,7 @@ Item {
             Canvas {
                 anchors.fill: parent
                 antialiasing: true
-                property real progressValue: Math.max(0, Math.min(1, progress))
+                property real progressValue: Math.max(0, Math.min(1, root.progress))
 
                 onProgressValueChanged: requestPaint()
                 onWidthChanged: requestPaint()
@@ -122,7 +119,7 @@ Item {
                     ctx.arc(center, center, radius, 0, Math.PI * 2, false);
                     ctx.stroke();
 
-                    ctx.strokeStyle = "#ffffff";
+                    ctx.strokeStyle = StyleTokens.white;
                     ctx.beginPath();
                     ctx.arc(center, center, radius, startAngle, endAngle, false);
                     ctx.stroke();
@@ -132,28 +129,28 @@ Item {
     }
 
     Item {
-        x: contentX
+        x: root.contentX
         width: parent.width
         height: parent.height
-        visible: showText
+        visible: root.showText
 
         Row {
             anchors.centerIn: parent
             spacing: 14
 
             Text {
-                text: iconText
-                color: "white"
+                text: root.iconText
+                color: StyleTokens.white
                 font.pixelSize: 18
-                font.family: iconFontFamily
+                font.family: root.iconFontFamily
                 anchors.verticalCenter: parent.verticalCenter
             }
 
             Text {
-                text: customText
-                color: "white"
+                text: root.customText
+                color: StyleTokens.white
                 font.pixelSize: 16
-                font.family: textFontFamily
+                font.family: root.textFontFamily
                 font.weight: Font.DemiBold
                 font.letterSpacing: -0.15
                 anchors.verticalCenter: parent.verticalCenter

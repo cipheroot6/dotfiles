@@ -3,6 +3,7 @@ import urllib.request
 import urllib.parse
 import re
 import requests
+import shutil
 import sys
 import os
 import json
@@ -12,10 +13,13 @@ import threading
 from datetime import datetime
 
 PORT = 8765
-LOG_FILE = "/home/cipheroot/.config/quickshell/dynamic_island/bin/proxy.log"
+_CACHE_ROOT = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+_LYRICS_CACHE_DIR = os.path.join(_CACHE_ROOT, "quickshell", "lyricsmpris")
+LOG_FILE = os.path.join(_LYRICS_CACHE_DIR, "proxy.log")
 
 def log(msg):
     try:
+        os.makedirs(_LYRICS_CACHE_DIR, exist_ok=True)
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         line = f"[{timestamp}] {msg}\n"
         with open(LOG_FILE, "a") as f:
@@ -224,7 +228,7 @@ def clean_track_and_artist(track, artist):
 
     return track.strip(), artist.strip()
 
-DB_PATH = "/home/cipheroot/.cache/quickshell/lyricsmpris/cache.db"
+DB_PATH = os.path.join(_LYRICS_CACHE_DIR, "cache.db")
 
 # ---------------------------------------------------------------------------
 # YouTube Caption Fallback
@@ -236,7 +240,7 @@ _yt_caption_cache_lock = threading.Lock()
 # Tracks currently being fetched so we don't launch duplicate yt-dlp processes
 _yt_caption_fetching = set()
 
-YT_DLP_PATH = "/usr/bin/yt-dlp"
+YT_DLP_PATH = shutil.which("yt-dlp") or "/usr/bin/yt-dlp"
 
 
 def _parse_json3_events(json3_data):
@@ -701,7 +705,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         query_params = urllib.parse.parse_qs(parsed_url.query)
         track_name = query_params.get('track_name', [''])[0].strip()
         artist_name = query_params.get('artist_name', [''])[0].strip()
-        position_ms = int(query_params.get('position_ms', ['0'])[0])
+        try:
+            position_ms = int(query_params.get('position_ms', ['0'])[0])
+        except (ValueError, TypeError):
+            self.send_response(400)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": "invalid position_ms"}).encode())
+            return
         track_url = query_params.get('url', [''])[0].strip()
         
         c_url = clean_youtube_url(track_url)

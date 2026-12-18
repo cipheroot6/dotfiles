@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
@@ -13,6 +14,7 @@ from pathlib import Path
 
 CACHE_DIR = Path.home() / ".cache" / "hyprlock"
 CACHE_JSON = CACHE_DIR / "github.json"
+CACHE_LOCK = CACHE_DIR / "github.lock"
 HEATMAP_SVG = CACHE_DIR / "github-heatmap.svg"
 HEATMAP_PNG = CACHE_DIR / "github-heatmap.png"
 CACHE_TTL_SEC = 300
@@ -48,57 +50,72 @@ LEVEL_COLORS = {
 }
 
 
+def _read_fresh_cache() -> dict | None:
+    if not CACHE_JSON.exists():
+        return None
+    if time.time() - CACHE_JSON.stat().st_mtime >= CACHE_TTL_SEC:
+        return None
+    try:
+        return json.loads(CACHE_JSON.read_text())
+    except json.JSONDecodeError:
+        return None
+
+
 def fetch_calendar() -> dict | None:
     """Return cached or freshly fetched GitHub contribution calendar."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    if CACHE_JSON.exists():
-        age = time.time() - CACHE_JSON.stat().st_mtime
-        if age < CACHE_TTL_SEC:
-            try:
-                return json.loads(CACHE_JSON.read_text())
-            except json.JSONDecodeError:
-                pass
+    cached = _read_fresh_cache()
+    if cached is not None:
+        return cached
 
-    try:
-        res = subprocess.run(
-            ["gh", "api", "graphql", "-f", f"query={GRAPHQL_QUERY}"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=True,
-        )
-        data = json.loads(res.stdout)
-        viewer = data["data"]["viewer"]
-        years = viewer["contributionsCollection"].get("contributionYears") or []
-        lifetime_total = 0
-        if years:
-            year_fields = " ".join(
-                f'y{y}: contributionsCollection(from: "{y}-01-01T00:00:00Z", to: "{y}-12-31T23:59:59Z") '
-                "{ contributionCalendar { totalContributions } }"
-                for y in years
-            )
-            yr_res = subprocess.run(
-                ["gh", "api", "graphql", "-f", f"query=query {{ viewer {{ {year_fields} }} }}"],
+    with CACHE_LOCK.open("w") as lockf:
+        fcntl.flock(lockf, fcntl.LOCK_EX)
+        cached = _read_fresh_cache()
+        if cached is not None:
+            return cached
+
+        try:
+            res = subprocess.run(
+                ["gh", "api", "graphql", "-f", f"query={GRAPHQL_QUERY}"],
                 capture_output=True,
                 text=True,
                 timeout=10,
                 check=True,
             )
-            yr_viewer = json.loads(yr_res.stdout)["data"]["viewer"]
-            for y in years:
-                coll = yr_viewer.get(f"y{y}") or {}
-                cal = coll.get("contributionCalendar") or {}
-                lifetime_total += cal.get("totalContributions", 0)
-        viewer["lifetimeCommits"] = lifetime_total
-        CACHE_JSON.write_text(json.dumps(viewer))
-        return viewer
-    except Exception:
-        if CACHE_JSON.exists():
-            try:
-                return json.loads(CACHE_JSON.read_text())
-            except json.JSONDecodeError:
-                return None
-        return None
+            data = json.loads(res.stdout)
+            viewer = data["data"]["viewer"]
+            years = viewer["contributionsCollection"].get("contributionYears") or []
+            lifetime_total = 0
+            if years:
+                year_fields = " ".join(
+                    f'y{y}: contributionsCollection(from: "{y}-01-01T00:00:00Z", to: "{y}-12-31T23:59:59Z") '
+                    "{ contributionCalendar { totalContributions } }"
+                    for y in years
+                )
+                yr_res = subprocess.run(
+                    ["gh", "api", "graphql", "-f", f"query=query {{ viewer {{ {year_fields} }} }}"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    check=True,
+                )
+                yr_viewer = json.loads(yr_res.stdout)["data"]["viewer"]
+                for y in years:
+                    coll = yr_viewer.get(f"y{y}") or {}
+                    cal = coll.get("contributionCalendar") or {}
+                    lifetime_total += cal.get("totalContributions", 0)
+            viewer["lifetimeCommits"] = lifetime_total
+            tmp_json = CACHE_JSON.with_suffix(".tmp")
+            tmp_json.write_text(json.dumps(viewer))
+            tmp_json.replace(CACHE_JSON)
+            return viewer
+        except Exception:
+            if CACHE_JSON.exists():
+                try:
+                    return json.loads(CACHE_JSON.read_text())
+                except json.JSONDecodeError:
+                    return None
+            return None
 
 
 def compute_stats(viewer: dict) -> tuple[str, int, int, int]:
@@ -182,7 +199,10 @@ def main() -> int:
         return 0
 
     if not viewer:
-        print('<span foreground="#a6adc8">GitHub offline</span>')
+        if mode == "header":
+            print('<span foreground="#a6adc8">GitHub offline</span>')
+        else:
+            print("")
         return 0
 
     login, today_count, streak, total = compute_stats(viewer)

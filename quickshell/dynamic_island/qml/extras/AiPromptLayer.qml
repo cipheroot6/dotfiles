@@ -1,12 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import IslandBackend
 import QtQuick.Controls
-import IslandBackend
-import "../core"
-import "../island"
-import "../controlcenter"
-import "../productivity"
-import "../workspace"
 
 
 Item {
@@ -57,7 +51,7 @@ Item {
         welcomeMessage = messages[Math.floor(Math.random() * messages.length)];
     }
 
-    property string ollamaEndpoint: "http://localhost:11434/api/generate"
+    property string ollamaEndpoint: "http://localhost:11434/api/chat"
     property string ollamaModel: "gemma-31b"
     property string ollamaApiKey: ""
     property string textFontFamily: ""
@@ -72,7 +66,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: backgroundColor
+        color: aiPromptLayer.backgroundColor
         radius: 20
 
         ListModel {
@@ -115,16 +109,20 @@ Item {
                 spacing: 12
                 
                 delegate: Item {
+                    id: chatDelegate
+                    required property string role
+                    required property string content
+
                     width: ListView.view.width
-                    height: bubble.height + (model.role === "assistant" ? 28 : 0)
+                    height: bubble.height + (chatDelegate.role === "assistant" ? 28 : 0)
                     
                     Rectangle {
                         id: bubble
                         
                         Text {
                             id: widthHelper
-                            text: model.content
-                            font.family: textFontFamily
+                            text: chatDelegate.content
+                            font.family: aiPromptLayer.textFontFamily
                             font.pixelSize: 14
                             textFormat: Text.MarkdownText
                             visible: false
@@ -133,11 +131,11 @@ Item {
                         width: Math.min(widthHelper.implicitWidth + 24, parent.width)
                         height: messageText.implicitHeight + 16
                         radius: 12
-                        color: model.role === "user" ? accentColor : "transparent"
-                        border.color: model.role === "user" ? "transparent" : Qt.rgba(255, 255, 255, 0.1)
+                        color: chatDelegate.role === "user" ? aiPromptLayer.accentColor : "transparent"
+                        border.color: chatDelegate.role === "user" ? "transparent" : Qt.rgba(255, 255, 255, 0.1)
                         border.width: 1
-                        anchors.right: model.role === "user" ? parent.right : undefined
-                        anchors.left: model.role === "user" ? undefined : parent.left
+                        anchors.right: chatDelegate.role === "user" ? parent.right : undefined
+                        anchors.left: chatDelegate.role === "user" ? undefined : parent.left
                         
                         TextArea {
                             id: messageText
@@ -146,9 +144,9 @@ Item {
                             anchors.topMargin: 8
                             anchors.bottomMargin: 8
                             padding: 0
-                            text: model.content
-                            color: model.role === "user" ? "#1e1e2e" : textColor
-                            font.family: textFontFamily
+                            text: chatDelegate.content
+                            color: chatDelegate.role === "user" ? "#1e1e2e" : aiPromptLayer.textColor
+                            font.family: aiPromptLayer.textFontFamily
                             font.pixelSize: 14
                             wrapMode: Text.WordWrap
                             textFormat: Text.MarkdownText
@@ -160,7 +158,7 @@ Item {
                     
                     Rectangle {
                         id: copyBtn
-                        visible: model.role === "assistant"
+                        visible: chatDelegate.role === "assistant"
                         width: 50
                         height: 24
                         anchors.top: bubble.bottom
@@ -172,8 +170,8 @@ Item {
                         Text {
                             id: copyText
                             text: "Copy"
-                            color: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.6)
-                            font.family: textFontFamily
+                            color: Qt.rgba(aiPromptLayer.textColor.r, aiPromptLayer.textColor.g, aiPromptLayer.textColor.b, 0.6)
+                            font.family: aiPromptLayer.textFontFamily
                             font.pixelSize: 12
                             anchors.centerIn: parent
                         }
@@ -217,16 +215,16 @@ Item {
             anchors.margins: 12
             height: 40
             radius: 12
-            color: Qt.darker(backgroundColor, 1.2)
-            border.color: aiInput.activeFocus ? accentColor : "transparent"
+            color: Qt.darker(aiPromptLayer.backgroundColor, 1.2)
+            border.color: aiInput.activeFocus ? aiPromptLayer.accentColor : "transparent"
             border.width: 1
 
             TextInput {
                 id: aiInput
                 anchors.fill: parent
                 anchors.margins: 10
-                color: textColor
-                font.family: textFontFamily
+                color: aiPromptLayer.textColor
+                font.family: aiPromptLayer.textFontFamily
                 font.pixelSize: 14
                 clip: true
                 verticalAlignment: TextInput.AlignVCenter
@@ -235,7 +233,7 @@ Item {
                 }
                 Keys.onReturnPressed: {
                     if (text.trim() !== "") {
-                        sendPrompt(text.trim());
+                        aiPromptLayer.sendPrompt(text.trim());
                         text = "";
                     }
                 }
@@ -256,9 +254,9 @@ Item {
                 
                 Text {
                     text: "Ask AI..."
-                    color: Qt.rgba(textColor.r, textColor.g, textColor.b, 0.5)
-                    visible: !parent.text && !parent.activeFocus
-                    font: parent.font
+                    color: Qt.rgba(aiPromptLayer.textColor.r, aiPromptLayer.textColor.g, aiPromptLayer.textColor.b, 0.5)
+                    visible: !aiInput.text && !aiInput.activeFocus
+                    font: aiInput.font
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
@@ -276,14 +274,14 @@ Item {
         var thinkingIndex = chatModel.count - 1;
 
         if (ollamaEndpoint.indexOf("ollama.com") !== -1 && ollamaApiKey.trim() === "") {
-            var tagsXhr = new XMLHttpRequest();
+            const tagsXhr = new XMLHttpRequest();
             tagsXhr.open("GET", "http://localhost:11434/api/tags");
             tagsXhr.onreadystatechange = function() {
                 if (tagsXhr.readyState === XMLHttpRequest.DONE) {
                     if (tagsXhr.status === 200) {
                         try {
-                            var tagsData = JSON.parse(tagsXhr.responseText);
-                            var localModel = (tagsData.models && tagsData.models.length > 0)
+                            const tagsData = JSON.parse(tagsXhr.responseText);
+                            const localModel = (tagsData.models && tagsData.models.length > 0)
                                 ? tagsData.models[0].name
                                 : ollamaModel;
                             dispatchChatRequest("http://localhost:11434/api/chat", localModel, "", thinkingIndex);
@@ -301,43 +299,62 @@ Item {
     }
 
     function dispatchChatRequest(endpoint, modelName, apiKey, thinkingIndex) {
-        var xhr = new XMLHttpRequest();
+        const xhr = new XMLHttpRequest();
         xhr.open("POST", endpoint);
         xhr.setRequestHeader("Content-Type", "application/json");
         if (apiKey !== "") {
             xhr.setRequestHeader("Authorization", "Bearer " + apiKey);
         }
 
-        var payload = {
-            "model": modelName,
-            "messages": chatHistory,
-            "stream": false
-        };
+        const isOllamaGenerate = endpoint.indexOf("/api/generate") !== -1;
+        const payload = isOllamaGenerate
+            ? {
+                "model": modelName,
+                "prompt": chatHistory.length > 0 ? chatHistory[chatHistory.length - 1].content : "",
+                "stream": false
+            }
+            : {
+                "model": modelName,
+                "messages": chatHistory,
+                "stream": false
+            };
 
         xhr.onreadystatechange = function() {
             if (xhr.readyState === XMLHttpRequest.DONE) {
                 if (xhr.status === 200) {
                     try {
-                        var response = JSON.parse(xhr.responseText);
-                        var aiMsg = response.message;
+                        const response = JSON.parse(xhr.responseText);
+                        let aiMsg = null;
+                        if (response && response.message && response.message.content !== undefined) {
+                            aiMsg = response.message;
+                        } else if (response && response.choices && response.choices.length > 0 && response.choices[0].message) {
+                            aiMsg = response.choices[0].message;
+                        } else if (response && typeof response.response === "string") {
+                            aiMsg = { "role": "assistant", "content": response.response };
+                        }
 
-                        var updatedHistory = chatHistory.slice();
+                        if (!aiMsg || aiMsg.content === undefined) {
+                            chatModel.setProperty(thinkingIndex, "content", "Error parsing response.");
+                            return;
+                        }
+
+                        const updatedHistory = chatHistory.slice();
                         updatedHistory.push(aiMsg);
                         chatHistory = updatedHistory;
 
-                        chatModel.setProperty(thinkingIndex, "content", aiMsg.content);
+                        chatModel.setProperty(thinkingIndex, "content", String(aiMsg.content));
                     } catch (e) {
                         chatModel.setProperty(thinkingIndex, "content", "Error parsing response.");
                     }
                 } else if ((xhr.status === 401 || xhr.status === 402) && endpoint.indexOf("ollama.com") !== -1) {
-                    var tagsXhr = new XMLHttpRequest();
+                    const tagsXhr = new XMLHttpRequest();
                     tagsXhr.open("GET", "http://localhost:11434/api/tags");
                     tagsXhr.onreadystatechange = function() {
                         if (tagsXhr.readyState === XMLHttpRequest.DONE) {
                             if (tagsXhr.status === 200) {
                                 try {
-                                    var tagsData = JSON.parse(tagsXhr.responseText);
-                                    var localModel = (tagsData.models && tagsData.models.length > 0)
+                                    const tagsData = JSON.parse(tagsXhr.responseText);
+                                    const localModel = (tagsData.models && tagsData.models.length > 0)
                                         ? tagsData.models[0].name
                                         : modelName;
                                     dispatchChatRequest("http://localhost:11434/api/chat", localModel, "", thinkingIndex);

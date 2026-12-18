@@ -12,8 +12,20 @@ CARD_SVG="$CACHE_DIR/music-card.svg"
 CARD_PNG="$CACHE_DIR/music-card.png"
 mkdir -p "$CACHE_DIR"
 
-has_active_media() {
-    playerctl -a status 2>/dev/null | grep -qE "^(Playing|Paused)$"
+# Prefer a Playing player; fall back to the first Paused player.
+pick_player() {
+    local playing paused
+    playing=$(playerctl -a -f '{{playerName}} {{status}}' status 2>/dev/null | awk '$2=="Playing"{print $1; exit}' || true)
+    if [[ -n "$playing" ]]; then
+        printf '%s' "$playing"
+        return 0
+    fi
+    paused=$(playerctl -a -f '{{playerName}} {{status}}' status 2>/dev/null | awk '$2=="Paused"{print $1; exit}' || true)
+    if [[ -n "$paused" ]]; then
+        printf '%s' "$paused"
+        return 0
+    fi
+    return 1
 }
 
 ensure_empty() {
@@ -70,8 +82,9 @@ truncate_str() {
 }
 
 cmd="${1:-title}"
+player=$(pick_player || true)
 
-if ! has_active_media; then
+if [[ -z "$player" ]]; then
     case "$cmd" in
         card|art) ensure_empty ;;
         *) echo "" ;;
@@ -85,15 +98,14 @@ case "$cmd" in
         ;;
 
     art)
-        art_url=$(playerctl metadata --format '{{mpris:artUrl}}' 2>/dev/null || true)
+        art_url=$(playerctl -p "$player" metadata --format '{{mpris:artUrl}}' 2>/dev/null || true)
         if [[ -z "$art_url" ]]; then
             ensure_fallback
             exit 0
         fi
 
         if [[ "$art_url" == file://* ]]; then
-            local_path="${art_url#file://}"
-            local_path="${local_path//%20/ }"
+            local_path=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1].removeprefix("file://")))' "$art_url" 2>/dev/null || printf '%s' "${art_url#file://}")
             if [[ -f "$local_path" ]]; then
                 echo "$local_path"
             else
@@ -134,7 +146,7 @@ case "$cmd" in
         ;;
 
     title)
-        title=$(playerctl metadata --format '{{title}}' 2>/dev/null || true)
+        title=$(playerctl -p "$player" metadata --format '{{title}}' 2>/dev/null || true)
         if [[ -z "$title" ]]; then
             echo ""
         else
@@ -143,7 +155,7 @@ case "$cmd" in
         ;;
 
     artist)
-        artist=$(playerctl metadata --format '{{artist}}' 2>/dev/null || true)
+        artist=$(playerctl -p "$player" metadata --format '{{artist}}' 2>/dev/null || true)
         if [[ -z "$artist" ]]; then
             echo ""
         else
@@ -160,7 +172,7 @@ case "$cmd" in
         ;;
 
     play-icon)
-        if playerctl -a status 2>/dev/null | grep -q "^Playing$"; then
+        if [[ "$(playerctl -p "$player" status 2>/dev/null || true)" == "Playing" ]]; then
             echo "󰏤"
         else
             echo "󰐊"

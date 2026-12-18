@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import TideIsland 1.0
+import DynamicIslandConfig 1.0
 
 PagePanel {
     id: root
@@ -10,7 +11,7 @@ PagePanel {
     property var captureTokens: []
     property bool hiddenLegacyOverviewShortcut: false
 
-    readonly property bool supportsTideWorkspaceOverview: backend.supportsTideWorkspaceOverview()
+    readonly property bool supportsWorkspaceOverview: backend.supportsWorkspaceOverview()
     readonly property bool supportsHyprlandShortcutSnippets: backend.supportsHyprlandShortcutSnippets()
     readonly property bool supportsNiriShortcutSnippets: backend.supportsNiriShortcutSnippets()
     readonly property string compositorName: backend.compositorDisplayName()
@@ -30,77 +31,77 @@ PagePanel {
                 "action": "Next island view",
                 "mods": "SUPER",
                 "key": "right",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "swipeRight"
             },
             {
                 "action": "Previous island view",
                 "mods": "SUPER",
                 "key": "left",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "swipeLeft"
             },
             {
                 "action": "Clock view",
                 "mods": "SUPER",
                 "key": "down",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "showClock"
             },
             {
                 "action": "Timer",
                 "mods": "SUPER",
                 "key": "T",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "showTimer"
             },
             {
                 "action": "Music player",
                 "mods": "SUPER",
                 "key": "M",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "togglePlayer"
             },
             {
                 "action": "Control center",
                 "mods": "SUPER",
                 "key": "C",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "toggleControlCenter"
             },
             {
                 "action": "Power menu",
                 "mods": "SUPER",
                 "key": "P",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "togglePowerMenu"
             },
             {
                 "action": "Notification history",
                 "mods": "SUPER",
                 "key": "N",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "toggleNotificationCenter"
             },
             {
                 "action": "Wallpaper library",
                 "mods": "SUPER",
                 "key": "W",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "toggleWallpaperPicker"
             },
             {
                 "action": "Application launcher",
                 "mods": "SUPER",
                 "key": "slash",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "toggleApplicationLauncher"
             },
             {
                 "action": "File shelf",
                 "mods": "SUPER",
                 "key": "O",
-                "target": "tide",
+                "target": "dynamic_island",
                 "method": "toggleFileShelf"
             },
             {
@@ -121,7 +122,7 @@ PagePanel {
         const supported = []
         const all = allShortcutDefinitions()
         for (let i = 0; i < all.length; ++i) {
-            if (!supportsTideWorkspaceOverview && isWorkspaceOverviewShortcut(all[i]))
+            if (!supportsWorkspaceOverview && isWorkspaceOverviewShortcut(all[i]))
                 continue
             supported.push(all[i])
         }
@@ -197,7 +198,7 @@ PagePanel {
 
     function loadShortcutBindings() {
         shortcuts = supportedShortcutDefinitions()
-        hiddenLegacyOverviewShortcut = !supportsTideWorkspaceOverview && savedHasWorkspaceOverviewShortcut()
+        hiddenLegacyOverviewShortcut = !supportsWorkspaceOverview && savedHasWorkspaceOverviewShortcut()
 
         const saved = backend.shortcutBindings()
         const byIdentity = ({})
@@ -217,7 +218,7 @@ PagePanel {
     }
 
     function shortcutCommand(shortcut) {
-        return "/usr/bin/quickshell ipc --any-display -p /usr/share/tide-island call "
+        return backend.ipcCommandPrefix()
             + shortcut.target + " " + shortcut.method
     }
 
@@ -461,8 +462,8 @@ PagePanel {
     }
 
     function shortcutDisplay(index) {
-        shortcutRevision
-        captureTokenRevision
+        if (shortcutRevision < 0 || captureTokenRevision < 0)
+            return ""
         if (captureIndex === index && captureTokens.length > 0)
             return displayTokens(captureTokens)
         if (captureIndex === index)
@@ -510,7 +511,8 @@ PagePanel {
     }
 
     function hyprlandConfCommands() {
-        shortcutRevision
+        if (shortcutRevision < 0)
+            return ""
         const lines = []
         for (let i = 0; i < shortcuts.length; ++i) {
             const shortcut = shortcuts[i]
@@ -522,7 +524,8 @@ PagePanel {
     }
 
     function hyprlandLuaCommands() {
-        shortcutRevision
+        if (shortcutRevision < 0)
+            return ""
         const lines = []
         for (let i = 0; i < shortcuts.length; ++i) {
             const shortcut = shortcuts[i]
@@ -542,8 +545,7 @@ PagePanel {
     }
 
     function niriConfigCommands() {
-        shortcutRevision
-        return backend.niriConfigCommands()
+        return shortcutRevision >= 0 ? backend.niriConfigCommands() : ""
     }
 
     Item {
@@ -610,9 +612,9 @@ PagePanel {
 
                 Text {
                     width: parent.width
-                    text: supportsTideWorkspaceOverview
-                        ? "Current desktop: " + compositorName + ". Dynamic Island workspace overview shortcuts are available here."
-                        : "Current desktop: " + compositorName + ". Dynamic Island workspace overview is hidden here; use the compositor native overview or your own compositor config."
+                    text: root.supportsWorkspaceOverview
+                        ? "Current desktop: " + root.compositorName + ". Dynamic Island workspace overview shortcuts are available here."
+                        : "Current desktop: " + root.compositorName + ". Dynamic Island workspace overview is hidden here; use the compositor native overview or your own compositor config."
                     color: Theme.subtleTextColor
                     wrapMode: Text.WordWrap
                     font.family: Theme.textFontFamily
@@ -639,7 +641,7 @@ PagePanel {
 
                 Text {
                     width: parent.width
-                    visible: hiddenLegacyOverviewShortcut
+                    visible: root.hiddenLegacyOverviewShortcut
                     text: "A saved Workspace overview shortcut exists from another compositor. It is hidden and will not be written to the current shortcut config."
                     color: Theme.subtleTextColor
                     wrapMode: Text.WordWrap
@@ -670,10 +672,14 @@ PagePanel {
                             model: root.shortcuts
 
                             ShortcutRow {
+                                id: shortcutRow
+                                required property int index
+                                required property var modelData
+
                                 width: parent.width
-                                shortcutIndex: index
-                                action: modelData.action
-                                showSeparator: index < root.shortcuts.length - 1
+                                shortcutIndex: shortcutRow.index
+                                action: shortcutRow.modelData.action
+                                showSeparator: shortcutRow.index < root.shortcuts.length - 1
                             }
                         }
                     }
@@ -681,7 +687,7 @@ PagePanel {
 
                 CopyBox {
                     width: parent.width
-                    visible: supportsHyprlandShortcutSnippets
+                    visible: root.supportsHyprlandShortcutSnippets
                     title: "Hyprland.conf"
                     pathLabel: "~/.config/hypr/hyprland.conf"
                     description: "Paste these binds there, or reuse the island toggle command in your own scripts."
@@ -690,16 +696,16 @@ PagePanel {
 
                 CopyBox {
                     width: parent.width
-                    visible: supportsNiriShortcutSnippets
+                    visible: root.supportsNiriShortcutSnippets
                     title: "Niri config.kdl"
-                    pathLabel: "~/.config/tide-island/niri-shortcuts.kdl"
+                    pathLabel: "~/.config/dynamic-island/niri-shortcuts.kdl"
                     description: "Dynamic Island includes this file from ~/.config/niri/config.kdl after niri validate succeeds."
                     code: root.niriConfigCommands()
                 }
 
                 CopyBox {
                     width: parent.width
-                    visible: supportsHyprlandShortcutSnippets
+                    visible: root.supportsHyprlandShortcutSnippets
                     title: "Lua"
                     pathLabel: "~/.config/hypr/hyprland.lua"
                     description: "Use this variant when your Hyprland bindings are generated from Lua."

@@ -1,0 +1,27 @@
+{
+  "wallpaper_path": "~/Pictures/bg/",
+  "cache_path": "~/.cache/quickshell/thumbs/",
+  "active_layout": "layouts/shell-floating-clear.qml",
+  "wallpaper_tool": "auto",
+  "custom_command": "",
+  "post_apply": [],
+  "notify_on_apply": false,
+  "number_of_pictures": 7,
+  "border_color": "#ffffff",
+  "cache_batch_size": 20,
+  "stable_copy_path": "",
+  "video_extensions": [
+    "mp4",
+    "webm",
+    "mov",
+    "avi",
+    "mkv",
+    "gif",
+    "m4v",
+    "flv",
+    "wmv",
+    "mpeg",
+    "3gp"
+  ],
+  "video_thumbnail_interval": 5
+}

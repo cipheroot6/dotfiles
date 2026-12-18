@@ -1,10 +1,8 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import IslandBackend
 import "../core"
-import "../controlcenter"
-import "../productivity"
-import "../workspace"
-import "../extras"
 
 
 Item {
@@ -84,21 +82,21 @@ Item {
 
     anchors.fill: parent
     clip: true
-    opacity: showCondition ? 1 : 0
+    opacity: root.showCondition ? 1 : 0
 
     Behavior on opacity {
         NumberAnimation {
-            duration: showCondition ? 220 : 140
+            duration: root.showCondition ? 220 : 140
             easing.type: Easing.InOutQuad
         }
     }
 
     TextMetrics {
         id: lyricMetrics
-        font.family: textFontFamily
-        font.pixelSize: textPixelSize
+        font.family: root.textFontFamily
+        font.pixelSize: root.textPixelSize
         font.weight: Font.DemiBold
-        text: activeLyricText !== "" ? activeLyricText : lyricText
+        text: root.activeLyricText !== "" ? root.activeLyricText : root.lyricText
     }
 
     SequentialAnimation {
@@ -119,16 +117,16 @@ Item {
     }
 
     Text {
-        visible: previousLyricText !== ""
-        x: lyricX
-        width: textWidth
+        visible: root.previousLyricText !== ""
+        x: root.lyricX
+        width: root.textWidth
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: -14 * lyricChangeProgress
-        text: previousLyricText
-        color: "white"
-        opacity: lyricClampedProgress * (1 - lyricChangeProgress)
-        font.pixelSize: textPixelSize
-        font.family: textFontFamily
+        anchors.verticalCenterOffset: -14 * root.lyricChangeProgress
+        text: root.previousLyricText
+        color: StyleTokens.white
+        opacity: root.lyricClampedProgress * (1 - root.lyricChangeProgress)
+        font.pixelSize: root.textPixelSize
+        font.family: root.textFontFamily
         font.weight: Font.DemiBold
         font.letterSpacing: -0.15
         horizontalAlignment: Text.AlignHCenter
@@ -137,16 +135,16 @@ Item {
     }
 
     Text {
-        visible: activeLyricText !== ""
-        x: lyricX
-        width: textWidth
+        visible: root.activeLyricText !== ""
+        x: root.lyricX
+        width: root.textWidth
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: previousLyricText !== "" ? 12 * (1 - lyricChangeProgress) : 0
-        text: activeLyricText
-        color: "white"
-        opacity: lyricClampedProgress * (previousLyricText !== "" ? lyricChangeProgress : 1)
-        font.pixelSize: textPixelSize
-        font.family: textFontFamily
+        anchors.verticalCenterOffset: root.previousLyricText !== "" ? 12 * (1 - root.lyricChangeProgress) : 0
+        text: root.activeLyricText
+        color: StyleTokens.white
+        opacity: root.lyricClampedProgress * (root.previousLyricText !== "" ? root.lyricChangeProgress : 1)
+        font.pixelSize: root.textPixelSize
+        font.family: root.textFontFamily
         font.weight: Font.DemiBold
         font.letterSpacing: -0.15
         horizontalAlignment: Text.AlignHCenter
@@ -155,23 +153,23 @@ Item {
     }
 
     Text {
-        visible: timeText !== "" && showSecondaryText
+        visible: root.timeText !== "" && root.showSecondaryText
         id: timeTextItem
-        x: (timeClampedProgress > 0 && activeLyricText !== "")
-            ? timeX
+        x: (root.timeClampedProgress > 0 && root.activeLyricText.trim() !== "")
+            ? root.timeX
             : (UserConfig.petEnabled ? 58 : (root.bothRunning ? 56 : (root.persistentRingActive ? 16 : (parent.width - implicitWidth) / 2)))
-        width: (timeClampedProgress > 0 && activeLyricText !== "")
-            ? textWidth
+        width: (root.timeClampedProgress > 0 && root.activeLyricText.trim() !== "")
+            ? root.textWidth
             : (UserConfig.petEnabled ? (parent.width - 58 - 16) : implicitWidth)
         anchors.verticalCenter: parent.verticalCenter
-        text: timeText
-        color: "white"
-        opacity: activeLyricText !== "" ? 1 - timeClampedProgress : 1
-        font.pixelSize: textPixelSize + 1
-        font.family: timeFontFamily
+        text: root.timeText
+        color: StyleTokens.white
+        opacity: root.activeLyricText.trim() !== "" ? 1 - root.timeClampedProgress : 1
+        font.pixelSize: root.textPixelSize + 1
+        font.family: root.timeFontFamily
         font.weight: Font.Bold
         font.letterSpacing: -0.25
-        horizontalAlignment: (timeClampedProgress > 0 && activeLyricText !== "" || UserConfig.petEnabled || root.persistentRingActive || root.bothRunning)
+        horizontalAlignment: (root.timeClampedProgress > 0 && root.activeLyricText.trim() !== "" || UserConfig.petEnabled || root.persistentRingActive || root.bothRunning)
             ? Text.AlignLeft
             : Text.AlignHCenter
         elide: Text.ElideRight

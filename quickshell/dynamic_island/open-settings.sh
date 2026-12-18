@@ -1,2 +1,3 @@
 #!/bin/bash
-~/.config/quickshell/dynamic_island/dynamic-island-config-app &
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+"$DIR/dynamic-island-config-app" &

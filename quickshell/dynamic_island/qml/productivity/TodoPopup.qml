@@ -1,17 +1,10 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import IslandBackend
 import QtQuick.Controls
-import IslandBackend
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import "../core"
-import "../island"
-import "../controlcenter"
-import "../workspace"
-import "../extras"
 
 
 PanelWindow {
@@ -138,7 +131,7 @@ PanelWindow {
         anchors.topMargin: 32
         anchors.horizontalCenter: parent.horizontalCenter
         width: 320
-        height: Math.min(cardContent.implicitHeight + 24, screen.height / 2 - 36)
+        height: Math.min(cardContent.implicitHeight + 24, root.screen.height / 2 - 36)
 
         opacity: root.popupVisible ? 1.0 : 0.0
         scale:   root.popupVisible ? 1.0 : 0.93
@@ -190,7 +183,7 @@ PanelWindow {
             // ── scrollable list ───────────────────────────────────────────────
             Item {
                 width: parent.width
-                height: Math.min(itemModel.count > 0 ? itemModel.count * 38 : 36, screen.height / 2 - 160)
+                height: Math.min(itemModel.count > 0 ? itemModel.count * 38 : 36, root.screen.height / 2 - 160)
                 clip: true
 
                 // drag state
@@ -250,7 +243,7 @@ PanelWindow {
                         // drop zone highlight
                         Rectangle {
                             anchors.fill: parent; radius: 10
-                            color: (listContainer.dragTo === index && listContainer.dragFrom !== index)
+                            color: (listContainer.dragTo === delegate.index && listContainer.dragFrom !== delegate.index)
                                 ? Qt.rgba(203/255,166/255,247/255,0.14)
                                 : (rowHover.hovered ? Qt.rgba(1,1,1,0.04) : "transparent")
                             Behavior on color { ColorAnimation { duration: 100 } }

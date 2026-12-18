@@ -2339,7 +2339,7 @@ Module {
             read: "backendName"
             notify: "backendNameChanged"
             index: 0
-            lineNumber: 30
+            lineNumber: 29
             isReadonly: true
         }
         Property {
@@ -2348,7 +2348,7 @@ Module {
             read: "supported"
             notify: "supportedChanged"
             index: 1
-            lineNumber: 31
+            lineNumber: 30
             isReadonly: true
         }
         Property {
@@ -2357,7 +2357,7 @@ Module {
             read: "readOnly"
             notify: "readOnlyChanged"
             index: 2
-            lineNumber: 32
+            lineNumber: 31
             isReadonly: true
         }
         Property {
@@ -2366,7 +2366,7 @@ Module {
             read: "available"
             notify: "availableChanged"
             index: 3
-            lineNumber: 33
+            lineNumber: 32
             isReadonly: true
         }
         Property {
@@ -2375,7 +2375,7 @@ Module {
             read: "enabled"
             notify: "enabledChanged"
             index: 4
-            lineNumber: 34
+            lineNumber: 33
             isReadonly: true
         }
         Property {
@@ -2384,7 +2384,7 @@ Module {
             read: "busy"
             notify: "busyChanged"
             index: 5
-            lineNumber: 35
+            lineNumber: 34
             isReadonly: true
         }
         Property {
@@ -2393,7 +2393,7 @@ Module {
             read: "scanning"
             notify: "scanningChanged"
             index: 6
-            lineNumber: 36
+            lineNumber: 35
             isReadonly: true
         }
         Property {
@@ -2402,7 +2402,7 @@ Module {
             read: "currentSsid"
             notify: "currentSsidChanged"
             index: 7
-            lineNumber: 37
+            lineNumber: 36
             isReadonly: true
         }
         Property {
@@ -2411,7 +2411,7 @@ Module {
             read: "statusText"
             notify: "statusTextChanged"
             index: 8
-            lineNumber: 38
+            lineNumber: 37
             isReadonly: true
         }
         Property {
@@ -2420,7 +2420,7 @@ Module {
             read: "infoMessage"
             notify: "infoMessageChanged"
             index: 9
-            lineNumber: 39
+            lineNumber: 38
             isReadonly: true
         }
         Property {
@@ -2429,7 +2429,7 @@ Module {
             read: "errorMessage"
             notify: "errorMessageChanged"
             index: 10
-            lineNumber: 40
+            lineNumber: 39
             isReadonly: true
         }
         Property {
@@ -2438,7 +2438,7 @@ Module {
             read: "unsupportedReason"
             notify: "unsupportedReasonChanged"
             index: 11
-            lineNumber: 41
+            lineNumber: 40
             isReadonly: true
         }
         Property {
@@ -2447,111 +2447,111 @@ Module {
             isPointer: true
             read: "networks"
             index: 12
-            lineNumber: 42
+            lineNumber: 41
             isReadonly: true
             isPropertyConstant: true
         }
-        Signal { name: "backendNameChanged"; lineNumber: 71 }
-        Signal { name: "supportedChanged"; lineNumber: 72 }
-        Signal { name: "readOnlyChanged"; lineNumber: 73 }
-        Signal { name: "availableChanged"; lineNumber: 74 }
-        Signal { name: "enabledChanged"; lineNumber: 75 }
-        Signal { name: "busyChanged"; lineNumber: 76 }
-        Signal { name: "scanningChanged"; lineNumber: 77 }
-        Signal { name: "currentSsidChanged"; lineNumber: 78 }
-        Signal { name: "statusTextChanged"; lineNumber: 79 }
-        Signal { name: "infoMessageChanged"; lineNumber: 80 }
-        Signal { name: "errorMessageChanged"; lineNumber: 81 }
-        Signal { name: "unsupportedReasonChanged"; lineNumber: 82 }
+        Signal { name: "backendNameChanged"; lineNumber: 70 }
+        Signal { name: "supportedChanged"; lineNumber: 71 }
+        Signal { name: "readOnlyChanged"; lineNumber: 72 }
+        Signal { name: "availableChanged"; lineNumber: 73 }
+        Signal { name: "enabledChanged"; lineNumber: 74 }
+        Signal { name: "busyChanged"; lineNumber: 75 }
+        Signal { name: "scanningChanged"; lineNumber: 76 }
+        Signal { name: "currentSsidChanged"; lineNumber: 77 }
+        Signal { name: "statusTextChanged"; lineNumber: 78 }
+        Signal { name: "infoMessageChanged"; lineNumber: 79 }
+        Signal { name: "errorMessageChanged"; lineNumber: 80 }
+        Signal { name: "unsupportedReasonChanged"; lineNumber: 81 }
         Method {
             name: "handleNameOwnerChanged"
-            lineNumber: 85
+            lineNumber: 84
             Parameter { name: "name"; type: "QString" }
             Parameter { name: "oldOwner"; type: "QString" }
             Parameter { name: "newOwner"; type: "QString" }
         }
         Method {
             name: "handleManagerPropertiesChanged"
-            lineNumber: 86
+            lineNumber: 85
             Parameter { name: "interfaceName"; type: "QString" }
             Parameter { name: "changedProperties"; type: "QVariantMap" }
             Parameter { name: "invalidatedProperties"; type: "QStringList" }
         }
         Method {
             name: "handleDevicePropertiesChanged"
-            lineNumber: 87
+            lineNumber: 86
             Parameter { name: "interfaceName"; type: "QString" }
             Parameter { name: "changedProperties"; type: "QVariantMap" }
             Parameter { name: "invalidatedProperties"; type: "QStringList" }
         }
         Method {
             name: "handleAccessPointAdded"
-            lineNumber: 88
+            lineNumber: 87
             Parameter { name: "accessPointPath"; type: "QDBusObjectPath" }
         }
         Method {
             name: "handleAccessPointRemoved"
-            lineNumber: 89
+            lineNumber: 88
             Parameter { name: "accessPointPath"; type: "QDBusObjectPath" }
         }
         Method {
             name: "handleDeviceAdded"
-            lineNumber: 90
+            lineNumber: 89
             Parameter { name: "devicePath"; type: "QDBusObjectPath" }
         }
         Method {
             name: "handleDeviceRemoved"
-            lineNumber: 91
+            lineNumber: 90
             Parameter { name: "devicePath"; type: "QDBusObjectPath" }
         }
         Method {
             name: "handleIwdInterfacesAdded"
-            lineNumber: 92
+            lineNumber: 91
             Parameter { name: "objectPath"; type: "QDBusObjectPath" }
             Parameter { name: "interfacesAndProperties"; type: "QDBusArgument" }
         }
         Method {
             name: "handleIwdInterfacesRemoved"
-            lineNumber: 93
+            lineNumber: 92
             Parameter { name: "objectPath"; type: "QDBusObjectPath" }
             Parameter { name: "interfaces"; type: "QStringList" }
         }
         Method {
             name: "handleNewConnection"
-            lineNumber: 94
+            lineNumber: 93
             Parameter { name: "connectionPath"; type: "QDBusObjectPath" }
         }
         Method {
             name: "handleConnectionRemoved"
-            lineNumber: 95
+            lineNumber: 94
             Parameter { name: "connectionPath"; type: "QDBusObjectPath" }
         }
-        Method { name: "refreshState"; lineNumber: 63 }
+        Method { name: "refreshState"; lineNumber: 62 }
         Method {
             name: "refreshNetworks"
-            lineNumber: 64
+            lineNumber: 63
             Parameter { name: "rescan"; type: "bool" }
         }
-        Method { name: "refreshNetworks"; isCloned: true; lineNumber: 64 }
+        Method { name: "refreshNetworks"; isCloned: true; lineNumber: 63 }
         Method {
             name: "setEnabled"
-            lineNumber: 65
+            lineNumber: 64
             Parameter { name: "enabled"; type: "bool" }
         }
-        Method { name: "disconnectCurrent"; lineNumber: 66 }
+        Method { name: "disconnectCurrent"; lineNumber: 65 }
         Method {
             name: "connectToNetwork"
-            lineNumber: 67
+            lineNumber: 66
             Parameter { name: "ssid"; type: "QString" }
             Parameter { name: "password"; type: "QString" }
         }
         Method {
             name: "connectToNetwork"
             isCloned: true
-            lineNumber: 67
+            lineNumber: 66
             Parameter { name: "ssid"; type: "QString" }
         }
-        Method { name: "clearMessages"; lineNumber: 68 }
+        Method { name: "clearMessages"; lineNumber: 67 }
     }
     Component { isTypeOpaque: true; name: "QColor"; accessSemantics: "value" }
     Component { isTypeOpaque: true; name: "QDBusObjectPath"; accessSemantics: "value" }

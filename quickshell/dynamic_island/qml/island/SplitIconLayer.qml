@@ -1,13 +1,10 @@
 import QtQuick
 import IslandBackend
 import "../core"
-import "../controlcenter"
-import "../productivity"
-import "../workspace"
-import "../extras"
 
 
 Item {
+    id: root
 
     property string iconText: ""
     property string iconFontFamily: UserConfig.iconFontFamily
@@ -33,22 +30,22 @@ Item {
     opacity: showCondition ? revealProgress : 0
 
     Behavior on opacity {
-        enabled: slideDirection === "none"
+        enabled: root.slideDirection === "none"
 
         NumberAnimation {
-            duration: showCondition ? 220 : 150
+            duration: root.showCondition ? 220 : 150
             easing.type: Easing.InOutQuad
         }
     }
 
     Text {
-        x: contentX
+        x: root.contentX
         width: parent.width
         anchors.verticalCenter: parent.verticalCenter
-        text: iconText
-        color: "white"
+        text: root.iconText
+        color: StyleTokens.white
         font.pixelSize: 18
-        font.family: iconFontFamily
+        font.family: root.iconFontFamily
         horizontalAlignment: Text.AlignHCenter
     }
 }

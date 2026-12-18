@@ -4,7 +4,6 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Widgets
-import IslandBackend
 import "../core"
 
 Item {
@@ -48,6 +47,7 @@ Item {
         const home = Quickshell.env("HOME");
         return (home ? home : "") + "/.local/state/dynamic_island";
     }
+    readonly property string openSettingsScript: decodeURIComponent(String(Qt.resolvedUrl("../../open-settings.sh")).replace(/^file:\/\//, ""))
     readonly property string frecencyFilePath: stateDirPath + "/launcher_frecency.json"
 
     readonly property var builtInCommands: [
@@ -58,7 +58,7 @@ Item {
         { id: "cmd:pomodoro", name: "Pomodoro Timer", subtitle: "Focus & break timer", icon: "alarm-symbolic", action: "__pomodoro__", kind: "Island", keywords: "focus timer break" },
         { id: "cmd:overview", name: "Workspace Overview", subtitle: "Show all Hyprland workspaces & windows", icon: "preferences-desktop-workspaces", action: "__overview__", kind: "Island", keywords: "workspaces windows expose" },
         { id: "cmd:ai", name: "AI Assistant", subtitle: "Open Dynamic Island AI chat", icon: "system-search", action: "__ai_prompt__", kind: "Island", keywords: "ollama llm chat ai" },
-        { id: "cmd:settings", name: "Dynamic Island Settings", subtitle: "Open configuration app", icon: "preferences-desktop", exec: "/home/cipheroot/.config/quickshell/dynamic_island/open-settings.sh", kind: "System", keywords: "config preferences theme" },
+        { id: "cmd:settings", name: "Dynamic Island Settings", subtitle: "Open configuration app", icon: "preferences-desktop", exec: openSettingsScript, kind: "System", keywords: "config preferences theme" },
         { id: "cmd:lock", name: "Lock Screen", subtitle: "Lock session with hyprlock", icon: "system-lock-screen", exec: "hyprlock", kind: "Power", keywords: "lock screen security" },
         { id: "cmd:suspend", name: "Suspend", subtitle: "Put system to sleep", icon: "system-suspend", exec: "systemctl suspend", kind: "Power", keywords: "sleep suspend power" },
         { id: "cmd:reboot", name: "Reboot", subtitle: "Restart the computer", icon: "system-reboot", exec: "systemctl reboot", kind: "Power", keywords: "restart reboot power" },
@@ -182,16 +182,7 @@ Item {
     }
 
     function extractWallpaperAccent() {
-        const p = String(wallpaperPath || "").trim();
-        if (!p) {
-            accentColor = "#ffffff";
-            return;
-        }
-        const url = p.indexOf("file://") === 0 ? p : ("file://" + p);
-        if (accentCanvas.loadedUrl !== url) {
-            accentCanvas.loadedUrl = url;
-            accentCanvas.loadImage(url);
-        }
+        accentColor = "#ffffff";
     }
 
     function loadFrecency() {
@@ -909,9 +900,9 @@ Item {
         id: cardRoot
         anchors.fill: parent
         radius: 28
-        color: "#c40d111a"
+        color: "#8c0a0a0e"
         border.width: 1.2
-        border.color: "#3affffff"
+        border.color: "#52ffffff"
         clip: true
 
         // Liquid glass vertical refraction sheen
@@ -919,9 +910,11 @@ Item {
             anchors.fill: parent
             radius: parent.radius
             gradient: Gradient {
-                GradientStop { position: 0.0; color: "#24ffffff" }
-                GradientStop { position: 0.38; color: "#08ffffff" }
-                GradientStop { position: 1.0; color: "#10ffffff" }
+                GradientStop { position: 0.0; color: "#38ffffff" }
+                GradientStop { position: 0.22; color: "#16ffffff" }
+                GradientStop { position: 0.55; color: "#03ffffff" }
+                GradientStop { position: 0.82; color: "#05ffffff" }
+                GradientStop { position: 1.0; color: "#1affffff" }
             }
         }
 
@@ -932,10 +925,11 @@ Item {
             radius: Math.max(parent.radius - 1, 0)
             color: "transparent"
             border.width: 1
-            border.color: "#1effffff"
+            border.color: "#2cffffff"
         }
 
         Rectangle {
+            visible: false
             anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width * 0.88
@@ -963,7 +957,7 @@ Item {
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.5; color: "#5cffffff" }
+                GradientStop { position: 0.5; color: "#88ffffff" }
                 GradientStop { position: 1.0; color: "transparent" }
             }
         }
@@ -1088,7 +1082,7 @@ Item {
                     text: launcherLayer.activeSubActionEntry
                         ? (launcherLayer.activeSubActionAppName + " · Actions")
                         : "Search apps, =calc, >cmd, ?ai..."
-                    color: "#8e8e93"
+                    color: "#b6bac3"
                     font.family: launcherLayer.textFontFamily
                     font.pixelSize: 15
                     opacity: searchInput.text.length === 0 ? 1 : 0
@@ -1417,7 +1411,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: appRow.isCurrent || appRow.index < 9
                             text: appRow.isCurrent ? "↵" : ("Alt+" + (appRow.index + 1))
-                            color: appRow.isCurrent ? launcherLayer.accentColor : "#8e8e93"
+                            color: appRow.isCurrent ? launcherLayer.accentColor : "#b6bac3"
                             font.family: launcherLayer.textFontFamily
                             font.pixelSize: 11
                             font.weight: Font.Medium
@@ -1573,7 +1567,7 @@ Item {
                     text: ""
                     font.family: launcherLayer.iconFontFamily
                     font.pixelSize: 28
-                    color: "#8e8e93"
+                    color: "#b6bac3"
                 }
 
                 Text {
@@ -1590,13 +1584,14 @@ Item {
 
         Item {
             id: footerBar
+            visible: false
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.leftMargin: 18
             anchors.rightMargin: 18
-            anchors.bottomMargin: 10
-            height: 20
+            anchors.bottomMargin: 6
+            height: 0
 
             Text {
                 anchors.left: parent.left
@@ -1604,7 +1599,7 @@ Item {
                 text: launcherLayer.activeSubActionEntry
                     ? "← Back   •   ↵ Run Action   •   Esc Close"
                     : "↵ Launch/Focus   •   Shift+↵ New   •   → Actions   •   Ctrl+G Grid"
-                color: "#8e8e93"
+                color: "#b6bac3"
                 font.family: launcherLayer.textFontFamily
                 font.pixelSize: 11
             }
@@ -1613,7 +1608,7 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Esc"
-                color: "#8e8e93"
+                color: "#b6bac3"
                 font.family: launcherLayer.textFontFamily
                 font.pixelSize: 11
             }

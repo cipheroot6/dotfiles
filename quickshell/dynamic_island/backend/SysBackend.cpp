@@ -1,4 +1,5 @@
 #include "SysBackend.h"
+#include <QCoreApplication>
 #include <QFile>
 #include <QDir>
 #include <QDebug>
@@ -16,7 +17,7 @@
 
 namespace {
 constexpr int kCommandTimeoutMs = 500;
-constexpr int kAudioEventDebounceMs = 80;
+constexpr int kAudioEventDebounceMs = 35;
 }
 
 SysBackend::SysBackend(QObject *parent)
@@ -378,7 +379,8 @@ void SysBackend::handleVolumeEvent() {
     QByteArray output = m_paSubscriber->readAllStandardOutput();
 
     if (output.contains("sink") || output.contains("card") || output.contains("server")) {
-        if (m_audioDebounceTimer) m_audioDebounceTimer->start();
+        if (m_audioDebounceTimer && !m_audioDebounceTimer->isActive())
+            m_audioDebounceTimer->start();
     }
 }
 
@@ -401,7 +403,7 @@ void SysBackend::handleVolumeQueryFinished(int exitCode, QProcess::ExitStatus ex
         const bool isMuted = output.contains("[MUTED]");
         const QString valStr = output.section(' ', 1, 1);
         bool ok = false;
-        const int volPercentage = static_cast<int>(valStr.toDouble(&ok) * 100);
+        const int volPercentage = qRound(valStr.toDouble(&ok) * 100);
         if (!ok) return;
 
         emit volumeChanged(volPercentage, isMuted);
@@ -519,27 +521,35 @@ void SysBackend::setLyricsClientActive(const QString &, bool) {}
 
 QString SysBackend::findLyricsBackendExecutable() const {
     const QString homeDir = QDir::homePath();
-    const QString quickshellConfigDir = homeDir + "/.config/quickshell";
+    const QByteArray xdgConfig = qgetenv("XDG_CONFIG_HOME");
+    const QString configRoot = !xdgConfig.isEmpty()
+        ? QString::fromLocal8Bit(xdgConfig)
+        : (homeDir + QStringLiteral("/.config"));
+    const QString quickshellConfigDir = configRoot + QStringLiteral("/quickshell");
     const QString envPath = qEnvironmentVariable("QUICKSHELL_LYRICS_BACKEND");
+    const QString appDir = QCoreApplication::applicationDirPath();
     const QString pathExecutable = QStandardPaths::findExecutable("lyricsmpris");
     QStringList candidates = {
         envPath,
+        appDir.isEmpty() ? QString() : (appDir + QStringLiteral("/bin/lyricsmpris")),
+        quickshellConfigDir + QStringLiteral("/dynamic_island/bin/lyricsmpris"),
+        QStringLiteral("/usr/share/dynamic-island/bin/lyricsmpris"),
         QStringLiteral("/usr/share/tide-island/bin/lyricsmpris"),
-        quickshellConfigDir + "/bin/lyricsmpris",
-        homeDir + "/.local/bin/lyricsmpris",
-        homeDir + "/.cargo/bin/lyricsmpris",
-        pathExecutable
     };
 
-    QDirIterator configIterator(
-        quickshellConfigDir,
-        QDir::Dirs | QDir::NoDotAndDotDot,
-        QDirIterator::NoIteratorFlags
-    );
-    while (configIterator.hasNext()) {
-        const QString configDirPath = configIterator.next();
-        candidates.insert(1, configDirPath + "/bin/lyricsmpris");
+    QStringList subdirs = QDir(quickshellConfigDir).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QString &subdir : subdirs) {
+        if (subdir == QLatin1String("dynamic_island"))
+            continue;
+        candidates.append(quickshellConfigDir + QLatin1Char('/') + subdir + QStringLiteral("/bin/lyricsmpris"));
     }
+
+    candidates.append({
+        quickshellConfigDir + QStringLiteral("/bin/lyricsmpris"),
+        homeDir + QStringLiteral("/.local/bin/lyricsmpris"),
+        homeDir + QStringLiteral("/.cargo/bin/lyricsmpris"),
+        pathExecutable
+    });
 
     for (const QString &candidate : candidates) {
         if (candidate.isEmpty()) continue;

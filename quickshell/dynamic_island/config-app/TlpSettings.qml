@@ -1,6 +1,7 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import TideIsland 1.0
+import DynamicIslandConfig 1.0
 
 Rectangle {
     id: root
@@ -23,7 +24,8 @@ Rectangle {
     }
 
     function permissionMode() {
-        revision
+        if (revision < 0)
+            return "skip"
         const mode = textValue("tlpPermissionMode", "skip").trim()
         if (mode === "ask")
             return "ask"
@@ -33,8 +35,7 @@ Rectangle {
     }
 
     function passwordValue() {
-        revision
-        return textValue("tlpSudoPassword", "")
+        return revision >= 0 ? textValue("tlpSudoPassword", "") : ""
     }
 
     function savePermissionMode(mode) {
@@ -112,7 +113,7 @@ Rectangle {
             font.pixelSize: 14
         }
 
-        ButtonGroup {
+        OptionButtonGroup {
             id: permissionGroup
 
             anchors.right: parent.right
@@ -219,7 +220,7 @@ Rectangle {
         }
     }
 
-    component ButtonGroup: Row {
+    component OptionButtonGroup: Row {
         id: group
 
         signal selected(string value)
@@ -236,8 +237,9 @@ Rectangle {
 
             Rectangle {
                 id: option
+                required property var modelData
 
-                property bool selectedState: group.selectedValue === modelData.value
+                property bool selectedState: group.selectedValue === option.modelData.value
 
                 width: Math.max(74, optionText.implicitWidth + 24)
                 height: 36
@@ -260,7 +262,7 @@ Rectangle {
                     id: optionText
 
                     anchors.centerIn: parent
-                    text: modelData.label
+                    text: option.modelData.label
                     color: option.selectedState ? Theme.textColor : Theme.secondaryTextColor
                     font.family: Theme.textFontFamily
                     font.pixelSize: 14
@@ -274,7 +276,7 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
 
-                    onClicked: group.selected(modelData.value)
+                    onClicked: group.selected(option.modelData.value)
                 }
             }
         }

@@ -1,15 +1,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import IslandBackend
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Widgets
-import "../core"
-import "../island"
-import "../controlcenter"
-import "../productivity"
-import "../extras"
 
 
 Item {
@@ -19,7 +13,7 @@ Item {
     property var windowData: null
     property var monitorData: null
     property var widgetMonitor: null
-    property real scale: 0.18
+    property real workspaceScale: 0.18
     property real xOffset: 0
     property real yOffset: 0
     property bool centerIcons: true
@@ -47,15 +41,15 @@ Item {
         const monitorHeight = monitorData.transform & 1 ? monitorData.width : monitorData.height;
         return monitorHeight > 0 ? (widgetHeight * monitorData.scale) / (monitorHeight * widgetMonitor.scale) : 1;
     }
-    readonly property real targetWindowWidth: Math.max(52, (windowData && windowData.size ? windowData.size[0] : 240) * scale * widthRatio)
-    readonly property real targetWindowHeight: Math.max(38, (windowData && windowData.size ? windowData.size[1] : 140) * scale * heightRatio)
+    readonly property real targetWindowWidth: Math.max(52, (windowData && windowData.size ? windowData.size[0] : 240) * workspaceScale * widthRatio)
+    readonly property real targetWindowHeight: Math.max(38, (windowData && windowData.size ? windowData.size[1] : 140) * workspaceScale * heightRatio)
     readonly property real initX: {
         if (!windowData || !monitorData)
             return xOffset;
 
         const reserved = monitorData.reserved ? monitorData.reserved : [0, 0, 0, 0];
         const position = windowData.at ? windowData.at : [monitorData.x, monitorData.y];
-        return Math.max((position[0] - monitorData.x - reserved[0]) * widthRatio * scale, 0) + xOffset;
+        return Math.max((position[0] - monitorData.x - reserved[0]) * widthRatio * workspaceScale, 0) + xOffset;
     }
     readonly property real initY: {
         if (!windowData || !monitorData)
@@ -63,7 +57,7 @@ Item {
 
         const reserved = monitorData.reserved ? monitorData.reserved : [0, 0, 0, 0];
         const position = windowData.at ? windowData.at : [monitorData.x, monitorData.y];
-        return Math.max((position[1] - monitorData.y - reserved[1]) * heightRatio * scale, 0) + yOffset;
+        return Math.max((position[1] - monitorData.y - reserved[1]) * heightRatio * workspaceScale, 0) + yOffset;
     }
     readonly property string iconLookupName: {
         if (!windowData)

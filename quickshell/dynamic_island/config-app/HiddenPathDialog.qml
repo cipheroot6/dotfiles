@@ -1,4 +1,6 @@
-import TideIsland 1.0
+pragma ComponentBehavior: Bound
+
+import DynamicIslandConfig 1.0
 import QtCore
 import QtQuick
 import QtQuick.Controls

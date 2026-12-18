@@ -7,10 +7,6 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Widgets
 import "../core"
-import "../island"
-import "../controlcenter"
-import "../productivity"
-import "../extras"
 
 
 Item {
@@ -23,9 +19,9 @@ Item {
     property bool showCondition: false
     property string textFontFamily: UserConfig.textFontFamily
     property string heroFontFamily: UserConfig.heroFontFamily
-    property string wallpaperPath: "/home/dan/.config/hypr/wallpaper.png"
+    property string wallpaperPath: UserConfig.wallpaperPath
     property real windowCornerRadius: 15
-    property real scale: 0.18
+    property real workspaceScale: 0.18
     property int rows: 2
     property int columns: 5
     property bool orderRightLeft: false
@@ -56,12 +52,12 @@ Item {
         UserConfig.workspaceOverviewWindowFocusButton,
         UserConfig.workspaceOverviewWindowCloseButton
     ])
-    readonly property color activeBorderColor: "#73d4ff"
-    readonly property color cardColor: "#ee17181b"
-    readonly property color cardBorderColor: "#33ffffff"
-    readonly property color workspaceColor: "#ff202226"
-    readonly property color workspaceHoverColor: "#ff2b2d34"
-    readonly property color workspaceBorderHoverColor: "#66d9f6ff"
+    readonly property color activeBorderColor: StyleTokens.workspaceActiveBorder
+    readonly property color cardColor: StyleTokens.overviewCard
+    readonly property color cardBorderColor: StyleTokens.overviewBorder
+    readonly property color workspaceColor: StyleTokens.workspaceCell
+    readonly property color workspaceHoverColor: StyleTokens.workspaceCellHover
+    readonly property color workspaceBorderHoverColor: StyleTokens.workspaceCellBorderHover
     readonly property real workspaceImplicitWidth: {
         const reserved = monitorData && monitorData.reserved ? monitorData.reserved : [0, 0, 0, 0];
         const screenWidth = monitor ? monitor.width : (screen ? screen.width : 1920);
@@ -69,7 +65,7 @@ Item {
         const transform = monitorData && monitorData.transform !== undefined ? monitorData.transform : 0;
         const monitorScale = monitor && monitor.scale ? monitor.scale : 1;
         const baseWidth = transform % 2 === 1 ? screenHeight : screenWidth;
-        return Math.max(180, (baseWidth - reserved[0] - reserved[2]) * scale / monitorScale);
+        return Math.max(180, (baseWidth - reserved[0] - reserved[2]) * workspaceScale / monitorScale);
     }
     readonly property real workspaceImplicitHeight: {
         const reserved = monitorData && monitorData.reserved ? monitorData.reserved : [0, 0, 0, 0];
@@ -78,7 +74,7 @@ Item {
         const transform = monitorData && monitorData.transform !== undefined ? monitorData.transform : 0;
         const monitorScale = monitor && monitor.scale ? monitor.scale : 1;
         const baseHeight = transform % 2 === 1 ? screenWidth : screenHeight;
-        return Math.max(120, (baseHeight - reserved[1] - reserved[3]) * scale / monitorScale);
+        return Math.max(120, (baseHeight - reserved[1] - reserved[3]) * workspaceScale / monitorScale);
     }
 
     property int draggingFromWorkspace: -1
@@ -136,7 +132,7 @@ Item {
 
     Behavior on opacity {
         NumberAnimation {
-            duration: showCondition ? 180 : 120
+            duration: root.showCondition ? 180 : 120
             easing.type: Easing.InOutQuad
         }
     }
@@ -158,9 +154,9 @@ Item {
             anchors.fill: parent
             anchors.margins: 1
             radius: parent.radius - 1
-            color: "transparent"
+            color: StyleTokens.transparent
             border.width: 1
-            border.color: "#12ffffff"
+            border.color: StyleTokens.overviewInnerBorder
         }
 
         Item {
@@ -218,13 +214,13 @@ Item {
                                 topRightRadius: workspaceAtRight && workspaceAtTop ? root.largeWorkspaceRadius : root.smallWorkspaceRadius
                                 bottomLeftRadius: workspaceAtLeft && workspaceAtBottom ? root.largeWorkspaceRadius : root.smallWorkspaceRadius
                                 bottomRightRadius: workspaceAtRight && workspaceAtBottom ? root.largeWorkspaceRadius : root.smallWorkspaceRadius
-                                border.width: hoveredWhileDragging ? 2 : 1
-                                border.color: hoveredWhileDragging ? root.workspaceBorderHoverColor : "#1effffff"
+                                border.width: workspaceCell.hoveredWhileDragging ? 2 : 1
+                                border.color: workspaceCell.hoveredWhileDragging ? root.workspaceBorderHoverColor : StyleTokens.workspaceCellBorder
 
                                 ClippingRectangle {
                                     anchors.fill: parent
                                     anchors.margins: 1
-                                    color: "transparent"
+                                    color: StyleTokens.transparent
                                     contentUnderBorder: true
                                     antialiasing: true
                                     topLeftRadius: Math.max(workspaceCell.topLeftRadius - 1, 0)
@@ -245,7 +241,7 @@ Item {
 
                                     Rectangle {
                                         anchors.fill: parent
-                                        color: hoveredWhileDragging ? "#280d131a" : "#42070b10"
+                                        color: workspaceCell.hoveredWhileDragging ? StyleTokens.workspaceOverlayHover : StyleTokens.workspaceOverlay
                                     }
                                 }
 
@@ -260,7 +256,7 @@ Item {
                                             return;
 
                                         root.closeRequested();
-                                        Hyprland.dispatch("workspace " + workspaceCell.workspaceValue);
+                                        Hyprland.dispatch('hl.dsp.focus({ workspace = ' + workspaceCell.workspaceValue + ' })');
                                     }
                                 }
                             }
@@ -333,7 +329,7 @@ Item {
                         toplevel: modelData
                         visible: workspaceId > root.workspaceGroup * root.workspacesShown
                             && workspaceId <= (root.workspaceGroup + 1) * root.workspacesShown
-                        scale: root.scale
+                        workspaceScale: root.workspaceScale
                         monitorData: sourceMonitorData ? sourceMonitorData : root.monitorData
                         widgetMonitor: root.monitorData
                         xOffset: workspaceOffsetX
@@ -422,12 +418,12 @@ Item {
                                         && windowTile.windowData
                                         && windowTile.windowData.workspace
                                         && targetWorkspace !== windowTile.windowData.workspace.id) {
-                                    Hyprland.dispatch("movetoworkspacesilent " + targetWorkspace + ", address:" + windowTile.windowData.address);
+                                    Hyprland.dispatch('hl.dsp.window.move({ workspace = ' + targetWorkspace + ', window = "address:' + windowTile.windowData.address + '", silent = true })');
                                     restoreTilePosition.restart();
                                 } else if (windowTile.windowData && windowTile.windowData.floating) {
                                     const percentageX = Math.round((windowTile.x - windowTile.workspaceOffsetX) / root.workspaceImplicitWidth * 100);
                                     const percentageY = Math.round((windowTile.y - windowTile.workspaceOffsetY) / root.workspaceImplicitHeight * 100);
-                                    Hyprland.dispatch("movewindowpixel exact " + percentageX + "% " + percentageY + "%, address:" + windowTile.windowData.address);
+                                    Hyprland.dispatch('hl.dsp.window.move({ x = "' + percentageX + '%", y = "' + percentageY + '%", exact = true, window = "address:' + windowTile.windowData.address + '" })');
                                 } else {
                                     restoreTilePosition.restart();
                                 }
@@ -450,10 +446,10 @@ Item {
 
                                 if (mouse.button === UserConfig.mouseButton(UserConfig.workspaceOverviewWindowFocusButton)) {
                                     root.closeRequested();
-                                    Hyprland.dispatch("focuswindow address:" + windowTile.windowData.address);
+                                    Hyprland.dispatch('hl.dsp.focus({ window = "address:' + windowTile.windowData.address + '" })');
                                     mouse.accepted = true;
                                 } else if (mouse.button === UserConfig.mouseButton(UserConfig.workspaceOverviewWindowCloseButton)) {
-                                    Hyprland.dispatch("closewindow address:" + windowTile.windowData.address);
+                                    Hyprland.dispatch('hl.dsp.window.close({ window = "address:' + windowTile.windowData.address + '" })');
                                     mouse.accepted = true;
                                 }
                             }

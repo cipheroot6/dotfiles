@@ -1,5 +1,5 @@
-import TideIsland 1.0
-import QtCore
+pragma ComponentBehavior: Bound
+import DynamicIslandConfig 1.0
 import QtQuick
 import QtQuick.Controls
 
@@ -13,7 +13,7 @@ Rectangle {
     property int revision: 0
     readonly property bool customCommandActive: revision >= 0 && boolValue("wallpaperCustomCommandEnabled", false)
     readonly property string customCommandSavedText: revision >= 0 ? textValue("wallpaperCustomCommand", "") : ""
-    readonly property bool supportsTideWorkspaceOverview: backend.supportsTideWorkspaceOverview()
+    readonly property bool supportsWorkspaceOverview: backend.supportsWorkspaceOverview()
 
     color: Theme.cardBgColor
     radius: 16
@@ -55,7 +55,7 @@ Rectangle {
 
         PathRow {
             title: "Wallpaper Target (Optional)"
-            description: root.supportsTideWorkspaceOverview
+            description: root.supportsWorkspaceOverview
                 ? "Stable copy used by the workspace overview; leave empty to apply the selected file directly"
                 : "Optional copy path; leave empty to apply the selected file directly"
             keyName: "wallpaperPath"
@@ -137,8 +137,8 @@ Rectangle {
 
         directoryMode: false
         onPathAccepted: function(path) {
-            if (pathRowForDialog)
-                pathRowForDialog.setPath(path)
+            if (root.pathRowForDialog)
+                root.pathRowForDialog.setPath(path)
         }
     }
 
@@ -147,8 +147,8 @@ Rectangle {
 
         directoryMode: true
         onPathAccepted: function(path) {
-            if (pathRowForDialog)
-                pathRowForDialog.setPath(path)
+            if (root.pathRowForDialog)
+                root.pathRowForDialog.setPath(path)
         }
     }
 
@@ -593,21 +593,25 @@ Rectangle {
             }
 
             delegate: ItemDelegate {
+                id: transitionItem
+                required property int index
+                required property string modelData
+
                 width: transitionTypeBox.width - 8
                 height: 34
-                highlighted: transitionTypeBox.highlightedIndex === index
+                highlighted: transitionTypeBox.highlightedIndex === transitionItem.index
 
                 background: Rectangle {
                     radius: 6
-                    color: highlighted ? Theme.controlHoverColor : "transparent"
+                    color: transitionItem.highlighted ? Theme.controlHoverColor : "transparent"
                 }
 
                 contentItem: Text {
-                    text: modelData
+                    text: transitionItem.modelData
                     color: Theme.textColor
                     font.family: Theme.textFontFamily
                     font.pixelSize: 13
-                    font.weight: transitionTypeBox.currentIndex === index ? Font.DemiBold : Font.Normal
+                    font.weight: transitionTypeBox.currentIndex === transitionItem.index ? Font.DemiBold : Font.Normal
                     verticalAlignment: Text.AlignVCenter
                     leftPadding: 8
                 }

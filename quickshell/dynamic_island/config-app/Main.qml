@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import TideIsland 1.0
+import DynamicIslandConfig 1.0
 
 ApplicationWindow {
     id: window
@@ -98,12 +98,12 @@ ApplicationWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 80
             color: Theme.textColor
-            text: tideIslandText.width > mainSplitLine.x ? "T" : "Dynamic Island"
+            text: brandTitleText.width > mainSplitLine.x ? "D" : "Dynamic Island"
             font.pixelSize: 23
             font.family: Theme.titleFontFamily
 
             TextMetrics {
-                id: tideIslandText
+                id: brandTitleText
                 font: islandButton.font
                 text: "Dynamic Island"
             }
@@ -115,7 +115,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 onEntered: title.color = Theme.selectedColor
                 onExited: title.color = Theme.textColor
-                onClicked: Qt.openUrlExternally("https://github.com/enhaoswen/Dynamic Island")
+                onClicked: Qt.openUrlExternally("https://github.com/enhaoswen/Tide-Island")
             }
         }
 
@@ -123,7 +123,7 @@ ApplicationWindow {
             id: islandButton
             anchors.horizontalCenter: parent.horizontalCenter
             y: 210
-            color: currentPage === 1 ? Theme.selectedColor : Theme.textColor
+            color: window.currentPage === 1 ? Theme.selectedColor : Theme.textColor
             text: islandButtonText.width > mainSplitLine.x ? "G" : "General"
             font.family: Theme.titleFontFamily
             font.pixelSize: 23
@@ -140,7 +140,7 @@ ApplicationWindow {
                 anchors.fill:parent
 
                 onClicked: {
-                    selectPage(1)
+                    window.selectPage(1)
                 }
             }
         }
@@ -149,7 +149,7 @@ ApplicationWindow {
             id: wallpaperButton
             anchors.horizontalCenter: parent.horizontalCenter
             y: 265
-            color: currentPage === 2 ? Theme.selectedColor : Theme.textColor
+            color: window.currentPage === 2 ? Theme.selectedColor : Theme.textColor
             text: wallpaperButtonText.width > mainSplitLine.x ? "W" : "Wallpaper"
             font.family: Theme.titleFontFamily
             font.pixelSize: 23
@@ -166,7 +166,7 @@ ApplicationWindow {
                 anchors.fill:parent
 
                 onClicked: {
-                    selectPage(2)
+                    window.selectPage(2)
                 }
             }
         }
@@ -175,7 +175,7 @@ ApplicationWindow {
             id: fontButton
             anchors.horizontalCenter: parent.horizontalCenter
             y: 320
-            color: currentPage === 3 ? Theme.selectedColor : Theme.textColor
+            color: window.currentPage === 3 ? Theme.selectedColor : Theme.textColor
             text: fontButtonText.width > mainSplitLine.x ? "F" : "Font"
             font.family: Theme.titleFontFamily
             font.pixelSize: 23
@@ -192,7 +192,7 @@ ApplicationWindow {
                 anchors.fill:parent
 
                 onClicked: {
-                    selectPage(3)
+                    window.selectPage(3)
                 }
             }
         }
@@ -201,7 +201,7 @@ ApplicationWindow {
             id: shortcutButton
             anchors.horizontalCenter: parent.horizontalCenter
             y: 375
-            color: currentPage === 4 ? Theme.selectedColor : Theme.textColor
+            color: window.currentPage === 4 ? Theme.selectedColor : Theme.textColor
             text: shortcutButtonText.width > mainSplitLine.x ? "S" : "Shortcut"
             font.family: Theme.titleFontFamily
             font.pixelSize: 23
@@ -218,7 +218,7 @@ ApplicationWindow {
                 anchors.fill:parent
 
                 onClicked: {
-                    selectPage(4)
+                    window.selectPage(4)
                 }
             }
         }
@@ -227,7 +227,7 @@ ApplicationWindow {
             id: interactionButton
             anchors.horizontalCenter: parent.horizontalCenter
             y: 430
-            color: currentPage === 5 ? Theme.selectedColor : Theme.textColor
+            color: window.currentPage === 5 ? Theme.selectedColor : Theme.textColor
             text: interactionButtonText.width > mainSplitLine.x ? "I" : "Interaction"
             font.family: Theme.titleFontFamily
             font.pixelSize: 23
@@ -244,7 +244,7 @@ ApplicationWindow {
                 anchors.fill:parent
 
                 onClicked: {
-                    selectPage(5)
+                    window.selectPage(5)
                 }
             }
         }
