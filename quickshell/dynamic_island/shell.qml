@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Services.Notifications
 import "qml/core"
 import "qml/productivity"
 
@@ -512,6 +513,19 @@ Scope {
         function toggleFileShelf() { shellRoot.dispatchIslandAction("toggleFileShelf"); }
     }
 
+
+    NotificationServer {
+        bodySupported: true
+        actionsSupported: false
+        imageSupported: false
+        onNotification: (notification) => {
+            notification.tracked = false;
+            shellRoot.forEachWindow((w) => {
+                if (w && w.showNotification)
+                    w.showNotification(notification.appName || "Notification", notification.summary || "", notification.body || "");
+            });
+        }
+    }
 
     Variants {
         id: panelVariants

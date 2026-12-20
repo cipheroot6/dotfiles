@@ -53,7 +53,7 @@ Item {
     readonly property var bluetoothPairingAgent: BluetoothPairingAgent
 
     property string powerProfileName: "performance"
-    property var powerProfileChoices: ["performance", "power-saver"]
+    property var powerProfileChoices: ["performance", "power-saver", "ultra-saver"]
     property bool nightLightActive: false
     property bool localScreenRecActive: false
     readonly property bool isScreenRecording: SystemServices.screenRecordingActive || localScreenRecActive
@@ -602,23 +602,44 @@ Item {
     }
 
     function refreshSystemToggles() {
-        powerProfileGetter.exec(["sh", "-c", "if command -v powerprofilesctl >/dev/null 2>&1; then powerprofilesctl get; elif [ -r /sys/firmware/acpi/platform_profile ]; then cat /sys/firmware/acpi/platform_profile; fi"]);
+        powerProfileGetter.exec(["sh", "-c", "if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-saver.active\" ]; then echo ultra-saver; elif [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-perf.active\" ]; then echo performance; elif command -v powerprofilesctl >/dev/null 2>&1; then powerprofilesctl get; elif [ -r /sys/firmware/acpi/platform_profile ]; then cat /sys/firmware/acpi/platform_profile; fi"]);
         nightLightGetter.exec(["sh", "-c", "hyprctl getoption decoration:screen_shader 2>/dev/null | grep -q nightlight.glsl && echo on || echo off"]);
         screenRecGetter.exec(["sh", "-c", "(pgrep -x wl-screenrec >/dev/null 2>&1 || pgrep -x wf-recorder >/dev/null 2>&1) && echo on || echo off"]);
     }
 
-    function cyclePowerProfile() {
-        const choices = powerProfileChoices && powerProfileChoices.length > 0 ? powerProfileChoices : ["performance", "power-saver"];
-        const idx = choices.indexOf(powerProfileName);
-        const next = choices[(idx + 1) % choices.length];
+    function setPowerProfile(next) {
         const acpiNext = next === "power-saver" ? "quiet" : next;
         powerProfileName = next;
+        if (next === "ultra-saver") {
+            powerProfileSetter.exec(["sh", "-c",
+                "if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-perf.active\" ]; then ULTRA_PERF_GUI=1 \"$HOME/.local/bin/ultra-perf\" off >/dev/null 2>&1 || true; fi; " +
+                "ULTRA_SAVER_GUI=1 \"$HOME/.local/bin/ultra-saver\" on >/dev/null 2>&1 || true"
+            ]);
+            return;
+        }
+        if (next === "performance") {
+            powerProfileSetter.exec(["sh", "-c",
+                "if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-saver.active\" ]; then ULTRA_SAVER_GUI=1 \"$HOME/.local/bin/ultra-saver\" off >/dev/null 2>&1 || true; fi; " +
+                "ULTRA_PERF_GUI=1 \"$HOME/.local/bin/ultra-perf\" on >/dev/null 2>&1 || true"
+            ]);
+            return;
+        }
+        const restorePrefix =
+            "if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-saver.active\" ]; then ULTRA_SAVER_GUI=1 \"$HOME/.local/bin/ultra-saver\" off >/dev/null 2>&1 || true; fi; " +
+            "if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-perf.active\" ]; then ULTRA_PERF_GUI=1 \"$HOME/.local/bin/ultra-perf\" off >/dev/null 2>&1 || true; fi; ";
         powerProfileSetter.exec(["sh", "-c",
+            restorePrefix +
             "if command -v powerprofilesctl >/dev/null 2>&1; then powerprofilesctl set " + next + "; " +
             "elif [ -w /sys/firmware/acpi/platform_profile ]; then echo " + acpiNext + " > /sys/firmware/acpi/platform_profile; " +
             "elif sudo -n sh -c 'echo " + acpiNext + " > /sys/firmware/acpi/platform_profile' 2>/dev/null; then true; " +
             "else notify-send 'Power Profile' 'Install power-profiles-daemon or allow write access to /sys/firmware/acpi/platform_profile' 2>/dev/null || true; fi"
         ]);
+    }
+
+    function cyclePowerProfile() {
+        const choices = powerProfileChoices && powerProfileChoices.length > 0 ? powerProfileChoices : ["performance", "power-saver", "ultra-saver"];
+        const idx = choices.indexOf(powerProfileName);
+        setPowerProfile(choices[(idx + 1) % choices.length]);
     }
 
     function toggleNightLight() {
@@ -1229,70 +1250,79 @@ Item {
             }
         }
 
-        // ── Utility toggles (Power Profile, Screen Rec, Night Light) ─────────
+        // ── Power Profiles (3 separate buttons) ───────────────────────────────
         Row {
-            id: utilityRow
+            id: powerProfileRow
             width: parent.width
-            height: 62
+            height: 44
             spacing: 8
 
-            // Power Profile
-            Rectangle {
-                id: powerProfileCard
-                width: (utilityRow.width - utilityRow.spacing * 2) / 3
-                height: utilityRow.height
-                radius: 18
-                color: powerProfileMouse.containsMouse ? controlCenter.moduleHover : controlCenter.moduleColor
-                border.width: 1
-                border.color: controlCenter.powerProfileName === "performance" ? "#55ffffff" : "#26ffffff"
+            Repeater {
+                model: [
+                    { id: "performance", label: "Performance", icon: "󰓅" },
+                    { id: "power-saver", label: "Battery Saver", icon: "󰌪" },
+                    { id: "ultra-saver", label: "Ultra Saver", icon: "󰁺" }
+                ]
 
-                Behavior on color { ColorAnimation { duration: 120 } }
+                delegate: Rectangle {
+                    id: profileBtn
+                    required property var modelData
+                    readonly property bool isActive: controlCenter.powerProfileName === modelData.id
+                    width: (powerProfileRow.width - powerProfileRow.spacing * 2) / 3
+                    height: powerProfileRow.height
+                    radius: 15
+                    color: isActive
+                        ? "#34ffffff"
+                        : (profileMouse.containsMouse ? controlCenter.moduleHover : controlCenter.moduleColor)
+                    border.width: 1
+                    border.color: isActive ? "#88ffffff" : "#26ffffff"
 
-                MouseArea {
-                    id: powerProfileMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: controlCenter.cyclePowerProfile()
-                }
+                    Behavior on color { ColorAnimation { duration: 120 } }
 
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 3
-                    width: parent.width - 14
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: controlCenter.powerProfileName === "performance" ? "󰓅" : (controlCenter.powerProfileName === "power-saver" || controlCenter.powerProfileName === "quiet" || controlCenter.powerProfileName === "cool" ? "󰌪" : "󰾅")
-                        color: controlCenter.textPrimary
-                        font.pixelSize: 16
-                        font.family: controlCenter.iconFontFamily
+                    MouseArea {
+                        id: profileMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: controlCenter.setPowerProfile(profileBtn.modelData.id)
                     }
 
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Power"
-                        color: controlCenter.textPrimary
-                        font.pixelSize: 11
-                        font.family: controlCenter.textFontFamily
-                        font.weight: Font.DemiBold
-                    }
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 6
 
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: controlCenter.powerProfileName === "power-saver" ? "Battery Saver" : (controlCenter.powerProfileName.charAt(0).toUpperCase() + controlCenter.powerProfileName.slice(1))
-                        color: controlCenter.textSecondary
-                        font.pixelSize: 10
-                        font.family: controlCenter.textFontFamily
-                        elide: Text.ElideRight
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: profileBtn.modelData.icon
+                            color: profileBtn.isActive ? StyleTokens.white : "#d4d4d8"
+                            font.pixelSize: 14
+                            font.family: controlCenter.iconFontFamily
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: profileBtn.modelData.label
+                            color: profileBtn.isActive ? StyleTokens.white : controlCenter.textSecondary
+                            font.pixelSize: 11
+                            font.family: controlCenter.textFontFamily
+                            font.weight: profileBtn.isActive ? Font.DemiBold : Font.Medium
+                        }
                     }
                 }
             }
+        }
+
+        // ── Utility toggles (Screen Rec, Night Light) ─────────────────────────
+        Row {
+            id: utilityRow
+            width: parent.width
+            height: 54
+            spacing: 8
 
             // Screen Recording
             Rectangle {
                 id: screenRecCard
-                width: (utilityRow.width - utilityRow.spacing * 2) / 3
+                width: (utilityRow.width - utilityRow.spacing) / 2
                 height: utilityRow.height
                 radius: 18
                 color: controlCenter.isScreenRecording
@@ -1346,7 +1376,7 @@ Item {
             // Night Light
             Rectangle {
                 id: nightLightCard
-                width: (utilityRow.width - utilityRow.spacing * 2) / 3
+                width: (utilityRow.width - utilityRow.spacing) / 2
                 height: utilityRow.height
                 radius: 18
                 color: controlCenter.nightLightActive
@@ -1410,7 +1440,7 @@ Item {
                     id: actionDelegate
                     required property var modelData
                     required property int index
-                    width:  (actionRow.width - 24) / 4
+                    width:  (actionRow.width - actionRow.spacing * (UserConfig.controlCenterActions.length - 1)) / Math.max(1, UserConfig.controlCenterActions.length)
                     height: 44
                     radius: 14
                     color: btnMouse.containsMouse ? "#28ffffff" : "#16ffffff"

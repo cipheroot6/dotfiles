@@ -157,10 +157,10 @@ Item {
         id: timeTextItem
         x: (root.timeClampedProgress > 0 && root.activeLyricText.trim() !== "")
             ? root.timeX
-            : (UserConfig.petEnabled ? 58 : (root.bothRunning ? 56 : (root.persistentRingActive ? 16 : (parent.width - implicitWidth) / 2)))
+            : (UserConfig.petEnabled ? 58 : (root.bothRunning ? 56 : (root.persistentRingActive ? 16 : root.leftContentPadding)))
         width: (root.timeClampedProgress > 0 && root.activeLyricText.trim() !== "")
             ? root.textWidth
-            : (UserConfig.petEnabled ? (parent.width - 58 - 16) : implicitWidth)
+            : (UserConfig.petEnabled ? (parent.width - 58 - 16) : root.textWidth)
         anchors.verticalCenter: parent.verticalCenter
         text: root.timeText
         color: StyleTokens.white

@@ -69,17 +69,14 @@ QtObject {
         "button_4": scriptDir + "/powermenu"
     })
     property var controlCenterActions: ([{
-        "icon": "󰅍",
-        "command": "__clipboard__"
+        "icon": "󰹑",
+        "command": "$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/screenshot/settings.qml"
     }, {
         "icon": "󰕾",
         "command": "__volume_mixer__"
     }, {
         "icon": "󰄬",
         "command": "__todo__"
-    }, {
-        "icon": "󰔛",
-        "command": "__pomodoro__"
     }])
     property var controlCenterIcons: ({
         "charging": "",

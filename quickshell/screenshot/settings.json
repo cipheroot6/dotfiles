@@ -1,0 +1,14 @@
+{
+  "mode": "region",
+  "action": "save",
+  "folder": "",
+  "filename": "Screenshot_%Y-%m-%d_%H-%M-%S",
+  "colorFormat": "hex",
+  "ocrLanguages": [
+    "eng"
+  ],
+  "dim": 60,
+  "guides": true,
+  "hints": true,
+  "animations": true
+}

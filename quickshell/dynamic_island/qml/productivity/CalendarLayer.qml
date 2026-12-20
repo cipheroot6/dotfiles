@@ -12,7 +12,7 @@ Item {
     Timer {
         id: todayUpdater
         interval: 60000 // update every minute
-        running: true
+        running: calendarPanel.visible
         repeat: true
         triggeredOnStart: true
         onTriggered: {

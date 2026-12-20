@@ -1,6 +1,7 @@
 import QtQml
 import QtQuick
 import IslandBackend
+import Quickshell
 import Quickshell.Io
 
 Item {
@@ -380,7 +381,7 @@ Item {
 
     Process {
         id: systemStatsSnapshot
-        command: ["sh", "-lc", "awk 'NR == 1 { print \"cpu\", $2, $3, $4, $5, $6, $7, $8, $9, $10 } $1 == \"MemTotal:\" { total = $2 } $1 == \"MemAvailable:\" { available = $2 } END { print \"mem\", total, available }' /proc/stat /proc/meminfo; df -kP / | awk 'NR==2 {print \"disk\", $2, $4}'; t=\"\"; for d in /sys/class/hwmon/hwmon*; do case $(cat \"$d/name\" 2>/dev/null) in coretemp|k10temp|zenpower|acpitz) [ -r \"$d/temp1_input\" ] && t=\"$d/temp1_input\" && break;; esac; done; if [ -z \"$t\" ]; then for z in /sys/class/thermal/thermal_zone*; do case $(cat \"$z/type\" 2>/dev/null) in x86_pkg_temp|TCPU|acpitz) [ -r \"$z/temp\" ] && t=\"$z/temp\" && break;; esac; done; fi; [ -n \"$t\" ] && awk '{print \"temp\", $1/1000}' \"$t\"; for f in /sys/class/hwmon/hwmon*/fan*_input; do [ -r \"$f\" ] || continue; rpm=$(cat \"$f\" 2>/dev/null); [ -n \"$rpm\" ] || continue; max_f=\"${f%_input}_max\"; max_rpm=0; [ -r \"$max_f\" ] && max_rpm=$(cat \"$max_f\" 2>/dev/null); echo \"fan $rpm ${max_rpm:-0}\"; break; done; if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 | awk -F', *' '{if(NF>=2) printf \"gpu %s %s\\n\", $1, $2}'; else gt=\"\"; for d in /sys/class/hwmon/hwmon*; do case $(cat \"$d/name\" 2>/dev/null) in amdgpu|xe|nouveau|i915) [ -r \"$d/temp1_input\" ] && gt=$(awk '{print $1/1000}' \"$d/temp1_input\") && break;; esac; done; [ -n \"$gt\" ] && echo \"gpu_temp $gt\"; gbusy=$(ls /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | head -n1); if [ -n \"$gbusy\" ] && [ -r \"$gbusy\" ]; then echo \"gpu $(cat \"$gbusy\")\"; else rc6=$(ls /sys/class/drm/card*/gt/gt0/rc6_residency_ms 2>/dev/null | head -n1); if [ -n \"$rc6\" ] && [ -r \"$rc6\" ]; then cdir=${rc6%/gt/gt0/rc6_residency_ms}; gfreq=0; [ -r \"$cdir/gt_cur_freq_mhz\" ] && gfreq=$(cat \"$cdir/gt_cur_freq_mhz\" 2>/dev/null); echo \"gpu_rc6 $(cat \"$rc6\") $(date +%s%3N) ${gfreq:-0}\"; fi; fi; fi; psys=$(grep -l '^psys$' /sys/class/powercap/intel-rapl:*/name 2>/dev/null | head -n1); if [ -n \"$psys\" ] && [ -r \"${psys%/*}/energy_uj\" ]; then echo \"psys $(cat \"${psys%/*}/energy_uj\") $(date +%s%3N)\"; fi; for b in /sys/class/power_supply/BAT*; do [ -d \"$b\" ] || continue; st=$(cat \"$b/status\" 2>/dev/null); ac=$(grep -h '^1$' /sys/class/power_supply/AC*/online /sys/class/power_supply/ucsi-source-psy-*/online 2>/dev/null | head -n1); bw=\"0.00\"; if [ -r \"$b/power_now\" ]; then bw=$(awk '{w=$1/1000000; if(w<0)w=-w; printf \"%.2f\", w}' \"$b/power_now\"); elif [ -r \"$b/current_now\" ] && [ -r \"$b/voltage_now\" ]; then bw=$(awk 'NR==FNR{c=$1; next} {w=(c*$1)/1000000000000; if(w<0)w=-w; printf \"%.2f\", w}' \"$b/current_now\" \"$b/voltage_now\"); fi; echo \"bat $bw ${st:-Unknown} ${ac:-0}\"; break; done; cat /proc/loadavg | awk '{print \"proc\", $4}'; cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null | awk '{sum+=$1; count++} END {if (count > 0) { printf \"freq %.2f\\n\", sum/count/1000000 } else { exit 1 }}' || awk '/cpu MHz/ {sum+=$4; count++} END {if (count > 0) printf \"freq %.2f\\n\", sum/count/1000}' /proc/cpuinfo"]
+        command: ["sh", "-c", "awk 'NR == 1 { print \"cpu\", $2, $3, $4, $5, $6, $7, $8, $9, $10 } $1 == \"MemTotal:\" { total = $2 } $1 == \"MemAvailable:\" { available = $2 } END { print \"mem\", total, available }' /proc/stat /proc/meminfo; df -kP / | awk 'NR==2 {print \"disk\", $2, $4}'; t=\"\"; for d in /sys/class/hwmon/hwmon*; do case $(cat \"$d/name\" 2>/dev/null) in coretemp|k10temp|zenpower|acpitz) [ -r \"$d/temp1_input\" ] && t=\"$d/temp1_input\" && break;; esac; done; if [ -z \"$t\" ]; then for z in /sys/class/thermal/thermal_zone*; do case $(cat \"$z/type\" 2>/dev/null) in x86_pkg_temp|TCPU|acpitz) [ -r \"$z/temp\" ] && t=\"$z/temp\" && break;; esac; done; fi; [ -n \"$t\" ] && awk '{print \"temp\", $1/1000}' \"$t\"; for f in /sys/class/hwmon/hwmon*/fan*_input; do [ -r \"$f\" ] || continue; rpm=$(cat \"$f\" 2>/dev/null); [ -n \"$rpm\" ] || continue; max_f=\"${f%_input}_max\"; max_rpm=0; [ -r \"$max_f\" ] && max_rpm=$(cat \"$max_f\" 2>/dev/null); echo \"fan $rpm ${max_rpm:-0}\"; break; done; if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 | awk -F', *' '{if(NF>=2) printf \"gpu %s %s\\n\", $1, $2}'; else gt=\"\"; for d in /sys/class/hwmon/hwmon*; do case $(cat \"$d/name\" 2>/dev/null) in amdgpu|xe|nouveau|i915) [ -r \"$d/temp1_input\" ] && gt=$(awk '{print $1/1000}' \"$d/temp1_input\") && break;; esac; done; [ -n \"$gt\" ] && echo \"gpu_temp $gt\"; gbusy=$(ls /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | head -n1); if [ -n \"$gbusy\" ] && [ -r \"$gbusy\" ]; then echo \"gpu $(cat \"$gbusy\")\"; else rc6=$(ls /sys/class/drm/card*/gt/gt0/rc6_residency_ms 2>/dev/null | head -n1); if [ -n \"$rc6\" ] && [ -r \"$rc6\" ]; then cdir=${rc6%/gt/gt0/rc6_residency_ms}; gfreq=0; [ -r \"$cdir/gt_cur_freq_mhz\" ] && gfreq=$(cat \"$cdir/gt_cur_freq_mhz\" 2>/dev/null); echo \"gpu_rc6 $(cat \"$rc6\") $(date +%s%3N) ${gfreq:-0}\"; fi; fi; fi; psys=$(grep -l '^psys$' /sys/class/powercap/intel-rapl:*/name 2>/dev/null | head -n1); if [ -n \"$psys\" ] && [ -r \"${psys%/*}/energy_uj\" ]; then echo \"psys $(cat \"${psys%/*}/energy_uj\") $(date +%s%3N)\"; fi; for b in /sys/class/power_supply/BAT*; do [ -d \"$b\" ] || continue; st=$(cat \"$b/status\" 2>/dev/null); ac=$(grep -h '^1$' /sys/class/power_supply/AC*/online /sys/class/power_supply/ucsi-source-psy-*/online 2>/dev/null | head -n1); bw=\"0.00\"; if [ -r \"$b/power_now\" ]; then bw=$(awk '{w=$1/1000000; if(w<0)w=-w; printf \"%.2f\", w}' \"$b/power_now\"); elif [ -r \"$b/current_now\" ] && [ -r \"$b/voltage_now\" ]; then bw=$(awk 'NR==FNR{c=$1; next} {w=(c*$1)/1000000000000; if(w<0)w=-w; printf \"%.2f\", w}' \"$b/current_now\" \"$b/voltage_now\"); fi; echo \"bat $bw ${st:-Unknown} ${ac:-0}\"; break; done; cat /proc/loadavg | awk '{print \"proc\", $4}'; cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null | awk '{sum+=$1; count++} END {if (count > 0) { printf \"freq %.2f\\n\", sum/count/1000000 } else { exit 1 }}' || awk '/cpu MHz/ {sum+=$4; count++} END {if (count > 0) printf \"freq %.2f\\n\", sum/count/1000}' /proc/cpuinfo"]
 
         stdout: StdioCollector {
             waitForEnd: true
@@ -388,11 +389,28 @@ Item {
         }
     }
 
+    property real _lastSharedStatsMs: 0
+
+    // Shared stats feed written by quickbar's single 10s master timer (0 extra spawns)
+    FileView {
+        id: sharedStatsFile
+        path: (typeof Quickshell !== "undefined" ? Quickshell.env("HOME") : "") + "/.local/state/quickshell/system-stats.txt"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            if (!root.usesSystemStatsModule || !root.statsActive)
+                return;
+            root._lastSharedStatsMs = Date.now();
+            root.applySystemStatsOutput(text());
+        }
+    }
+
     Timer {
         id: systemStatsPollTimer
-        interval: root.statsHovered ? 1000 : 3000
+        interval: root.statsHovered ? 3000 : 10000
         repeat: true
-        running: root.usesSystemStatsModule && root.statsActive
+        running: root.usesSystemStatsModule && root.statsActive && (root.statsHovered || (Date.now() - root._lastSharedStatsMs) > 15000)
         triggeredOnStart: true
         onTriggered: {
             if (!systemStatsSnapshot.running)
@@ -413,7 +431,7 @@ Item {
     Process {
         id: cavaMonitor
         running: root.usesCavaModule && root.statsActive
-        command: ["sh", "-lc", "exec cava -p /dev/stdin <<'EOF'\n[general]\nframerate = 60\nbars = 8\nautosens = 1\n[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\nascii_max_range = 7\nchannels = mono\nEOF"]
+        command: ["sh", "-c", "exec cava -p /dev/stdin <<'EOF'\n[general]\nframerate = 30\nbars = 8\nautosens = 1\n[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\nascii_max_range = 7\nchannels = mono\nEOF"]
         onExited: {
             if (root.usesCavaModule && root.statsActive)
                 cavaRestartTimer.restart();

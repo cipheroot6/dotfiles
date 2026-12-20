@@ -2,10 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-
 
 PanelWindow {
     id: root
@@ -14,7 +14,12 @@ PanelWindow {
 
     function toggle() {
         popupVisible = !popupVisible;
-        if (popupVisible) todoModel.reload();
+        if (popupVisible) {
+            addingCategory = false;
+            addingTask = false;
+            editingIndex = -1;
+            todoStore.reload();
+        }
     }
 
     anchors { top: true; left: true; right: true; bottom: root.popupVisible }
@@ -24,92 +29,210 @@ PanelWindow {
         ? WlrKeyboardFocus.OnDemand
         : WlrKeyboardFocus.None
 
-    implicitHeight: popupVisible ? Math.min(cardContent.implicitHeight + 68, screen.height / 2) : 0
+    implicitHeight: popupVisible ? Math.min(cardContent.implicitHeight + 80, screen.height * 0.72) : 0
     color: "transparent"
 
     Behavior on implicitHeight {
-        NumberAnimation { duration: 300; easing.type: Easing.OutQuint }
+        NumberAnimation { duration: 260; easing.type: Easing.OutQuint }
     }
 
-    readonly property color clrBase:    "#1e1e2e"
-    readonly property color clrSurface: "#313244"
-    readonly property color clrOverlay: "#6c7086"
-    readonly property color clrText:    "#cdd6f4"
-    readonly property color clrSubtext: "#a6adc8"
-    readonly property color clrMauve:   "#cba6f7"
-    readonly property color clrGreen:   "#a6e3a1"
-    readonly property string fontFamily: "JetBrainsMono Nerd Font"
-    readonly property string todoPath: Quickshell.env("HOME") + "/.local/share/todo.md"
+    // Monochrome frosted-glass palette matching current rice
+    readonly property color clrBg:       "#c810121a"
+    readonly property color clrRowBg:    "#12ffffff"
+    readonly property color clrRowHover: "#1cffffff"
+    readonly property color clrSurface:  "#18ffffff"
+    readonly property color clrBorder:   "#24e6eaf2"
+    readonly property color clrText:     "#e6eaf2"
+    readonly property color clrMuted:    "#9ca3b8"
+    readonly property color clrAccent:   "#ffffff"
+    readonly property color clrOnAccent: "#10121a"
+    readonly property color clrDanger:   "#f38ba8"
+    readonly property string fontFamily: "JetBrainsMono Nerd Font Propo"
+    readonly property string todoPath:   Quickshell.env("HOME") + "/.local/share/todo.md"
 
-    // ── File processes ────────────────────────────────────────────────────────
+    // ── State ─────────────────────────────────────────────────────────────────
+    property var categories: [{ name: "General", items: [] }]
+    property int currentCatIdx: 0
+    property bool addingCategory: false
+    property bool addingTask: false
+    property int editingIndex: -1
+
+    readonly property string currentCatName: (categories.length > 0 && currentCatIdx >= 0 && currentCatIdx < categories.length)
+        ? categories[currentCatIdx].name : "General"
+
+    ListModel { id: itemModel }
+
+    // ── File I/O (preserves existing ~/.local/share/todo.md format) ───────────
+    Process { id: fileEnsure }
+    Process { id: rewriteWriter }
+
     Process {
         id: fileReader
         stdout: StdioCollector {
             waitForEnd: true
-            onStreamFinished: {
-                itemModel.clear();
-                const cleanText = text.replace(/\\n/g, "\n");
-                const lines = cleanText.split("\n");
-                for (const line of lines) {
-                    const m = line.match(/^-\s\[\s\]\s(.+)$/);
-                    if (m) itemModel.append({ itemText: m[1].trim() });
-                }
-            }
+            onStreamFinished: todoStore.parseMarkdown(text)
         }
     }
-    Process { id: appendWriter }
-    Process { id: removeWriter }
-    Process { id: rewriteWriter }
 
     Component.onCompleted: {
-        fileEnsure.exec(["sh", "-c",
-            'mkdir -p "$(dirname "$0")" && touch "$0"', root.todoPath]);
+        fileEnsure.exec(["sh", "-c", 'mkdir -p "$(dirname "$0")" && touch "$0"', root.todoPath]);
     }
-    Process { id: fileEnsure }
-
-    // ── ListModel (real Qt model — transitions work properly) ─────────────────
-    ListModel { id: itemModel }
 
     QtObject {
-        id: todoModel
+        id: todoStore
 
         function reload() {
             fileReader.exec(["cat", root.todoPath]);
         }
 
-        function add(text) {
-            const t = text.trim();
-            if (!t) return;
-            itemModel.append({ itemText: t });
-            appendWriter.exec(["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', root.todoPath, "- [ ] " + t]);
-            scrollTimer.start();
+        function parseMarkdown(raw) {
+            const lines = String(raw || "").split(/\r?\n/);
+            const cats = [];
+            let cur = null;
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                const hm = line.match(/^#\s+(.+)$/);
+                if (hm) {
+                    cur = { name: hm[1].trim(), items: [] };
+                    cats.push(cur);
+                    continue;
+                }
+                const tm = line.match(/^-\s\[(.)\]\s(.+)$/);
+                if (tm) {
+                    if (!cur) {
+                        cur = { name: "General", items: [] };
+                        cats.push(cur);
+                    }
+                    cur.items.push({
+                        itemText: tm[2].trim(),
+                        done: tm[1].toLowerCase() === "x"
+                    });
+                }
+            }
+
+            if (cats.length === 0) {
+                cats.push({ name: "General", items: [] });
+            }
+
+            root.categories = cats;
+            if (root.currentCatIdx >= cats.length) root.currentCatIdx = 0;
+            syncModel();
         }
 
-        function remove(index) {
-            itemModel.remove(index);
-            saveAll();
+        function syncModel() {
+            itemModel.clear();
+            const cat = root.categories[root.currentCatIdx];
+            if (!cat) return;
+            for (let i = 0; i < cat.items.length; i++) {
+                itemModel.append({
+                    itemText: cat.items[i].itemText,
+                    done: !!cat.items[i].done
+                });
+            }
         }
 
-        function move(from, to) {
-            if (from === to) return;
-            itemModel.move(from, to, 1);
+        function commitCurrentModel() {
+            const next = root.categories.slice();
+            const items = [];
+            for (let i = 0; i < itemModel.count; i++) {
+                const row = itemModel.get(i);
+                items.push({ itemText: row.itemText, done: !!row.done });
+            }
+            next[root.currentCatIdx] = { name: next[root.currentCatIdx].name, items: items };
+            root.categories = next;
             saveAll();
         }
 
         function saveAll() {
             let lines = [];
-            for (let i = 0; i < itemModel.count; i++) {
-                lines.push("- [ ] " + itemModel.get(i).itemText);
+            for (let c = 0; c < root.categories.length; c++) {
+                const cat = root.categories[c];
+                lines.push("# " + cat.name);
+                for (let i = 0; i < cat.items.length; i++) {
+                    const mark = cat.items[i].done ? "x" : " ";
+                    lines.push("- [" + mark + "] " + cat.items[i].itemText);
+                }
+                if (c < root.categories.length - 1) lines.push("");
             }
-            if (lines.length === 0) {
-                rewriteWriter.exec(["sh", "-c", '> "$0"', root.todoPath]);
-            } else {
-                rewriteWriter.exec(["sh", "-c", 'printf "%s\\n" "$@" > "$0"', root.todoPath, ...lines]);
+            const content = lines.join("\n") + (lines.length > 0 ? "\n" : "");
+            rewriteWriter.exec(["sh", "-c", 'printf "%s" "$1" > "$0"', root.todoPath, content]);
+        }
+
+        function selectCategory(idx) {
+            if (idx < 0 || idx >= root.categories.length) return;
+            root.editingIndex = -1;
+            root.addingTask = false;
+            root.currentCatIdx = idx;
+            syncModel();
+        }
+
+        function addCategory(name) {
+            const n = String(name || "").trim();
+            if (!n) return;
+            const next = root.categories.slice();
+            next.push({ name: n, items: [] });
+            root.categories = next;
+            root.currentCatIdx = next.length - 1;
+            root.addingCategory = false;
+            syncModel();
+            saveAll();
+        }
+
+        function deleteCurrentCategory() {
+            if (root.categories.length <= 1) {
+                // Keep at least one tab, just clear its items
+                itemModel.clear();
+                commitCurrentModel();
+                return;
             }
+            const next = root.categories.slice();
+            next.splice(root.currentCatIdx, 1);
+            root.categories = next;
+            root.currentCatIdx = Math.max(0, Math.min(root.currentCatIdx, next.length - 1));
+            root.editingIndex = -1;
+            syncModel();
+            saveAll();
+        }
+
+        function addTask(text) {
+            const t = String(text || "").trim();
+            if (!t) return;
+            itemModel.append({ itemText: t, done: false });
+            commitCurrentModel();
+            scrollTimer.start();
+        }
+
+        function toggleDone(index) {
+            if (index < 0 || index >= itemModel.count) return;
+            itemModel.setProperty(index, "done", !itemModel.get(index).done);
+            commitCurrentModel();
+        }
+
+        function editTask(index, newText) {
+            const t = String(newText || "").trim();
+            if (index >= 0 && index < itemModel.count && t) {
+                itemModel.setProperty(index, "itemText", t);
+                commitCurrentModel();
+            }
+            root.editingIndex = -1;
+        }
+
+        function removeTask(index) {
+            if (index < 0 || index >= itemModel.count) return;
+            itemModel.remove(index);
+            root.editingIndex = -1;
+            commitCurrentModel();
+        }
+
+        function moveTask(from, to) {
+            if (from === to || from < 0 || to < 0) return;
+            itemModel.move(from, to, 1);
+            commitCurrentModel();
         }
     }
 
-    // ── Dismiss on outside click ──────────────────────────────────────────────
+    // Dismiss on outside click
     MouseArea {
         anchors.fill: parent
         enabled: root.popupVisible
@@ -117,169 +240,405 @@ PanelWindow {
         z: -1
     }
 
-    // ── Scroll-to-bottom timer ────────────────────────────────────────────────
     Timer {
         id: scrollTimer
         interval: 60; repeat: false
         onTriggered: listView.positionViewAtEnd()
     }
 
-    // ── Card ──────────────────────────────────────────────────────────────────
+    // ── Main Card ─────────────────────────────────────────────────────────────
     Item {
         id: cardWrapper
         anchors.top: parent.top
-        anchors.topMargin: 32
+        anchors.topMargin: 40
         anchors.horizontalCenter: parent.horizontalCenter
-        width: 320
-        height: Math.min(cardContent.implicitHeight + 24, root.screen.height / 2 - 36)
+        width: 620
+        height: Math.min(cardContent.implicitHeight + 32, root.screen.height * 0.65)
 
         opacity: root.popupVisible ? 1.0 : 0.0
-        scale:   root.popupVisible ? 1.0 : 0.93
+        scale:   root.popupVisible ? 1.0 : 0.94
         transformOrigin: Item.Top
 
-        Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-        Behavior on scale   { NumberAnimation { duration: 300; easing.type: Easing.OutQuint } }
+        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on scale   { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
 
         Rectangle {
-            anchors.fill: parent; radius: 20
-            color: root.clrBase
-            border.color: Qt.rgba(1,1,1,0.07); border.width: 1
+            anchors.fill: parent
+            radius: 18
+            color: root.clrBg
+            border.color: root.clrBorder
+            border.width: 1
         }
 
-        // Prevent click propagation to parent dismiss MouseArea
+        // Absorb inside clicks
         MouseArea {
             anchors.fill: parent
             onPressed: (mouse) => { mouse.accepted = true; }
         }
 
-        Column {
+        ColumnLayout {
             id: cardContent
-            anchors { top:parent.top; left:parent.left; right:parent.right; margins:16; topMargin:16 }
-            spacing: 10
+            anchors {
+                top: parent.top
+                left: parent.left
+                right: parent.right
+                margins: 16
+            }
+            spacing: 12
 
-            // header
-            Row {
-                width: parent.width; spacing: 6
-                Text {
-                    text:"󰄬"; color:root.clrMauve
-                    font.pixelSize:14; font.family:root.fontFamily
-                    anchors.verticalCenter:parent.verticalCenter
+            // ── TOP BAR: Category pill tabs + add/delete category buttons ────
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Flickable {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 30
+                    contentWidth: tabsRow.implicitWidth
+                    contentHeight: 30
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Row {
+                        id: tabsRow
+                        spacing: 8
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Repeater {
+                            model: root.categories
+                            delegate: Rectangle {
+                                required property var modelData
+                                required property int index
+                                readonly property bool isActive: root.currentCatIdx === index
+
+                                height: 28
+                                width: tabLbl.implicitWidth + 24
+                                radius: 14
+                                color: isActive ? root.clrAccent : (tabMa.containsMouse ? root.clrRowHover : "transparent")
+                                border.width: 1
+                                border.color: isActive ? root.clrAccent : root.clrBorder
+                                Behavior on color { ColorAnimation { duration: 130 } }
+
+                                Text {
+                                    id: tabLbl
+                                    anchors.centerIn: parent
+                                    text: modelData.name
+                                    color: parent.isActive ? root.clrOnAccent : root.clrText
+                                    font.family: root.fontFamily
+                                    font.pixelSize: 11
+                                    font.bold: parent.isActive
+                                }
+
+                                MouseArea {
+                                    id: tabMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: todoStore.selectCategory(index)
+                                }
+                            }
+                        }
+                    }
                 }
-                Text {
-                    text:"todo"; color:root.clrText
-                    font.pixelSize:13; font.family:root.fontFamily; font.weight:Font.Bold
-                    anchors.verticalCenter:parent.verticalCenter
+
+                // Add category button (+)
+                Rectangle {
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    radius: 14
+                    color: root.addingCategory ? root.clrAccent : (addCatMa.containsMouse ? root.clrRowHover : "transparent")
+                    border.width: 1
+                    border.color: root.addingCategory ? root.clrAccent : root.clrBorder
+                    Behavior on color { ColorAnimation { duration: 120 } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "+"
+                        color: root.addingCategory ? root.clrOnAccent : root.clrText
+                        font.family: root.fontFamily
+                        font.pixelSize: 15
+                        font.bold: true
+                    }
+
+                    MouseArea {
+                        id: addCatMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.addingCategory = !root.addingCategory;
+                            if (root.addingCategory) {
+                                newCatInput.text = "";
+                                newCatInput.forceActiveFocus();
+                            }
+                        }
+                    }
                 }
-                Item { width:1; height:1 }
-                Text {
-                    text: itemModel.count + " items"
-                    color:root.clrOverlay; font.pixelSize:10; font.family:root.fontFamily
-                    anchors.verticalCenter:parent.verticalCenter
+
+                // Delete category button (trash)
+                Rectangle {
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    radius: 14
+                    color: delCatMa.containsMouse ? "#28f38ba8" : "transparent"
+                    border.width: 1
+                    border.color: delCatMa.containsMouse ? root.clrDanger : root.clrBorder
+                    Behavior on color { ColorAnimation { duration: 120 } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "󰆴"
+                        color: delCatMa.containsMouse ? root.clrDanger : root.clrText
+                        font.family: root.fontFamily
+                        font.pixelSize: 13
+                    }
+
+                    MouseArea {
+                        id: delCatMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: todoStore.deleteCurrentCategory()
+                    }
                 }
             }
 
-            Rectangle { width:parent.width; height:1; color:Qt.rgba(1,1,1,0.06) }
+            // Inline new-category input (shown when clicking top +)
+            Rectangle {
+                visible: root.addingCategory
+                Layout.fillWidth: true
+                Layout.preferredHeight: 34
+                radius: 10
+                color: root.clrSurface
+                border.width: 1
+                border.color: newCatInput.activeFocus ? "#66ffffff" : root.clrBorder
 
-            // ── scrollable list ───────────────────────────────────────────────
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 8
+                    spacing: 8
+
+                    TextInput {
+                        id: newCatInput
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: root.clrText
+                        font.family: root.fontFamily
+                        font.pixelSize: 12
+                        clip: true
+
+                        Text {
+                            anchors.fill: parent
+                            verticalAlignment: Text.AlignVCenter
+                            text: "New category name..."
+                            color: root.clrMuted
+                            font.family: root.fontFamily
+                            font.pixelSize: 12
+                            visible: !newCatInput.activeFocus && newCatInput.text.length === 0
+                        }
+
+                        Keys.onReturnPressed: todoStore.addCategory(text)
+                        Keys.onEscapePressed: root.addingCategory = false
+                    }
+
+                    Rectangle {
+                        width: 48; height: 22; radius: 6
+                        color: root.clrAccent
+                        Text { anchors.centerIn: parent; text: "Add"; color: root.clrOnAccent; font.family: root.fontFamily; font.pixelSize: 10; font.bold: true }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: todoStore.addCategory(newCatInput.text) }
+                    }
+                }
+            }
+
+            // ── CATEGORY TITLE HEADER + inline + task button ─────────────────
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    text: root.currentCatName
+                    color: root.clrAccent
+                    font.family: root.fontFamily
+                    font.pixelSize: 14
+                    font.bold: true
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: 24
+                    Layout.preferredHeight: 24
+                    radius: 6
+                    color: root.addingTask ? root.clrAccent : (addTaskBtnMa.containsMouse ? root.clrRowHover : root.clrSurface)
+                    border.width: 1
+                    border.color: root.addingTask ? root.clrAccent : root.clrBorder
+                    Behavior on color { ColorAnimation { duration: 120 } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "+"
+                        color: root.addingTask ? root.clrOnAccent : root.clrText
+                        font.family: root.fontFamily
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+
+                    MouseArea {
+                        id: addTaskBtnMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.addingTask = !root.addingTask;
+                            if (root.addingTask) {
+                                addInput.text = "";
+                                addInput.forceActiveFocus();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Inline add-task input
+            Rectangle {
+                visible: root.addingTask
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                radius: 8
+                color: root.clrSurface
+                border.width: 1
+                border.color: addInput.activeFocus ? "#66ffffff" : root.clrBorder
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 8
+                    spacing: 8
+
+                    TextInput {
+                        id: addInput
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: root.clrText
+                        font.family: root.fontFamily
+                        font.pixelSize: 12
+                        clip: true
+
+                        Text {
+                            anchors.fill: parent
+                            verticalAlignment: Text.AlignVCenter
+                            text: "Add a todo..."
+                            color: root.clrMuted
+                            font.family: root.fontFamily
+                            font.pixelSize: 12
+                            visible: !addInput.activeFocus && addInput.text.length === 0
+                        }
+
+                        Keys.onReturnPressed: {
+                            todoStore.addTask(text);
+                            text = "";
+                        }
+                        Keys.onEscapePressed: {
+                            text = "";
+                            root.addingTask = false;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 48; height: 22; radius: 6
+                        color: root.clrAccent
+                        Text { anchors.centerIn: parent; text: "Add"; color: root.clrOnAccent; font.family: root.fontFamily; font.pixelSize: 10; font.bold: true }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                todoStore.addTask(addInput.text);
+                                addInput.text = "";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── TASK LIST (drag-to-reorder, checkbox, inline edit, delete) ───
             Item {
-                width: parent.width
-                height: Math.min(itemModel.count > 0 ? itemModel.count * 38 : 36, root.screen.height / 2 - 160)
+                id: listContainer
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(Math.max(itemModel.count * 44, 44), root.screen.height * 0.44)
                 clip: true
 
-                // drag state
-                property int  dragFrom:  -1
-                property int  dragTo:    -1
-                property real ghostY:    0
-                property bool dragging:  dragFrom !== -1
-                id: listContainer
+                property int  dragFrom: -1
+                property int  dragTo:   -1
+                property real ghostY:   0
+                property bool dragging: dragFrom !== -1
 
                 ListView {
                     id: listView
                     anchors.fill: parent
                     model: itemModel
-                    spacing: 2
+                    spacing: 6
                     clip: true
-                    // disable scroll flick while user is dragging a row
                     interactive: !listContainer.dragging
 
                     ScrollBar.vertical: ScrollBar {
                         policy: listView.contentHeight > listView.height
                             ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                         width: 4
-                        contentItem: Rectangle { radius:2; color:"#cba6f7"; opacity:0.5 }
+                        contentItem: Rectangle { radius: 2; color: root.clrMuted; opacity: 0.5 }
                     }
 
-                    // ── transitions ───────────────────────────────────────────
-                    add: Transition {
-                        ParallelAnimation {
-                            NumberAnimation { property:"opacity"; from:0; to:1; duration:200; easing.type:Easing.OutCubic }
-                            NumberAnimation { property:"x"; from:16; to:0; duration:200; easing.type:Easing.OutCubic }
-                        }
-                    }
-                    remove: Transition {
-                        ParallelAnimation {
-                            NumberAnimation { property:"opacity"; from:1; to:0; duration:180; easing.type:Easing.InCubic }
-                            NumberAnimation { property:"x"; from:0; to:20; duration:180; easing.type:Easing.InCubic }
-                        }
-                    }
-                    displaced: Transition {
-                        NumberAnimation { property:"y"; duration:220; easing.type:Easing.OutCubic }
-                    }
-                    move: Transition {
-                        NumberAnimation { property:"y"; duration:220; easing.type:Easing.OutCubic }
-                    }
-
-                    delegate: Item {
+                    delegate: Rectangle {
                         id: delegate
                         required property string itemText
+                        required property bool   done
                         required property int    index
-                        width: listView.width - 6
-                        height: 36
 
-                        // hide original while it's being dragged (ghost floats above)
+                        width: listView.width - (listView.contentHeight > listView.height ? 8 : 0)
+                        height: 38
+                        radius: 6
+                        color: (listContainer.dragTo === index && listContainer.dragFrom !== index)
+                            ? "#28ffffff"
+                            : (rowHover.hovered ? root.clrRowHover : root.clrRowBg)
+                        border.width: 1
+                        border.color: (listContainer.dragTo === index && listContainer.dragFrom !== index)
+                            ? "#66ffffff" : root.clrBorder
                         opacity: (listContainer.dragFrom === index) ? 0.0 : 1.0
-                        Behavior on opacity { NumberAnimation { duration: 120 } }
 
-                        // drop zone highlight
-                        Rectangle {
-                            anchors.fill: parent; radius: 10
-                            color: (listContainer.dragTo === delegate.index && listContainer.dragFrom !== delegate.index)
-                                ? Qt.rgba(203/255,166/255,247/255,0.14)
-                                : (rowHover.hovered ? Qt.rgba(1,1,1,0.04) : "transparent")
-                            Behavior on color { ColorAnimation { duration: 100 } }
-                        }
+                        Behavior on color { ColorAnimation { duration: 100 } }
+                        Behavior on opacity { NumberAnimation { duration: 100 } }
 
                         HoverHandler { id: rowHover }
 
-                        Row {
+                        RowLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: 4; anchors.rightMargin: 4
-                            spacing: 8
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 10
 
-                            // drag handle — plain MouseArea so it beats the ListView gesture
+                            // Drag handle (::)
                             Item {
-                                width: 18; height: parent.height
+                                Layout.preferredWidth: 16
+                                Layout.fillHeight: true
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: "⠿"
-                                    color: dragMA.pressed ? "#cba6f7" : "#45475a"
-                                    font.pixelSize: 14; font.family: root.fontFamily
-                                    opacity: rowHover.hovered || dragMA.pressed ? 1.0 : 0.35
-                                    Behavior on opacity { NumberAnimation { duration: 140 } }
-                                    Behavior on color   { ColorAnimation  { duration: 140 } }
+                                    text: "::"
+                                    color: dragMA.pressed ? root.clrAccent : root.clrMuted
+                                    font.family: root.fontFamily
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                    opacity: rowHover.hovered || dragMA.pressed ? 0.95 : 0.45
                                 }
 
                                 MouseArea {
                                     id: dragMA
                                     anchors.fill: parent
-                                    // prevent event from reaching ListView scroll handler
                                     preventStealing: true
-
-                                    property real startY: 0
+                                    cursorShape: Qt.SizeVerCursor
 
                                     onPressed: (mouse) => {
-                                        startY = mapToItem(listView, 0, mouse.y).y;
                                         listContainer.dragFrom = delegate.index;
                                         listContainer.dragTo   = delegate.index;
                                         listContainer.ghostY   = delegate.y - listView.contentY;
@@ -289,19 +648,13 @@ PanelWindow {
                                         if (!pressed) return;
                                         const curY = mapToItem(listView, 0, mouse.y).y + listView.contentY;
                                         const rowH = delegate.height + listView.spacing;
-                                        const target = Math.max(0, Math.min(
-                                            itemModel.count - 1,
-                                            Math.round(curY / rowH)
-                                        ));
-                                        listContainer.dragTo = target;
-                                        listContainer.ghostY = mapToItem(listView, 0, mouse.y).y;
+                                        listContainer.dragTo = Math.max(0, Math.min(itemModel.count - 1, Math.round(curY / rowH)));
+                                        listContainer.ghostY = mapToItem(listView, 0, mouse.y).y - delegate.height / 2;
                                     }
 
                                     onReleased: {
-                                        if (listContainer.dragFrom !== -1 &&
-                                            listContainer.dragTo   !== -1 &&
-                                            listContainer.dragFrom !== listContainer.dragTo) {
-                                            todoModel.move(listContainer.dragFrom, listContainer.dragTo);
+                                        if (listContainer.dragFrom !== -1 && listContainer.dragTo !== -1 && listContainer.dragFrom !== listContainer.dragTo) {
+                                            todoStore.moveTask(listContainer.dragFrom, listContainer.dragTo);
                                         }
                                         listContainer.dragFrom = -1;
                                         listContainer.dragTo   = -1;
@@ -313,147 +666,143 @@ PanelWindow {
                                 }
                             }
 
-                            // checkbox
+                            // Checkbox
                             Rectangle {
-                                id: checkbox
-                                width:18; height:18; radius:5
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: checked ? Qt.rgba(166/255,227/255,161/255,0.18) : "transparent"
-                                border.color: checked ? root.clrGreen : root.clrMauve
-                                border.width: 1.5
-                                property bool checked: false
-                                Behavior on color        { ColorAnimation { duration: 180 } }
-                                Behavior on border.color { ColorAnimation { duration: 180 } }
+                                Layout.preferredWidth: 18
+                                Layout.preferredHeight: 18
+                                radius: 4
+                                color: delegate.done ? root.clrAccent : "#24ffffff"
+                                border.width: 1
+                                border.color: delegate.done ? root.clrAccent : "#36ffffff"
+                                Behavior on color { ColorAnimation { duration: 140 } }
 
                                 Text {
-                                    anchors.centerIn: parent; text:"✓"
-                                    color:root.clrGreen; font.pixelSize:11; font.family:root.fontFamily
-                                    visible: checkbox.checked
-                                    opacity: checkbox.checked ? 1 : 0
-                                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    anchors.centerIn: parent
+                                    visible: delegate.done
+                                    text: "✓"
+                                    color: root.clrOnAccent
+                                    font.family: root.fontFamily
+                                    font.pixelSize: 11
+                                    font.bold: true
                                 }
 
-                                TapHandler {
-                                    onTapped: {
-                                        checkbox.checked = true;
-                                        checkTimer.idx = delegate.index;
-                                        checkTimer.start();
-                                    }
-                                }
-                                Timer {
-                                    id: checkTimer; property int idx:0
-                                    interval:350; repeat:false
-                                    onTriggered: todoModel.remove(idx)
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: todoStore.toggleDone(delegate.index)
                                 }
                             }
 
-                            // text
+                            // Task text (normal view)
                             Text {
+                                visible: root.editingIndex !== delegate.index
+                                Layout.fillWidth: true
                                 text: delegate.itemText
-                                color: checkbox.checked ? root.clrOverlay : root.clrText
-                                font.pixelSize:12; font.family:root.fontFamily
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - 56
+                                color: delegate.done ? root.clrMuted : root.clrText
+                                font.family: root.fontFamily
+                                font.pixelSize: 12
+                                font.strikeout: delegate.done
                                 elide: Text.ElideRight
-                                font.strikeout: checkbox.checked
-                                Behavior on color { ColorAnimation { duration: 200 } }
+                            }
+
+                            // Inline edit field (when pencil clicked)
+                            TextInput {
+                                id: editInput
+                                visible: root.editingIndex === delegate.index
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: root.clrAccent
+                                font.family: root.fontFamily
+                                font.pixelSize: 12
+                                clip: true
+                                text: delegate.itemText
+                                onVisibleChanged: {
+                                    if (visible) {
+                                        text = delegate.itemText;
+                                        forceActiveFocus();
+                                        selectAll();
+                                    }
+                                }
+                                Keys.onReturnPressed: todoStore.editTask(delegate.index, text)
+                                Keys.onEscapePressed: root.editingIndex = -1
+                            }
+
+                            // Edit icon (pencil)
+                            Text {
+                                text: "󰏫"
+                                color: editMa.containsMouse ? root.clrAccent : root.clrMuted
+                                font.family: root.fontFamily
+                                font.pixelSize: 13
+                                MouseArea {
+                                    id: editMa
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.editingIndex = (root.editingIndex === delegate.index) ? -1 : delegate.index;
+                                    }
+                                }
+                            }
+
+                            // Delete icon (trash)
+                            Text {
+                                text: "󰆴"
+                                color: delMa.containsMouse ? root.clrDanger : root.clrMuted
+                                font.family: root.fontFamily
+                                font.pixelSize: 13
+                                MouseArea {
+                                    id: delMa
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: todoStore.removeTask(delegate.index)
+                                }
                             }
                         }
                     }
 
-                    // empty state
                     Text {
                         visible: itemModel.count === 0
                         width: listView.width
-                        text: "nothing here — add something"
-                        color: root.clrOverlay
-                        font.pixelSize:11; font.family:root.fontFamily
+                        topPadding: 12
+                        text: "No tasks yet — click + to add one"
+                        color: root.clrMuted
+                        font.family: root.fontFamily
+                        font.pixelSize: 11
                         horizontalAlignment: Text.AlignHCenter
-                        topPadding:8; bottomPadding:8
                     }
                 }
 
-                // ── floating ghost row while dragging ─────────────────────────
+                // Floating ghost row while dragging
                 Rectangle {
                     visible: listContainer.dragging
                     x: 0; y: listContainer.ghostY
-                    width: listView.width - 6; height: 36; radius: 10
-                    color: Qt.rgba(203/255,166/255,247/255,0.13)
-                    border.color: "#cba6f7"; border.width: 1.2
-                    opacity: 0.92
+                    width: listView.width; height: 38; radius: 6
+                    color: "#2a161822"
+                    border.color: "#88ffffff"; border.width: 1
+                    opacity: 0.94
                     z: 20
 
-                    Row {
+                    RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin:4; anchors.rightMargin:4
-                        spacing: 8
+                        anchors.leftMargin: 8; anchors.rightMargin: 8
+                        spacing: 10
+                        Text { text: "::"; color: root.clrAccent; font.family: root.fontFamily; font.pixelSize: 13; font.bold: true }
                         Text {
-                            width:18; text:"⠿"; color:"#cba6f7"
-                            font.pixelSize:14; font.family:root.fontFamily
-                            anchors.verticalCenter: parent.verticalCenter
-                            horizontalAlignment: Text.AlignHCenter
-                        }
-                        Text {
-                            text: listContainer.dragFrom >= 0 && listContainer.dragFrom < itemModel.count
+                            Layout.fillWidth: true
+                            text: (listContainer.dragFrom >= 0 && listContainer.dragFrom < itemModel.count)
                                 ? itemModel.get(listContainer.dragFrom).itemText : ""
                             color: root.clrText
-                            font.pixelSize:12; font.family:root.fontFamily
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 30
+                            font.family: root.fontFamily
+                            font.pixelSize: 12
                             elide: Text.ElideRight
                         }
                     }
                 }
             }
-
-            Rectangle { width:parent.width; height:1; color:Qt.rgba(1,1,1,0.06) }
-
-            // ── add input ─────────────────────────────────────────────────────
-            Rectangle {
-                width:parent.width; height:36; radius:10
-                color: addInput.activeFocus
-                    ? Qt.rgba(203/255,166/255,247/255,0.09)
-                    : root.clrSurface
-                Behavior on color { ColorAnimation { duration: 150 } }
-
-                Row {
-                    anchors.fill:parent; anchors.leftMargin:12; spacing:8
-                    Text {
-                        text:"+"; color: addInput.activeFocus ? root.clrMauve : root.clrOverlay
-                        font.pixelSize:16; font.family:root.fontFamily
-                        anchors.verticalCenter:parent.verticalCenter
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                    }
-                    TextInput {
-                        id: addInput
-                        width: parent.width - 36; height:parent.height
-                        color:root.clrText; font.pixelSize:12; font.family:root.fontFamily
-                        verticalAlignment: TextInput.AlignVCenter; clip:true
-
-                        onActiveFocusChanged: if (activeFocus) scrollTimer.restart()
-                        onTextChanged:        scrollTimer.restart()
-
-                        Text {
-                            anchors.fill:parent
-                            text:"add a todo..."
-                            color:root.clrOverlay; font.pixelSize:12; font.family:root.fontFamily
-                            verticalAlignment:Text.AlignVCenter
-                            visible: !addInput.activeFocus && addInput.text.length === 0
-                        }
-
-                        Keys.onReturnPressed: {
-                            todoModel.add(text);
-                            text = "";
-                        }
-                        Keys.onEscapePressed: {
-                            text = "";
-                            root.popupVisible = false;
-                        }
-                    }
-                }
-            }
-
-            Item { width:1; height:4 }
         }
     }
 }
