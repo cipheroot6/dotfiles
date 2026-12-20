@@ -7,17 +7,40 @@ import QtQuick.Layouts
 ShellRoot {
     id: root
 
-    // Monochrome frosted-glass palette matching current rice
-    readonly property color cGlass: "#c810121a"
-    readonly property color cHandle: "#b810121a"
-    readonly property color cSurface: "#1affffff"
-    readonly property color cSurfaceHover: "#28ffffff"
-    readonly property color cSurfaceActive: "#36ffffff"
-    readonly property color cBorder: "#28e6eaf2"
-    readonly property color cBorderStrong: "#88ffffff"
-    readonly property color cText: "#e6eaf2"
-    readonly property color cSubtext: "#9ca3b8"
-    readonly property color cAccent: "#ffffff"
+    // Centralized theme (synced live from ~/.config/theme/generated/quickshell.json)
+    property color cGlass: "#c710121a"
+    property color cHandle: "#c710121a"
+    property color cSurface: "#1affffff"
+    property color cSurfaceHover: "#28ffffff"
+    property color cSurfaceActive: "#36ffffff"
+    property color cBorder: "#24e6eaf2"
+    property color cBorderStrong: "#66ffffff"
+    property color cText: "#e6eaf2"
+    property color cSubtext: "#9ca3b8"
+    property color cAccent: "#ffffff"
+
+    FileView {
+        id: centralThemeFile
+        path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const th = JSON.parse(text());
+                if (!th) return;
+                if (th.panelBg) { root.cGlass = th.panelBg; root.cHandle = th.panelBg; }
+                if (th.surface) root.cSurface = th.surface;
+                if (th.surfaceHover) root.cSurfaceHover = th.surfaceHover;
+                if (th.surfaceActive) root.cSurfaceActive = th.surfaceActive;
+                if (th.border) root.cBorder = th.border;
+                if (th.borderStrong) root.cBorderStrong = th.borderStrong;
+                if (th.text) root.cText = th.text;
+                if (th.subtext) root.cSubtext = th.subtext;
+                if (th.accent) root.cAccent = th.accent;
+            } catch (e) {}
+        }
+    }
     // 0 = Sketchpad, 1 = Notepad, 2 = Timer / Stopwatch / Pomodoro, 3 = Alarm
     property bool expanded: false
     property int activeTab: 0

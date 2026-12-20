@@ -8,9 +8,9 @@ Item {
 
     property bool showCondition: false
     property string textFontFamily: ""
-    property color backgroundColor: "#1e1e2e"
-    property color textColor: "#cdd6f4"
-    property color accentColor: "#89b4fa"
+    property color backgroundColor: "transparent"
+    property color textColor: "#e6eaf2"
+    property color accentColor: "#ffffff"
 
     property bool combineActive: false
     property int btCount: 0
@@ -171,7 +171,7 @@ Item {
                         id: combineLabel
                         anchors.centerIn: parent
                         text: volumeMixerLayer.combineActive ? "󰓃 All BT: ON" : "󰓃 Play All BT"
-                        color: volumeMixerLayer.combineActive ? "#11111b" : volumeMixerLayer.textColor
+                        color: volumeMixerLayer.combineActive ? "#10121a" : volumeMixerLayer.textColor
                         font.family: volumeMixerLayer.textFontFamily
                         font.pixelSize: 11
                         font.bold: volumeMixerLayer.combineActive
@@ -213,7 +213,7 @@ Item {
                             id: sinkText
                             anchors.centerIn: parent
                             text: (sinkDelegate.is_bt ? "󰂯 " : "󰕾 ") + sinkDelegate.label
-                            color: (!volumeMixerLayer.combineActive && sinkDelegate.is_default) ? "#11111b" : volumeMixerLayer.textColor
+                            color: (!volumeMixerLayer.combineActive && sinkDelegate.is_default) ? "#10121a" : volumeMixerLayer.textColor
                             font.family: volumeMixerLayer.textFontFamily
                             font.pixelSize: 11
                             font.bold: !volumeMixerLayer.combineActive && sinkDelegate.is_default

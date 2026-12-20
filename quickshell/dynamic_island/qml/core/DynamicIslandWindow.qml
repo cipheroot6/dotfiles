@@ -152,13 +152,13 @@ PanelWindow {
     function ringColorFor(type) {
         if (type.startsWith("sn:")) {
             const it = snItemAt(parseInt(type.slice(3), 10));
-            return (it && it.color) ? it.color : "#cba6f7";
+            return (it && it.color) ? it.color : "#ffffff";
         }
         if (type === "timer")
-            return (timerLoader.item && timerLoader.item.finished) ? "#f38ba8" : "#cba6f7";
+            return (timerLoader.item && timerLoader.item.finished) ? "#f38ba8" : "#ffffff";
         if (type === "pomodoro")
-            return root.pomodoroIsOnBreak ? "#a6e3a1" : "#cba6f7";
-        return "#cba6f7";
+            return root.pomodoroIsOnBreak ? "#a6e3a1" : "#ffffff";
+        return "#ffffff";
     }
 
     function ringProgressFor(type) {
@@ -258,7 +258,7 @@ PanelWindow {
     property bool overviewWallpaperRefreshPending: false
     readonly property bool anyConnectivityDetailMounted: wifiConnectivityDetailMounted || bluetoothConnectivityDetailMounted
     readonly property real connectivityDetailWidth: 318
-    readonly property real connectivityDetailHeight: 404
+    readonly property real connectivityDetailHeight: 336
     readonly property real connectivityDetailGap: 16
     readonly property int connectivityDetailAnimationDuration: 360
     readonly property real calendarPanelWidth: 320
@@ -1841,8 +1841,8 @@ PanelWindow {
             id: mainCapsule
 
             property int morphDuration: 400
-            property real outlineWidth: root.overviewContentVisible ? 1 : 1.2
-            property color outlineColor: root.overviewContentVisible ? root.overviewCapsuleBorderColor : "#52ffffff"
+            property real outlineWidth: 0
+            property color outlineColor: "transparent"
             property real displayedWidth: baseTargetWidth
             readonly property real baseTargetWidth: {
                 if (root.overviewVisible)
@@ -1895,6 +1895,9 @@ PanelWindow {
                     return root.normalPillWidth;
                 }
             }
+            readonly property bool isBarIdle: !root.overviewVisible && !root.overviewContentVisible
+                && (islandContainer.islandState === "normal" || islandContainer.islandState === "lyrics" || (islandContainer.islandState === "custom" && !islandContainer.customStatsHovered))
+
             readonly property real targetHeight: {
                 if (root.overviewVisible)
                     return root.overviewCapsuleHeight;
@@ -1921,18 +1924,19 @@ PanelWindow {
                 case "volume_mixer":
                     return 360;
                 case "custom":
-                    return islandContainer.customStatsHovered ? 256 : Math.max(24, UserConfig.islandHeight);
+                    return islandContainer.customStatsHovered ? 256 : 30;
                 case "notification":
                     return notificationLoader.item ? Math.max(56, Math.min(68, notificationLoader.item.preferredHeight)) : 56;
                 default:
-                    return Math.max(24, UserConfig.islandHeight);
+                    return isBarIdle ? 30 : Math.max(24, UserConfig.islandHeight);
                 }
             }
             readonly property real targetRadius: {
                 if (root.overviewVisible)
                     return root.overviewCapsuleRadius;
 
-
+                if (isBarIdle)
+                    return 0;
 
                 switch (islandContainer.islandState) {
                 case "control_center":
@@ -1952,7 +1956,7 @@ PanelWindow {
                 case "notification":
                     return mainCapsule.targetHeight / 2;
                 default:
-                    return Math.max(12, UserConfig.islandHeight / 2);
+                    return Math.max(12, mainCapsule.targetHeight / 2);
                 }
             }
             readonly property real sideSwipePreviewWidth: mainCapsule.sideSwipeWidthForProgress(islandContainer.swipeTransitionProgress)
@@ -1970,8 +1974,27 @@ PanelWindow {
 
             z: 5
             visible: !root.shouldHideClockPill
-            color: root.overviewContentVisible ? root.overviewCapsuleColor : Qt.rgba(11 / 255, 15 / 255, 24 / 255, Math.max(0, Math.min(100, UserConfig.islandBackgroundOpacity)) / 100.0)
-            y: Math.max(0, UserConfig.islandTopMargin)
+            property color themeBaseColor: "#10121a"
+            property color themePanelBg: "#8c10121a"
+
+            FileView {
+                id: centralThemeFile
+                path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+                watchChanges: true
+                printErrors: false
+                onFileChanged: reload()
+                onLoaded: {
+                    try {
+                        const th = JSON.parse(text());
+                        if (!th) return;
+                        if (th.base) mainCapsule.themeBaseColor = th.base;
+                        if (th.panelBg) mainCapsule.themePanelBg = th.panelBg;
+                    } catch (e) {}
+                }
+            }
+
+            color: root.overviewContentVisible ? root.overviewCapsuleColor : (isBarIdle ? "transparent" : mainCapsule.themePanelBg)
+            y: isBarIdle ? 0 : Math.max(0, UserConfig.islandTopMargin)
             x: Math.round((parent.width - width) * (Math.max(0, Math.min(100, UserConfig.islandPositionX)) / 100.0))
             clip: true
             width: displayedWidth
@@ -1989,45 +2012,7 @@ PanelWindow {
                 id: capsuleHoverHandler
             }
 
-            // Liquid glass vertical refraction sheen
-            Rectangle {
-                anchors.fill: parent
-                radius: parent.radius
-                opacity: root.overviewContentVisible ? 0.35 : 1
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "#38ffffff" }
-                    GradientStop { position: 0.22; color: "#16ffffff" }
-                    GradientStop { position: 0.55; color: "#03ffffff" }
-                    GradientStop { position: 0.82; color: "#05ffffff" }
-                    GradientStop { position: 1.0; color: "#1affffff" }
-                }
-            }
-
-            // Top specular catchlight rim
-            Rectangle {
-                anchors.top: parent.top
-                anchors.topMargin: 1
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.max(0, parent.width - parent.radius * 1.1)
-                height: 1
-                opacity: root.overviewContentVisible ? 0.4 : 0.95
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: "#00ffffff" }
-                    GradientStop { position: 0.5; color: "#88ffffff" }
-                    GradientStop { position: 1.0; color: "#00ffffff" }
-                }
-            }
-
-            // Inner specular bezel ring
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: 1
-                radius: Math.max(parent.radius - 1, 0)
-                color: "transparent"
-                border.width: 1
-                border.color: root.overviewContentVisible ? "#14ffffff" : "#2cffffff"
-            }
+            // No border so the capsule blends seamlessly into quickbar
 
             MouseArea {
                 id: capsuleMouseArea

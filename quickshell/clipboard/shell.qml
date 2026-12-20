@@ -7,19 +7,42 @@ import QtQuick.Layouts
 ShellRoot {
     id: root
 
-    // Catppuccin Mocha palette
-    readonly property color cBase: "#8010121a"
-    readonly property color cMantle: "#40161924"
-    readonly property color cCrust: "#0d0f17"
-    readonly property color cSurface0: "#33ffffff"
-    readonly property color cSurface1: "#4dffffff"
-    readonly property color cText: "#e6eaf2"
-    readonly property color cSubtext: "#9ca3b8"
-    readonly property color cBlue: "#ffffff"
-    readonly property color cMauve: "#d4d4d8"
-    readonly property color cGreen: "#e4e4e7"
-    readonly property color cYellow: "#ffffff"
-    readonly property color cRed: "#d4d4d8"
+    // Centralized theme (synced live from ~/.config/theme/generated/quickshell.json)
+    property color cBase: "#8010121a"
+    property color cMantle: "#40161924"
+    property color cCrust: "#0d0f17"
+    property color cSurface0: "#1affffff"
+    property color cSurface1: "#28ffffff"
+    property color cText: "#e6eaf2"
+    property color cSubtext: "#9ca3b8"
+    property color cBlue: "#ffffff"
+    property color cMauve: "#d4d4d8"
+    property color cGreen: "#e4e4e7"
+    property color cYellow: "#ffffff"
+    property color cRed: "#d4d4d8"
+
+    FileView {
+        id: centralThemeFile
+        path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const th = JSON.parse(text());
+                if (!th) return;
+                if (th.overlayBg) root.cBase = th.overlayBg;
+                if (th.mantleBg) root.cMantle = th.mantleBg;
+                if (th.crust) root.cCrust = th.crust;
+                if (th.surface) root.cSurface0 = th.surface;
+                if (th.surfaceHover) root.cSurface1 = th.surfaceHover;
+                if (th.text) root.cText = th.text;
+                if (th.subtext) root.cSubtext = th.subtext;
+                if (th.accent) { root.cBlue = th.accent; root.cYellow = th.accent; }
+                if (th.dim) { root.cMauve = th.dim; root.cRed = th.dim; }
+            } catch (e) {}
+        }
+    }
 
     property var allItems: []
     property var filteredItems: []

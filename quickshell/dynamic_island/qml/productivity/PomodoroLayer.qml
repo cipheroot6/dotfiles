@@ -12,12 +12,12 @@ Item {
     property string iconFontFamily: "JetBrainsMono Nerd Font"
     property bool   showCondition:  false
 
-    readonly property color clrMauve:   "#cba6f7"
+    readonly property color clrMauve:   "#ffffff"
     readonly property color clrGreen:   "#a6e3a1"
-    readonly property color clrRingBg:  "#313244"
-    readonly property color clrText:    "#cdd6f4"
-    readonly property color clrSub:     "#a6adc8"
-    readonly property color clrOverlay: "#6c7086"
+    readonly property color clrRingBg:  "#33ffffff"
+    readonly property color clrText:    "#e6eaf2"
+    readonly property color clrSub:     "#9ca3b8"
+    readonly property color clrOverlay: "#6c7388"
 
     readonly property int workMs:  25 * 60 * 1000
     readonly property int breakMs:  5 * 60 * 1000

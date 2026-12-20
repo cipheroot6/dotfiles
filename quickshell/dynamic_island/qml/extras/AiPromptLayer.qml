@@ -55,9 +55,9 @@ Item {
     property string ollamaModel: "gemma-31b"
     property string ollamaApiKey: ""
     property string textFontFamily: ""
-    property color backgroundColor: "#1e1e2e"
-    property color textColor: "#cdd6f4"
-    property color accentColor: "#89b4fa"
+    property color backgroundColor: "transparent"
+    property color textColor: "#e6eaf2"
+    property color accentColor: "#ffffff"
     
     property var chatHistory: []
 
@@ -145,7 +145,7 @@ Item {
                             anchors.bottomMargin: 8
                             padding: 0
                             text: chatDelegate.content
-                            color: chatDelegate.role === "user" ? "#1e1e2e" : aiPromptLayer.textColor
+                            color: chatDelegate.role === "user" ? "#10121a" : aiPromptLayer.textColor
                             font.family: aiPromptLayer.textFontFamily
                             font.pixelSize: 14
                             wrapMode: Text.WordWrap

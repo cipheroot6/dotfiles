@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import IslandBackend
 import "../core"
 
@@ -29,7 +31,24 @@ Item {
     property real presentationProgress: 1.0
 
     // ── Theme colours (Liquid Glass) ───────────────────────────────────────
-    readonly property color panelBg:        "#960b0f18"
+    property color panelBg:        "#c710121a"
+    property color panelBorder:    "#24e6eaf2"
+
+    FileView {
+        id: centralThemeFile
+        path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const th = JSON.parse(text());
+                if (!th) return;
+                if (th.panelBg) calendarPanel.panelBg = th.panelBg;
+                if (th.border) calendarPanel.panelBorder = th.border;
+            } catch (e) {}
+        }
+    }
     readonly property color moduleColor:    "#18ffffff"
     readonly property color moduleHover:    "#26ffffff"
     readonly property color trackColor:     "#22ffffff"
@@ -112,52 +131,14 @@ Item {
         anchors.fill: parent
         radius: StyleTokens.radiusPanel
         color: calendarPanel.panelBg
-        border.width: 1.2
-        border.color: "#52ffffff"
+        border.width: 0
+        border.color: "transparent"
         clip: true
-
-        // Liquid glass vertical refraction sheen
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "#38ffffff" }
-                GradientStop { position: 0.22; color: "#16ffffff" }
-                GradientStop { position: 0.55; color: "#03ffffff" }
-                GradientStop { position: 0.82; color: "#05ffffff" }
-                GradientStop { position: 1.0; color: "#1affffff" }
-            }
-        }
-
-        // Top specular catchlight rim
-        Rectangle {
-            anchors.top: parent.top
-            anchors.topMargin: 1
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.max(0, parent.width - parent.radius * 1.1)
-            height: 1
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "#00ffffff" }
-                GradientStop { position: 0.5; color: "#88ffffff" }
-                GradientStop { position: 1.0; color: "#00ffffff" }
-            }
-        }
 
         // Prevent clicks on the panel background from propagating to dismissArea
         MouseArea {
             anchors.fill: parent
             onPressed: (mouse) => { mouse.accepted = true; }
-        }
-
-        // Inner highlight ring
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 1
-            radius: parent.radius - 1
-            color: StyleTokens.transparent
-            border.width: 1
-            border.color: "#2cffffff"
         }
 
         Column {

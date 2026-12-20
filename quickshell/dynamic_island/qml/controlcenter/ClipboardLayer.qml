@@ -9,9 +9,9 @@ Item {
 
     property bool showCondition: false
     property string textFontFamily: ""
-    property color backgroundColor: "#1e1e2e"
-    property color textColor: "#cdd6f4"
-    property color accentColor: "#89b4fa"
+    property color backgroundColor: "transparent"
+    property color textColor: "#e6eaf2"
+    property color accentColor: "#ffffff"
     readonly property string clipboardFile: (Quickshell.env("XDG_DATA_HOME") || ((Quickshell.env("HOME") || "") + "/.local/share")) + "/quickshell_clipboard.json"
 
     anchors.fill: parent

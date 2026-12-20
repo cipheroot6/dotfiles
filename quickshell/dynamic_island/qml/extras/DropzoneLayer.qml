@@ -26,9 +26,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: "#1e1e2e"
+        color: "transparent"
         radius: 20
-        border.color: "#313244"
+        border.color: "#24e6eaf2"
         border.width: 1
 
         Text {
@@ -39,7 +39,7 @@ Item {
             anchors.topMargin: 16
             anchors.leftMargin: 20
             text: "Black Hole Shelf"
-            color: "#cdd6f4"
+            color: "#e6eaf2"
             font.family: dropzoneLayer.textFontFamily
             font.pixelSize: 16
             font.bold: true
@@ -58,13 +58,13 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: 8
-                color: clearBtn.containsMouse ? "#f38ba8" : "#45475a"
+                color: clearBtn.containsMouse ? "#f38ba8" : "#28ffffff"
                 Behavior on color { ColorAnimation { duration: 150 } }
                 
                 Text {
                     anchors.centerIn: parent
                     text: "Clear All"
-                    color: "#cdd6f4"
+                    color: "#e6eaf2"
                     font.family: dropzoneLayer.textFontFamily
                     font.pixelSize: 12
                 }
@@ -102,8 +102,8 @@ Item {
                     id: dropCard
                     anchors.fill: parent
                     radius: 12
-                    color: itemMouseArea.containsMouse ? "#313244" : "transparent"
-                    border.color: itemMouseArea.containsMouse ? "#89b4fa" : "transparent"
+                    color: itemMouseArea.containsMouse ? "#1affffff" : "transparent"
+                    border.color: itemMouseArea.containsMouse ? "#24e6eaf2" : "transparent"
                     border.width: 1
 
                     readonly property string dataStr: typeof dropItem.modelData !== "undefined" ? String(dropItem.modelData) : ""
@@ -131,7 +131,7 @@ Item {
                         text: dropCard.isFile ? "󰈔" : "󰦨"
                         font.family: dropzoneLayer.iconFontFamily
                         font.pixelSize: 32
-                        color: "#89b4fa"
+                        color: "#ffffff"
                         visible: !dropCard.isImage
                     }
 
@@ -146,7 +146,7 @@ Item {
                         text: dropCard.displayStr
                         font.family: dropzoneLayer.textFontFamily
                         font.pixelSize: 10
-                        color: "#a6adc8"
+                        color: "#9ca3b8"
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
                     }
@@ -193,7 +193,7 @@ Item {
                                 Qt.callLater(() => {
                                     dropzoneLayer.setTimeout(() => {
                                         itemText.text = oldText;
-                                        itemText.color = "#a6adc8";
+                                        itemText.color = "#9ca3b8";
                                     }, 1000);
                                 });
                             }

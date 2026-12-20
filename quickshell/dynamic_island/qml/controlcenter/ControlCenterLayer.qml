@@ -1260,8 +1260,8 @@ Item {
             Repeater {
                 model: [
                     { id: "performance", label: "Performance", icon: "󰓅" },
-                    { id: "power-saver", label: "Battery Saver", icon: "󰌪" },
-                    { id: "ultra-saver", label: "Ultra Saver", icon: "󰁺" }
+                    { id: "power-saver", label: "Balanced", icon: "󰌪" },
+                    { id: "ultra-saver", label: "Battery Saver", icon: "󰁺" }
                 ]
 
                 delegate: Rectangle {
