@@ -311,7 +311,8 @@ def main() -> int:
     while True:
         now = time.monotonic()
 
-        if now - last_mpris_poll >= 0.5:
+        poll_interval = 1.0 if status == "Playing" else 2.0
+        if now - last_mpris_poll >= poll_interval:
             last_mpris_poll = now
             new_status, title, artist, album, duration_sec, player_name = query_mpris()
             new_key = f"{title}|{artist}|{duration_sec}" if title else ""
@@ -347,7 +348,7 @@ def main() -> int:
                     base_pos_time = now
                     last_pos_poll = now
 
-        if status == "Playing" and now - last_pos_poll >= 1.0:
+        if status == "Playing" and now - last_pos_poll >= 1.5:
             last_pos_poll = now
             pos = query_position(active_player)
             if pos is not None:
@@ -371,7 +372,7 @@ def main() -> int:
         else:
             emit_line("", False)
 
-        time.sleep(0.15)
+        time.sleep(0.15 if status == "Playing" else 2.0)
 
 
 if __name__ == "__main__":

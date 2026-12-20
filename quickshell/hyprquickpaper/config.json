@@ -1,5 +1,5 @@
 {
-  "wallpaper_path": "~/Pictures/bg/",
+  "wallpaper_path": "~/Projects/dotfiles/bg/",
   "cache_path": "~/.cache/quickshell/thumbs/",
   "active_layout": "layouts/shell-floating-clear.qml",
   "wallpaper_tool": "auto",

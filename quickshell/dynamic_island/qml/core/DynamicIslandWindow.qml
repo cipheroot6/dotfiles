@@ -2,6 +2,7 @@ import QtQml
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import "../island"
@@ -124,42 +125,93 @@ PanelWindow {
         const isResting = s === "normal" || s === "lyrics" || s === "custom";
         return activeWorkspaceHasFullscreen && !activeWorkspaceFullscreenIsVm && isResting;
     }
+    // Side notch live state (alarm, timer, pomodoro, stopwatch, snooze)
+    property var snItems: []
+    FileView {
+        id: sidenotchLiveFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/sidenotch-live.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                root.snItems = (parsed && Array.isArray(parsed.items)) ? parsed.items : [];
+            } catch (e) {
+                root.snItems = [];
+            }
+        }
+    }
+
+    function snItemAt(idx) {
+        if (!snItems || idx < 0 || idx >= snItems.length)
+            return null;
+        return snItems[idx];
+    }
+
+    function ringColorFor(type) {
+        if (type.startsWith("sn:")) {
+            const it = snItemAt(parseInt(type.slice(3), 10));
+            return (it && it.color) ? it.color : "#cba6f7";
+        }
+        if (type === "timer")
+            return (timerLoader.item && timerLoader.item.finished) ? "#f38ba8" : "#cba6f7";
+        if (type === "pomodoro")
+            return root.pomodoroIsOnBreak ? "#a6e3a1" : "#cba6f7";
+        return "#cba6f7";
+    }
+
+    function ringProgressFor(type) {
+        if (type.startsWith("sn:")) {
+            const it = snItemAt(parseInt(type.slice(3), 10));
+            return (it && typeof it.progress === "number") ? it.progress : 0;
+        }
+        if (type === "timer")
+            return timerLoader.item ? timerLoader.item.ringProgress : 0;
+        if (type === "pomodoro")
+            return pomodoroLoader.item ? pomodoroLoader.item.ringProgress : 0;
+        return stopwatchLoader.item ? stopwatchLoader.item.ringProgress : 0;
+    }
+
+    function ringTimeFor(type) {
+        if (type.startsWith("sn:")) {
+            const it = snItemAt(parseInt(type.slice(3), 10));
+            return (it && it.time) ? it.time : "";
+        }
+        if (type === "timer")
+            return timerLoader.item ? timerLoader.item.timeString : "";
+        if (type === "pomodoro")
+            return pomodoroLoader.item ? pomodoroLoader.item.timeString : "";
+        return stopwatchLoader.item ? stopwatchLoader.item.timeString : "";
+    }
+
     readonly property bool swActive: root.stopwatchMounted && stopwatchLoader.item && stopwatchLoader.item.isRunning
     readonly property bool tmActive: root.timerMounted && timerLoader.item && (timerLoader.item.running || timerLoader.item.finished)
     readonly property bool pmActive: pomodoroLoader.item && pomodoroLoader.item.active
-    readonly property int activeRingCount: (swActive ? 1 : 0) + (tmActive ? 1 : 0) + (pmActive ? 1 : 0)
+    readonly property var activeRingList: {
+        const list = [];
+        // Urgent sidenotch items (e.g. ringing alarm) take top priority
+        for (let i = 0; i < snItems.length; i++) {
+            if (snItems[i] && snItems[i].urgent)
+                list.push("sn:" + i);
+        }
+        if (tmActive)
+            list.push("timer");
+        if (pmActive)
+            list.push("pomodoro");
+        if (swActive)
+            list.push("stopwatch");
+        for (let i = 0; i < snItems.length; i++) {
+            if (snItems[i] && !snItems[i].urgent)
+                list.push("sn:" + i);
+        }
+        return list;
+    }
+    readonly property int activeRingCount: activeRingList.length
     readonly property bool bothRunning: activeRingCount >= 2
     readonly property bool persistentRingActive: activeRingCount >= 1
-    readonly property string rightRingType: {
-        if (tmActive)
-            return "timer";
-
-        if (pmActive)
-            return "pomodoro";
-
-        if (swActive)
-            return "stopwatch";
-
-        return "";
-    }
-    readonly property string leftRingType: {
-        if (!bothRunning)
-            return "";
-
-        if (tmActive) {
-            if (pmActive)
-                return "pomodoro";
-
-            if (swActive)
-                return "stopwatch";
-
-        } else if (pmActive) {
-            if (swActive)
-                return "stopwatch";
-
-        }
-        return "";
-    }
+    readonly property string rightRingType: activeRingList.length >= 1 ? activeRingList[0] : ""
+    readonly property string leftRingType: activeRingList.length >= 2 ? activeRingList[1] : ""
     readonly property real normalPillWidth: {
         let leftPadding = root.bothRunning ? 56 : (UserConfig.petEnabled ? 58 : 16);
         let rightPadding = root.persistentRingActive ? 56 : 16;
@@ -1851,7 +1903,7 @@ PanelWindow {
 
                 switch (islandContainer.islandState) {
                 case "control_center":
-                    return 288;
+                    return 336;
                 case "stopwatch":
                     return 126;
                 case "timer":
@@ -2028,11 +2080,7 @@ PanelWindow {
                     else if (Math.abs(wheel.angleDelta.x) > 0)
                         deltaX = wheel.angleDelta.x / 3;
                     if (Math.abs(deltaY) > 2 && Math.abs(deltaY) >= Math.abs(deltaX)) {
-                        if (deltaY < -2)
-                            islandContainer.showStopwatch();
-                        else if (deltaY > 2)
-                            islandContainer.showTimer();
-                        wheel.accepted = true;
+                        wheel.accepted = false;
                         return ;
                     }
                     if (!islandContainer.canShowSideSwipe) {
@@ -2640,12 +2688,12 @@ PanelWindow {
 
             }
 
-            // ── Stopwatch layer ──────────────────────────────────────────────
+            // ── Stopwatch layer (disabled; moved to sidenotch) ───────────────
             Loader {
                 id: stopwatchLoader
 
                 anchors.fill: parent
-                active: root.stopwatchMounted
+                active: false
                 asynchronous: false
                 visible: active && islandContainer.islandState === "stopwatch"
 
@@ -2677,12 +2725,12 @@ PanelWindow {
                 }
             }
 
-            // ── Timer layer ──────────────────────────────────────────────────
+            // ── Timer layer (disabled; moved to sidenotch) ───────────────────
             Loader {
                 id: timerLoader
 
                 anchors.fill: parent
-                active: root.timerMounted
+                active: false
                 asynchronous: false
                 visible: active && islandContainer.islandState === "timer"
 
@@ -2697,14 +2745,14 @@ PanelWindow {
 
             }
 
-            // ── Pomodoro layer ───────────────────────────────────────────────
+            // ── Pomodoro layer (disabled; moved to sidenotch) ────────────────
             Loader {
                 id: pomodoroLoader
 
                 anchors.fill: parent
-                active: true
+                active: false
                 asynchronous: false
-                visible: islandContainer.islandState === "pomodoro"
+                visible: active && islandContainer.islandState === "pomodoro"
 
                 sourceComponent: Component {
                     PomodoroLayer {
@@ -2733,19 +2781,9 @@ PanelWindow {
                 active: root.rightRingType !== ""
                 stateVisible: islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics"
                 heroFontFamily: root.heroFontFamily
-                ringColor: (timerLoader.item && timerLoader.item.finished && root.rightRingType === "timer")
-                    ? "#f38ba8"
-                    : (root.rightRingType === "pomodoro" ? (root.pomodoroIsOnBreak ? "#a6e3a1" : "#cba6f7") : "#cba6f7")
-                ringProgress: root.rightRingType === "timer"
-                    ? (timerLoader.item ? timerLoader.item.ringProgress : 0)
-                    : (root.rightRingType === "pomodoro"
-                        ? (pomodoroLoader.item ? pomodoroLoader.item.ringProgress : 0)
-                        : (stopwatchLoader.item ? stopwatchLoader.item.ringProgress : 0))
-                ringTime: root.rightRingType === "timer"
-                    ? (timerLoader.item ? timerLoader.item.timeString : "")
-                    : (root.rightRingType === "pomodoro"
-                        ? (pomodoroLoader.item ? pomodoroLoader.item.timeString : "")
-                        : (stopwatchLoader.item ? stopwatchLoader.item.timeString : ""))
+                ringColor: root.ringColorFor(root.rightRingType)
+                ringProgress: root.ringProgressFor(root.rightRingType)
+                ringTime: root.ringTimeFor(root.rightRingType)
             }
 
             PersistentTimerRing {
@@ -2757,19 +2795,9 @@ PanelWindow {
                 active: root.leftRingType !== ""
                 stateVisible: islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics"
                 heroFontFamily: root.heroFontFamily
-                ringColor: (timerLoader.item && timerLoader.item.finished && root.leftRingType === "timer")
-                    ? "#f38ba8"
-                    : (root.leftRingType === "pomodoro" ? (root.pomodoroIsOnBreak ? "#a6e3a1" : "#cba6f7") : "#cba6f7")
-                ringProgress: root.leftRingType === "timer"
-                    ? (timerLoader.item ? timerLoader.item.ringProgress : 0)
-                    : (root.leftRingType === "pomodoro"
-                        ? (pomodoroLoader.item ? pomodoroLoader.item.ringProgress : 0)
-                        : (stopwatchLoader.item ? stopwatchLoader.item.ringProgress : 0))
-                ringTime: root.leftRingType === "timer"
-                    ? (timerLoader.item ? timerLoader.item.timeString : "")
-                    : (root.leftRingType === "pomodoro"
-                        ? (pomodoroLoader.item ? pomodoroLoader.item.timeString : "")
-                        : (stopwatchLoader.item ? stopwatchLoader.item.timeString : ""))
+                ringColor: root.ringColorFor(root.leftRingType)
+                ringProgress: root.ringProgressFor(root.leftRingType)
+                ringTime: root.ringTimeFor(root.leftRingType)
             }
 
             // ── PetCat ────────────────────────────────────────────────────────

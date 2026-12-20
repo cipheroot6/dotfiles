@@ -55,7 +55,6 @@ Item {
         { id: "cmd:clipboard", name: "Clipboard History", subtitle: "View recent copied items", icon: "edit-paste", action: "__clipboard__", kind: "Island", keywords: "copy paste history" },
         { id: "cmd:volume_mixer", name: "Volume Mixer", subtitle: "Per-application audio levels", icon: "audio-volume-high", action: "__volume_mixer__", kind: "Island", keywords: "audio sound pulseaudio pipewire" },
         { id: "cmd:todo", name: "Todo List", subtitle: "Toggle markdown todo popup", icon: "view-list-symbolic", action: "__todo__", kind: "Island", keywords: "tasks checklist notes" },
-        { id: "cmd:pomodoro", name: "Pomodoro Timer", subtitle: "Focus & break timer", icon: "alarm-symbolic", action: "__pomodoro__", kind: "Island", keywords: "focus timer break" },
         { id: "cmd:overview", name: "Workspace Overview", subtitle: "Show all Hyprland workspaces & windows", icon: "preferences-desktop-workspaces", action: "__overview__", kind: "Island", keywords: "workspaces windows expose" },
         { id: "cmd:ai", name: "AI Assistant", subtitle: "Open Dynamic Island AI chat", icon: "system-search", action: "__ai_prompt__", kind: "Island", keywords: "ollama llm chat ai" },
         { id: "cmd:settings", name: "Dynamic Island Settings", subtitle: "Open configuration app", icon: "preferences-desktop", exec: openSettingsScript, kind: "System", keywords: "config preferences theme" },

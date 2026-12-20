@@ -8,17 +8,17 @@ ShellRoot {
     id: root
 
     // Catppuccin Mocha palette
-    readonly property color cBase: "#8c0a0a0e"
-    readonly property color cMantle: "#40141418"
-    readonly property color cCrust: "#0a0a0e"
+    readonly property color cBase: "#8010121a"
+    readonly property color cMantle: "#40161924"
+    readonly property color cCrust: "#0d0f17"
     readonly property color cSurface0: "#33ffffff"
     readonly property color cSurface1: "#4dffffff"
-    readonly property color cText: "#f5f5f7"
-    readonly property color cSubtext: "#a1a1aa"
+    readonly property color cText: "#e6eaf2"
+    readonly property color cSubtext: "#9ca3b8"
     readonly property color cBlue: "#ffffff"
     readonly property color cMauve: "#d4d4d8"
     readonly property color cGreen: "#e4e4e7"
-    readonly property color cPeach: "#a1a1aa"
+    readonly property color cPeach: "#9ca3b8"
     readonly property color cRed: "#d4d4d8"
 
     property date activeDate: new Date()
@@ -164,7 +164,7 @@ ShellRoot {
             radius: 28
             color: root.cBase
             border.width: 1
-            border.color: "#26ffffff"
+            border.color: "#24e6eaf2"
             focus: true
 
             Keys.onEscapePressed: {

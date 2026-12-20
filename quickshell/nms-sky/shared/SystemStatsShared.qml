@@ -18,7 +18,7 @@ Singleton {
     FileView { id: wifi; path: "/proc/net/wireless"; printErrors: false }
 
     Timer {
-        interval: 3000
+        interval: 10000
         running: true
         repeat: true
         triggeredOnStart: true
