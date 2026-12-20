@@ -67,6 +67,7 @@ Item {
 
     property color themePanelBg: "#c710121a"
     property color themeBorder: "#24e6eaf2"
+    property bool externalSurface: false
 
     FileView {
         id: centralThemeFile
@@ -87,7 +88,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 28
-        color: themePanelBg
+        color: root.externalSurface ? "transparent" : themePanelBg
         border.width: 0
         border.color: "transparent"
         clip: true

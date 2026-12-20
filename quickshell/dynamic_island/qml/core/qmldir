@@ -4,5 +4,6 @@ FloatingPopupShell 1.0 FloatingPopupShell.qml
 HyprlandData 1.0 HyprlandData.qml
 IslandTelemetryBridge 1.0 IslandTelemetryBridge.qml
 MediaLyricsBridge 1.0 MediaLyricsBridge.qml
+MetaballBridge 1.0 MetaballBridge.qml
 PersistentTimerRing 1.0 PersistentTimerRing.qml
 WallpaperThumbnailCache 1.0 WallpaperThumbnailCache.qml

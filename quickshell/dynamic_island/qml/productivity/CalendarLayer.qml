@@ -29,6 +29,7 @@ Item {
     property string heroFontFamily: UserConfig.heroFontFamily
     property string iconFontFamily: UserConfig.iconFontFamily
     property real presentationProgress: 1.0
+    property bool externalSurface: false
 
     // ── Theme colours (Liquid Glass) ───────────────────────────────────────
     property color panelBg:        "#c710121a"
@@ -130,7 +131,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: StyleTokens.radiusPanel
-        color: calendarPanel.panelBg
+        color: calendarPanel.externalSurface ? "transparent" : calendarPanel.panelBg
         border.width: 0
         border.color: "transparent"
         clip: true

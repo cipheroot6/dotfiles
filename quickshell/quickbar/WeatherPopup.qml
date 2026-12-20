@@ -7,6 +7,7 @@ Item {
     id: root
 
     property bool active: false
+    property bool externalSurface: false
     property string barFont: "JetBrainsMono Nerd Font Propo"
 
     // Persisted user settings
@@ -280,8 +281,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 18
-        color: root.cBg
-        border.width: 1
+        color: root.externalSurface ? "transparent" : root.cBg
+        border.width: root.externalSurface ? 0 : 1
         border.color: root.cBorder
 
         RowLayout {

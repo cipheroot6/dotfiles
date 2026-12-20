@@ -662,9 +662,9 @@ PanelWindow {
         if (root.overviewVisible) {
             return Math.max(Math.ceil(topMargin + root.connectivityDetailHeight + 12), Math.ceil(topMargin + root.overviewCapsuleHeight + 8));
         }
-        
-        let height = Math.max(Math.ceil(topMargin + root.connectivityDetailHeight + 12), 0);
-        
+
+        let height = Math.max(Math.ceil(topMargin + root.connectivityDetailHeight + 24), 0);
+
         if (root.calendarMounted) {
             height = Math.max(height, Math.ceil(topMargin + pillHeight + 8 + root.calendarPanelHeight + 8));
         }
@@ -674,7 +674,7 @@ PanelWindow {
         if (root.appLauncherMounted) {
             height = Math.max(height, Math.ceil(topMargin + pillHeight + 8 + 430 + 8));
         }
-        
+
         return height;
     }
     exclusiveZone: -1
@@ -1836,6 +1836,39 @@ PanelWindow {
             }
         }
 
+        // Liquid Mercury / Metaball SDF surface oozing straight down from the top edge
+        // Settled position matches the exact original UserConfig.islandTopMargin (no shift).
+        MetaballBridge {
+            id: islandMetaball
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: 0
+            anchors.bottom: parent.bottom
+            z: 4
+            edge: 0
+            gap: Math.max(0, UserConfig.islandTopMargin)
+            open: !mainCapsule.isBarIdle && !root.overviewVisible && !root.overviewContentVisible && !root.shouldHideClockPill
+            targetWidth: mainCapsule.baseTargetWidth
+            targetHeight: mainCapsule.targetHeight
+            cardRadius: mainCapsule.targetRadius
+            targetCenter: {
+                const posRatio = Math.max(0, Math.min(100, UserConfig.islandPositionX)) / 100.0;
+                const w = parent.width > 100 ? parent.width : root.width;
+                return Math.round((w - mainCapsule.baseTargetWidth) * posRatio) + mainCapsule.baseTargetWidth * 0.5;
+            }
+            anchorPos: targetCenter
+            anchorHalfWidth: Math.min(60, Math.max(34, root.normalPillWidth * 0.42))
+            fillColor: Qt.rgba(
+                mainCapsule.themePanelBg.r,
+                mainCapsule.themePanelBg.g,
+                mainCapsule.themePanelBg.b,
+                Math.max(mainCapsule.themePanelBg.a, 0.72)
+            )
+            borderColor: mainCapsule.themeBorder
+            accentColor: mainCapsule.themeAccent
+        }
+
         // --- UI 渲染：灵动岛主干 ---
         Rectangle {
             id: mainCapsule
@@ -1928,7 +1961,7 @@ PanelWindow {
                 case "notification":
                     return notificationLoader.item ? Math.max(56, Math.min(68, notificationLoader.item.preferredHeight)) : 56;
                 default:
-                    return isBarIdle ? 30 : Math.max(24, UserConfig.islandHeight);
+                    return isBarIdle ? 32 : Math.max(24, UserConfig.islandHeight);
                 }
             }
             readonly property real targetRadius: {
@@ -1976,6 +2009,8 @@ PanelWindow {
             visible: !root.shouldHideClockPill
             property color themeBaseColor: "#10121a"
             property color themePanelBg: "#8c10121a"
+            property color themeBorder: "#33e6eaf2"
+            property color themeAccent: "#ffffff"
 
             FileView {
                 id: centralThemeFile
@@ -1989,23 +2024,28 @@ PanelWindow {
                         if (!th) return;
                         if (th.base) mainCapsule.themeBaseColor = th.base;
                         if (th.panelBg) mainCapsule.themePanelBg = th.panelBg;
+                        if (th.border) mainCapsule.themeBorder = th.border;
+                        if (th.accent) mainCapsule.themeAccent = th.accent;
                     } catch (e) {}
                 }
             }
 
-            color: root.overviewContentVisible ? root.overviewCapsuleColor : (isBarIdle ? "transparent" : mainCapsule.themePanelBg)
-            y: isBarIdle ? 0 : Math.max(0, UserConfig.islandTopMargin)
+            color: root.overviewContentVisible ? root.overviewCapsuleColor : "transparent"
+            y: isBarIdle ? 0 : (Math.max(0, UserConfig.islandTopMargin) + (root.overviewVisible ? 0 : islandMetaball.contentOffsetY))
             x: Math.round((parent.width - width) * (Math.max(0, Math.min(100, UserConfig.islandPositionX)) / 100.0))
             clip: true
             width: displayedWidth
             height: targetHeight
             radius: targetRadius
+            transformOrigin: Item.Top
+            scale: (isBarIdle || root.overviewVisible || root.overviewContentVisible) ? 1.0 : islandMetaball.contentScale
+            opacity: (isBarIdle || root.overviewVisible || root.overviewContentVisible) ? 1.0 : islandMetaball.contentOpacity
             onBaseTargetWidthChanged: {
                 if (!capsuleMouseArea.sideSwipeInteractive && !islandContainer.sideSwipeSettling)
                     displayedWidth = baseTargetWidth;
 
             }
-            border.width: outlineWidth
+            border.width: root.overviewContentVisible ? outlineWidth : 0
             border.color: outlineColor
 
             HoverHandler {
@@ -2818,6 +2858,7 @@ PanelWindow {
             }
 
             Behavior on displayedWidth {
+                enabled: mainCapsule.isBarIdle || root.overviewVisible
                 NumberAnimation {
                     duration: capsuleMouseArea.sideSwipeInteractive ? 0 : mainCapsule.morphDuration
                     easing.type: Easing.OutQuint
@@ -2826,6 +2867,7 @@ PanelWindow {
             }
 
             Behavior on height {
+                enabled: mainCapsule.isBarIdle || root.overviewVisible
                 NumberAnimation {
                     duration: mainCapsule.morphDuration
                     easing.type: Easing.OutQuint
@@ -2834,6 +2876,7 @@ PanelWindow {
             }
 
             Behavior on radius {
+                enabled: mainCapsule.isBarIdle || root.overviewVisible
                 NumberAnimation {
                     duration: mainCapsule.morphDuration
                     easing.type: Easing.OutQuint
@@ -2867,6 +2910,34 @@ PanelWindow {
 
         }
 
+        // Liquid Mercury bridge for Wi-Fi detail panel oozing leftward out of control_center
+        MetaballBridge {
+            id: wifiMetaball
+            x: Math.max(0, mainCapsule.x - root.connectivityDetailWidth - root.connectivityDetailGap - 36)
+            y: mainCapsule.y - 16
+            width: Math.max(1, mainCapsule.x - x)
+            height: root.connectivityDetailHeight + 32
+            z: 2
+            edge: 2
+            gap: root.connectivityDetailGap
+            open: root.wifiConnectivityDetailOpen
+            targetWidth: root.connectivityDetailWidth
+            targetHeight: root.connectivityDetailHeight
+            targetCenter: height * 0.5
+            anchorPos: height * 0.5
+            anchorHalfWidth: 42
+            cardRadius: 28
+            fillColor: Qt.rgba(
+                mainCapsule.themePanelBg.r,
+                mainCapsule.themePanelBg.g,
+                mainCapsule.themePanelBg.b,
+                Math.max(mainCapsule.themePanelBg.a, 0.72)
+            )
+            borderColor: mainCapsule.themeBorder
+            accentColor: mainCapsule.themeAccent
+            visible: root.wifiConnectivityDetailMounted || isVisible
+        }
+
         FloatingPopupShell {
             id: wifiConnectivityDetailShell
 
@@ -2875,24 +2946,53 @@ PanelWindow {
             width: root.connectivityDetailWidth
             height: root.connectivityDetailHeight
             shownX: Math.max(16, mainCapsule.x - width - root.connectivityDetailGap)
-            hiddenX: mainCapsule.x + 28
+            hiddenX: shownX
             shownY: mainCapsule.y
-            hiddenY: mainCapsule.y + 20
+            hiddenY: mainCapsule.y
             scaleOriginX: width
-            scaleOriginY: Math.min(height - 32, Math.max(36, mainCapsule.height - 215))
-            openOvershoot: 0.5
+            scaleOriginY: height * 0.5
+            openOvershoot: 0.25
             z: 3
 
             sourceComponent: Component {
                 ConnectivityDetailPanel {
                     provider: controlCenterLoader.item
                     panelKind: "wifi"
+                    externalSurface: true
                     iconFontFamily: root.iconFontFamily
                     textFontFamily: root.textFontFamily
                     heroFontFamily: root.heroFontFamily
-                    presentationProgress: wifiConnectivityDetailShell.revealProgress
+                    presentationProgress: wifiMetaball.contentOpacity
                 }
             }
+        }
+
+        // Liquid Mercury bridge for Bluetooth detail panel oozing rightward out of control_center
+        MetaballBridge {
+            id: bluetoothMetaball
+            x: mainCapsule.x + mainCapsule.width
+            y: mainCapsule.y - 16
+            width: Math.max(1, Math.min(root.width - x, root.connectivityDetailWidth + root.connectivityDetailGap + 36))
+            height: root.connectivityDetailHeight + 32
+            z: 2
+            edge: 1
+            gap: root.connectivityDetailGap
+            open: root.bluetoothConnectivityDetailOpen
+            targetWidth: root.connectivityDetailWidth
+            targetHeight: root.connectivityDetailHeight
+            targetCenter: height * 0.5
+            anchorPos: height * 0.5
+            anchorHalfWidth: 42
+            cardRadius: 28
+            fillColor: Qt.rgba(
+                mainCapsule.themePanelBg.r,
+                mainCapsule.themePanelBg.g,
+                mainCapsule.themePanelBg.b,
+                Math.max(mainCapsule.themePanelBg.a, 0.72)
+            )
+            borderColor: mainCapsule.themeBorder
+            accentColor: mainCapsule.themeAccent
+            visible: root.bluetoothConnectivityDetailMounted || isVisible
         }
 
         FloatingPopupShell {
@@ -2903,22 +3003,23 @@ PanelWindow {
             width: root.connectivityDetailWidth
             height: root.connectivityDetailHeight
             shownX: Math.min(root.width - width - 16, mainCapsule.x + mainCapsule.width + root.connectivityDetailGap)
-            hiddenX: mainCapsule.x + mainCapsule.width - width - 28
+            hiddenX: shownX
             shownY: mainCapsule.y
-            hiddenY: mainCapsule.y + 20
+            hiddenY: mainCapsule.y
             scaleOriginX: 0
-            scaleOriginY: Math.min(height - 32, Math.max(36, mainCapsule.height - 215))
-            openOvershoot: 0.5
+            scaleOriginY: height * 0.5
+            openOvershoot: 0.25
             z: 3
 
             sourceComponent: Component {
                 ConnectivityDetailPanel {
                     provider: controlCenterLoader.item
                     panelKind: "bluetooth"
+                    externalSurface: true
                     iconFontFamily: root.iconFontFamily
                     textFontFamily: root.textFontFamily
                     heroFontFamily: root.heroFontFamily
-                    presentationProgress: bluetoothConnectivityDetailShell.revealProgress
+                    presentationProgress: bluetoothMetaball.contentOpacity
                 }
             }
         }
@@ -2934,6 +3035,34 @@ PanelWindow {
             }
         }
 
+        // Liquid Mercury bridge for Calendar panel oozing straight down out of mainCapsule
+        MetaballBridge {
+            id: calendarMetaball
+            x: Math.round((root.width - root.calendarPanelWidth) / 2) - 36
+            y: mainCapsule.y + mainCapsule.height
+            width: root.calendarPanelWidth + 72
+            height: Math.max(1, root.height - y)
+            z: 2
+            edge: 0
+            gap: 10
+            open: root.calendarOpen
+            targetWidth: root.calendarPanelWidth
+            targetHeight: root.calendarPanelHeight
+            targetCenter: width * 0.5
+            anchorPos: width * 0.5
+            anchorHalfWidth: 46
+            cardRadius: 28
+            fillColor: Qt.rgba(
+                mainCapsule.themePanelBg.r,
+                mainCapsule.themePanelBg.g,
+                mainCapsule.themePanelBg.b,
+                Math.max(mainCapsule.themePanelBg.a, 0.72)
+            )
+            borderColor: mainCapsule.themeBorder
+            accentColor: mainCapsule.themeAccent
+            visible: root.calendarMounted || isVisible
+        }
+
         FloatingPopupShell {
             id: calendarShell
 
@@ -2944,10 +3073,10 @@ PanelWindow {
             shownX: Math.round((root.width - width) / 2)
             hiddenX: shownX
             shownY: mainCapsule.y + mainCapsule.height + 10
-            hiddenY: mainCapsule.y + mainCapsule.height - 12
+            hiddenY: shownY
             scaleOriginX: width / 2
             scaleOriginY: 0
-            openOvershoot: 0.45
+            openOvershoot: 0.25
             z: 3
 
             onContentLoaded: {
@@ -2961,10 +3090,11 @@ PanelWindow {
 
             sourceComponent: Component {
                 CalendarLayer {
+                    externalSurface: true
                     textFontFamily: root.textFontFamily
                     heroFontFamily: root.heroFontFamily
                     iconFontFamily: root.iconFontFamily
-                    presentationProgress: calendarShell.revealProgress
+                    presentationProgress: calendarMetaball.contentOpacity
                 }
             }
         }

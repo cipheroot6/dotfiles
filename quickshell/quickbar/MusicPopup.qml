@@ -10,6 +10,7 @@ Item {
     id: popupRoot
 
     property bool active: false
+    property bool externalSurface: false
     property string barFont: "JetBrainsMono Nerd Font Propo"
 
     // Monochrome frosted-glass palette matching quickbar rice
@@ -245,8 +246,8 @@ Item {
         id: card
         anchors.fill: parent
         radius: 18
-        color: popupRoot.cBg
-        border.width: 1
+        color: popupRoot.externalSurface ? "transparent" : popupRoot.cBg
+        border.width: popupRoot.externalSurface ? 0 : 1
         border.color: popupRoot.cBorder
 
         ColumnLayout {

@@ -477,6 +477,11 @@ Scope {
             if (w && w.toggleDropzone) w.toggleDropzone();
             return;
         }
+        case "toggleCalendar": {
+            const w = shellRoot.targetWindow();
+            if (w && w.toggleCalendar) w.toggleCalendar();
+            return;
+        }
         default:
             return;
         }
@@ -495,6 +500,7 @@ Scope {
         function toggleWallpaperPicker() { shellRoot.dispatchIslandAction("toggleWallpaperPicker"); }
         function toggleApplicationLauncher() { shellRoot.dispatchIslandAction("toggleApplicationLauncher"); }
         function toggleFileShelf() { shellRoot.dispatchIslandAction("toggleFileShelf"); }
+        function toggleCalendar() { shellRoot.dispatchIslandAction("toggleCalendar"); }
     }
 
     // Legacy compatibility alias for existing Hyprland/Niri binds targeting "tide"
@@ -511,6 +517,7 @@ Scope {
         function toggleWallpaperPicker() { shellRoot.dispatchIslandAction("toggleWallpaperPicker"); }
         function toggleApplicationLauncher() { shellRoot.dispatchIslandAction("toggleApplicationLauncher"); }
         function toggleFileShelf() { shellRoot.dispatchIslandAction("toggleFileShelf"); }
+        function toggleCalendar() { shellRoot.dispatchIslandAction("toggleCalendar"); }
     }
 
 
