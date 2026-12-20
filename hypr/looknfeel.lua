@@ -1,26 +1,57 @@
 -- Look and feel configuration
--- See https://wiki.hypr.land/configuring/core/config-options/
+-- Pulls colors, rounding, borders, and blur from ~/.config/theme/generated/hypr-theme.lua
+-- Edit ~/.config/theme/theme.json and run ~/.config/theme/apply.py to change.
+
+local theme_path = (os.getenv("HOME") or "") .. "/.config/theme/generated/hypr-theme.lua"
+local ok, theme = pcall(dofile, theme_path)
+if not ok or type(theme) ~= "table" then
+    theme = {
+        active_border = "rgba(ffffffff)",
+        inactive_border = "rgba(ffffff33)",
+        shadow_color = "rgba(0b0d1877)",
+        rounding = 16,
+        border_size = 1,
+        gaps_in = 4,
+        gaps_out = 6,
+        dim_inactive = true,
+        dim_strength = 0.12,
+        blur = {
+            enabled = true,
+            size = 4,
+            passes = 2,
+            noise = 0.015,
+            contrast = 0.95,
+            brightness = 0.95,
+            vibrancy = 0.25,
+            vibrancy_darkness = 0.2,
+            popups = true,
+        },
+    }
+end
 
 hl.config({
     general = {
-        gaps_in = 3,
-        gaps_out = 5,
+        gaps_in = theme.gaps_in,
+        gaps_out = theme.gaps_out,
+        border_size = theme.border_size,
         resize_on_border = true,
         col = {
-            active_border = "rgba(ffffff66)",
-            inactive_border = "rgba(ffffff1a)",
+            active_border = theme.active_border,
+            inactive_border = theme.inactive_border,
         },
     },
     decoration = {
-        rounding = 35,
+        rounding = theme.rounding,
+        dim_inactive = theme.dim_inactive,
+        dim_strength = theme.dim_strength,
         wobble = { enabled = false },
-        blur = {
+        shadow = {
             enabled = true,
-            size = 6,
-            passes = 2,
-            vibrancy = 0.15,
-            popups = true,
+            range = 24,
+            render_power = 3,
+            color = theme.shadow_color,
         },
+        blur = theme.blur,
     },
     plugin = {
         hyprimate = {
@@ -35,6 +66,6 @@ hl.config({
     },
     misc = {
         key_press_enables_dpms = true,
-        mouse_move_enables_dpms = true,
+        mouse_move_enables_dpms = false,
     },
 })

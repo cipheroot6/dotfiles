@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import IslandBackend
 import Quickshell.Bluetooth
 
@@ -63,36 +65,32 @@ Item {
         }
     }
 
+    property color themePanelBg: "#c710121a"
+    property color themeBorder: "#24e6eaf2"
+
+    FileView {
+        id: centralThemeFile
+        path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const th = JSON.parse(text());
+                if (!th) return;
+                if (th.panelBg) themePanelBg = th.panelBg;
+                if (th.border) themeBorder = th.border;
+            } catch (e) {}
+        }
+    }
+
     Rectangle {
         anchors.fill: parent
         radius: 28
-        color: "#960b0f18"
-        border.width: 1.2
-        border.color: "#52ffffff"
+        color: themePanelBg
+        border.width: 0
+        border.color: "transparent"
         clip: true
-
-        // Liquid glass vertical refraction sheen
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "#38ffffff" }
-                GradientStop { position: 0.22; color: "#16ffffff" }
-                GradientStop { position: 0.55; color: "#03ffffff" }
-                GradientStop { position: 0.82; color: "#05ffffff" }
-                GradientStop { position: 1.0; color: "#1affffff" }
-            }
-        }
-
-        // Inner specular bezel ring
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 1
-            radius: Math.max(parent.radius - 1, 0)
-            color: "transparent"
-            border.width: 1
-            border.color: "#2cffffff"
-        }
 
         // Prevent clicks on the panel background from propagating to dismissArea
         MouseArea {

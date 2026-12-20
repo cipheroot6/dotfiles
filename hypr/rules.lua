@@ -1,23 +1,42 @@
 -- Window and layer rules
--- See https://wiki.hypr.land/configuring/core/window-rules/
+-- Pulls opacity and blur settings from ~/.config/theme/generated/hypr-theme.lua
 
--- Default & app-specific opacity
+local theme_path = (os.getenv("HOME") or "") .. "/.config/theme/generated/hypr-theme.lua"
+local ok, theme = pcall(dofile, theme_path)
+if not ok or type(theme) ~= "table" then
+    theme = {
+        opacity_default = "0.78 0.68",
+        opacity_ghostty = "1 0.87",
+        ignore_alpha = 0.20,
+        bar_ignore_alpha = 0.25,
+    }
+end
+
+-- Default & app-specific opacity (Ghostty matches all other windows via scaled multiplier)
 hl.window_rule({
     name    = "default-opacity",
     match   = { class = ".*" },
-    opacity = "0.65 0.55",
+    opacity = theme.opacity_default,
 })
 
 hl.window_rule({
     name    = "spotify-opacity",
     match   = { class = "^([Ss]potify)$" },
-    opacity = "0.60 0.60",
+    opacity = theme.opacity_default,
 })
 
 hl.window_rule({
     name    = "ghostty-opacity",
     match   = { class = "^com\\.mitchellh\\.ghostty$" },
-    opacity = "1 0.70",
+    opacity = theme.opacity_ghostty,
+})
+
+-- Nautilus gets its frosted background directly from theme/generated/gtk.css,
+-- so keep Hyprland opacity at 1 when active so icons & text stay crisp (no double-opacity).
+hl.window_rule({
+    name    = "nautilus-opacity",
+    match   = { class = "^org\\.gnome\\.Nautilus$" },
+    opacity = theme.opacity_ghostty,
 })
 
 hl.window_rule({
@@ -108,10 +127,23 @@ hl.window_rule({
     scroll_touchpad = 0.2,
 })
 
+-- Satty (screenshot annotation)
+hl.window_rule({
+    name   = "satty-float",
+    match  = { class = "^(com\\.gabm\\.satty)$" },
+    float  = true,
+    center = true,
+})
+
 -- Layer rules (No Man's Sky background & Walker)
 hl.layer_rule({ name = "space-wall-noanim",     match = { namespace = "space-wall" },     no_anim = true })
 hl.layer_rule({ name = "space-overview-noanim", match = { namespace = "space-overview" }, no_anim = true })
-hl.layer_rule({ name = "walker-blur",           match = { namespace = "walker" },         blur = true, ignore_alpha = 0.2 })
-hl.layer_rule({ name = "qs-overlay-blur",       match = { namespace = "qs-overlay" },     blur = true, ignore_alpha = 0.2 })
-hl.layer_rule({ name = "quickshell-blur",       match = { namespace = "quickshell" },     blur = true, ignore_alpha = 0.2 })
-hl.layer_rule({ name = "waybar-blur",           match = { namespace = "waybar" },         blur = true, ignore_alpha = 0.35 })
+hl.layer_rule({ name = "qs-screenshot-noanim",  match = { namespace = "qs_screenshot" },  no_anim = true })
+hl.layer_rule({ name = "walker-blur",           match = { namespace = "walker" },                       blur = true, ignore_alpha = theme.ignore_alpha })
+hl.layer_rule({ name = "qs-overlay-blur",       match = { namespace = "qs-overlay" },                   blur = true, ignore_alpha = theme.ignore_alpha })
+hl.layer_rule({ name = "quickshell-blur",       match = { namespace = "^quickshell$" },                 blur = true, ignore_alpha = theme.ignore_alpha })
+hl.layer_rule({ name = "quickbar-blur",         match = { namespace = "^quickshell:quickbar$" },        blur = true, ignore_alpha = theme.bar_ignore_alpha })
+hl.layer_rule({ name = "quickbar-popup-blur",   match = { namespace = "^quickshell:quickbar-popup$" },  blur = true, ignore_alpha = theme.ignore_alpha })
+hl.layer_rule({ name = "sidenotch-blur",        match = { namespace = "^quickshell:sidenotch$" },       blur = true, ignore_alpha = theme.ignore_alpha })
+hl.layer_rule({ name = "notifcenter-blur",      match = { namespace = "^quickshell:notifcenter$" },     blur = true, ignore_alpha = theme.ignore_alpha })
+hl.layer_rule({ name = "waybar-blur",           match = { namespace = "waybar" },                       blur = true, ignore_alpha = theme.bar_ignore_alpha })

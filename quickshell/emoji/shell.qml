@@ -9,16 +9,39 @@ import "EmojiData.js" as EmojiData
 ShellRoot {
     id: root
 
-    // Monochrome frosted-glass palette matching current rice
-    readonly property color cBg:       "#c810121a"
-    readonly property color cSurface:  "#16ffffff"
-    readonly property color cHover:    "#28ffffff"
-    readonly property color cBorder:   "#24e6eaf2"
-    readonly property color cText:     "#e6eaf2"
-    readonly property color cMuted:    "#9ca3b8"
-    readonly property color cAccent:   "#ffffff"
-    readonly property color cOnAccent: "#10121a"
-    readonly property string barFont:  "JetBrainsMono Nerd Font Propo"
+    // Centralized theme (synced live from ~/.config/theme/generated/quickshell.json)
+    property color cBg:       "#c710121a"
+    property color cSurface:  "#1affffff"
+    property color cHover:    "#28ffffff"
+    property color cBorder:   "#24e6eaf2"
+    property color cText:     "#e6eaf2"
+    property color cMuted:    "#9ca3b8"
+    property color cAccent:   "#ffffff"
+    property color cOnAccent: "#10121a"
+    property string barFont:  "JetBrainsMono Nerd Font Propo"
+
+    FileView {
+        id: centralThemeFile
+        path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const th = JSON.parse(text());
+                if (!th) return;
+                if (th.panelBg) root.cBg = th.panelBg;
+                if (th.surface) root.cSurface = th.surface;
+                if (th.surfaceHover) root.cHover = th.surfaceHover;
+                if (th.border) root.cBorder = th.border;
+                if (th.text) root.cText = th.text;
+                if (th.subtext) root.cMuted = th.subtext;
+                if (th.accent) root.cAccent = th.accent;
+                if (th.onAccent) root.cOnAccent = th.onAccent;
+                if (th.fontUi) root.barFont = th.fontUi;
+            } catch (e) {}
+        }
+    }
 
     readonly property string recentPath: Quickshell.env("HOME") + "/.local/state/quickbar/recent_emojis.json"
 

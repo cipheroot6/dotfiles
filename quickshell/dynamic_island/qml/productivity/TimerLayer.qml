@@ -23,13 +23,13 @@ Item {
     // digit accumulator for on-screen numpad
     property string digits: ""  // up to 6 digits e.g. "500" = 5:00
 
-    readonly property color cMauve:   "#cba6f7"
+    readonly property color cMauve:   "#ffffff"
     readonly property color cRed:     "#f38ba8"
-    readonly property color cRingBg:  "#242437"
-    readonly property color cSurface: "#1e1e2e"
-    readonly property color cText:    "#cdd6f4"
-    readonly property color cSub:     "#a6adc8"
-    readonly property color cOverlay: "#585b70"
+    readonly property color cRingBg:  "#33ffffff"
+    readonly property color cSurface: "transparent"
+    readonly property color cText:    "#e6eaf2"
+    readonly property color cSub:     "#9ca3b8"
+    readonly property color cOverlay: "#6c7388"
     readonly property color cActive:  finished ? cRed : cMauve
 
     function fmt(ms) {
@@ -49,7 +49,7 @@ Item {
         const m = p.slice(2,4)
         const s = p.slice(4,6)
 
-        const colorMuted = "#45475a"
+        const colorMuted = "#4dffffff"
         const colorActive = tl.cMauve
 
         let firstActiveIndex = 6 - d.length
@@ -402,7 +402,7 @@ Item {
                 Rectangle {
                     width: 6; height: 6; radius: 3
                     anchors.verticalCenter: parent.verticalCenter
-                    color: tl.finished ? tl.cRed : (tl.running ? tl.cMauve : "#45475a")
+                    color: tl.finished ? tl.cRed : (tl.running ? tl.cMauve : "#4dffffff")
                     Behavior on color { ColorAnimation { duration: 200 } }
                     SequentialAnimation on opacity {
                         running: tl.running && !tl.finished; loops: Animation.Infinite

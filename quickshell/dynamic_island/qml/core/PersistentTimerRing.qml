@@ -26,7 +26,7 @@ Item {
             const r = cx - 3;
             ctx.clearRect(0, 0, width, height);
             ctx.lineWidth = 2.5;
-            ctx.strokeStyle = "#313244";
+            ctx.strokeStyle = "#33ffffff";
             ctx.beginPath();
             ctx.arc(cx, cy, r, 0, Math.PI * 2);
             ctx.stroke();

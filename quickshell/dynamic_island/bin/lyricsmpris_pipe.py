@@ -6,6 +6,7 @@ import bisect
 import json
 import os
 import re
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -196,8 +197,9 @@ def parse_mpris_metadata(raw_output: str) -> tuple[str, str, str, int]:
 
 def _run_playerctl(args: list[str], timeout: float = 1.5) -> tuple[int, str]:
     try:
+        playerctl_bin = shutil.which("playerctl") or os.path.expanduser("~/.local/bin/playerctl")
         res = subprocess.run(
-            ["playerctl", *args],
+            [playerctl_bin, *args],
             capture_output=True,
             text=True,
             timeout=timeout,

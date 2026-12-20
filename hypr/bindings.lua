@@ -159,7 +159,7 @@ end, { description = "Toggle floating (75% centered)" })
 hl.bind("SUPER + F",                  hl.dsp.window.fullscreen())
 hl.bind("SUPER + P",                  hl.dsp.window.pseudo())
 hl.bind("SUPER + J",                  hl.dsp.layout("togglesplit")) -- dwindle only
-hl.bind("SUPER + BackSpace",          hl.dsp.window.set_prop({ prop = "opaque", value = "toggle" }), { description = "Toggle window opacity" })
+hl.bind("SUPER + BackSpace",          hl.dsp.exec_cmd('hyprctl dispatch \'hl.dsp.window.set_prop({ prop = "opaque", value = "toggle" })\' && hyprctl dispatch \'hl.dsp.window.set_prop({ prop = "no_blur", value = "toggle" })\''), { description = "Toggle window opacity & blur" })
 
 local layouts = { "dwindle", "master", "scrolling", "monocle" }
 hl.bind("SUPER + L", function()
@@ -266,6 +266,8 @@ hl.bind("SUPER + CTRL + SPACE",       hl.dsp.exec_cmd("$HOME/.config/quickshell/
 hl.bind("SUPER + ALT + SPACE",        hl.dsp.exec_cmd("$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/hyprquickpaper/settings.qml"), { description = "Wallpaper layout settings" })
 -- Screen Time manager (serpantinum-core)
 hl.bind("SUPER + SHIFT + T",          hl.dsp.exec_cmd("$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/screentime/shell.qml"), { description = "Screen time manager" })
+-- Notification center (quickshell)
+hl.bind("SUPER + slash",              hl.dsp.exec_cmd('qs ipc -p "$HOME/.config/quickshell/notifcenter/shell.qml" call notifcenter toggle || (quickshell -p "$HOME/.config/quickshell/notifcenter/shell.qml" >/dev/null 2>&1 &)'), { description = "Toggle notification center" })
 
 -- No Man's Sky shader background & star map
 hl.bind("SUPER + ALT + TAB",          hl.dsp.exec_cmd("qs -c nms-sky ipc call space toggle overview"), { description = "NMS Star Map" })

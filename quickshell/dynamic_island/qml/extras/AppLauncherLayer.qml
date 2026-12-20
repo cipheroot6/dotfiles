@@ -895,71 +895,33 @@ Item {
         id: filteredModel
     }
 
+    property color themePanelBg: "#c710121a"
+    property color themeBorder: "#24e6eaf2"
+
+    FileView {
+        id: centralThemeFile
+        path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const th = JSON.parse(text());
+                if (!th) return;
+                if (th.panelBg) themePanelBg = th.panelBg;
+                if (th.border) themeBorder = th.border;
+            } catch (e) {}
+        }
+    }
+
     Rectangle {
         id: cardRoot
         anchors.fill: parent
         radius: 28
-        color: "#8c0a0a0e"
-        border.width: 1.2
-        border.color: "#52ffffff"
+        color: themePanelBg
+        border.width: 0
+        border.color: "transparent"
         clip: true
-
-        // Liquid glass vertical refraction sheen
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "#38ffffff" }
-                GradientStop { position: 0.22; color: "#16ffffff" }
-                GradientStop { position: 0.55; color: "#03ffffff" }
-                GradientStop { position: 0.82; color: "#05ffffff" }
-                GradientStop { position: 1.0; color: "#1affffff" }
-            }
-        }
-
-        // Inner specular bezel ring
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: 1
-            radius: Math.max(parent.radius - 1, 0)
-            color: "transparent"
-            border.width: 1
-            border.color: "#2cffffff"
-        }
-
-        Rectangle {
-            visible: false
-            anchors.top: parent.top
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width * 0.88
-            height: 118
-            radius: 59
-            opacity: searchInput.activeFocus ? 0.24 : 0.10
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: launcherLayer.accentColor }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-
-            Behavior on opacity {
-                NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
-            }
-        }
-
-        Rectangle {
-            anchors.top: parent.top
-            anchors.topMargin: 1
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 28
-            anchors.rightMargin: 28
-            height: 1
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "transparent" }
-                GradientStop { position: 0.5; color: "#88ffffff" }
-                GradientStop { position: 1.0; color: "transparent" }
-            }
-        }
 
         Rectangle {
             id: searchBar

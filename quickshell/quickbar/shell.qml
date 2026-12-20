@@ -12,14 +12,34 @@ import QtQuick.Layouts
 ShellRoot {
     id: root
 
-    // Monochrome frosted-glass palette matching current rice
-    readonly property color cPillBg: "#7a10121a"      // rgba(16, 18, 26, 0.48)
-    readonly property color cPillBorder: "#24e6eaf2"  // rgba(230, 234, 242, 0.14)
-    readonly property color cText: "#e6eaf2"
-    readonly property color cMuted: "#9ca3b8"
-    readonly property color cAccent: "#ffffff"
-    readonly property string wbDir: Quickshell.env("HOME") + "/.config/waybar"
-    readonly property string barFont: "JetBrainsMono Nerd Font Propo"
+    // Centralized theme (synced live from ~/.config/theme/generated/quickshell.json)
+    property color cPillBg: "#7a10121a"
+    property color cPillBorder: "#24e6eaf2"
+    property color cText: "#e6eaf2"
+    property color cMuted: "#9ca3b8"
+    property color cAccent: "#ffffff"
+    readonly property string wbDir: Quickshell.env("HOME") + "/.config/quickshell/quickbar/scripts"
+    property string barFont: "JetBrainsMono Nerd Font Propo"
+
+    FileView {
+        id: centralThemeFile
+        path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const th = JSON.parse(text());
+                if (!th) return;
+                if (th.barBg) root.cPillBg = th.barBg;
+                if (th.border) root.cPillBorder = th.border;
+                if (th.text) root.cText = th.text;
+                if (th.subtext) root.cMuted = th.subtext;
+                if (th.accent) root.cAccent = th.accent;
+                if (th.fontUi) root.barFont = th.fontUi;
+            } catch (e) {}
+        }
+    }
 
     // Module state
     property string activePanel: "" // "" | "mpris" | "weather" | "traffic" | "vpn" | "network" | "battery" | "phone" | "earbuds" | "mirror"
@@ -213,6 +233,28 @@ ShellRoot {
     property bool statsPanelOpen: false
     property bool railsReady: false
 
+    // Notification center state (synced from notifcenter-status.json)
+    property int notifCount: 0
+    property bool notifDnd: false
+    property bool notifBtnHovered: false
+
+    FileView {
+        id: notifStatusFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/notifcenter-status.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                if (parsed && typeof parsed === "object") {
+                    root.notifCount = Number(parsed.total || 0);
+                    root.notifDnd = Boolean(parsed.dnd);
+                }
+            } catch (e) {}
+        }
+    }
+
     Timer {
         interval: 80
         running: true
@@ -225,13 +267,13 @@ ShellRoot {
         interval: 150
         repeat: false
         onTriggered: {
-            if (!root.railHovered && !root.statsCardHovered)
+            if (!(root.railHovered && !root.notifBtnHovered) && !root.statsCardHovered)
                 root.statsPanelOpen = false;
         }
     }
 
     function updateStatsHover() {
-        if (railHovered || statsCardHovered) {
+        if ((railHovered && !notifBtnHovered) || statsCardHovered) {
             statsCloseTimer.stop();
             if (!statsPanelOpen && !masterProc.running)
                 masterProc.running = true;
@@ -312,8 +354,8 @@ ShellRoot {
             "printf '%s\\n' \"$out\"; " +
             "printf '%s\\n' \"$out\" > \"$sf.tmp\" && mv -f \"$sf.tmp\" \"$sf\"; " +
             "if ip -o link show up 2>/dev/null | grep -q 'wl'; then if iw dev 2>/dev/null | grep -q 'ssid' || nmcli -t -f TYPE,STATE dev 2>/dev/null | grep -q '^wifi:connected'; then echo 'neticon 󰤨'; else echo 'neticon 󰤭'; fi; else echo 'neticon 󰤭'; fi; " +
-            "v=$(\"$HOME/.config/waybar/vpn.sh\" 2>/dev/null); echo \"vpn $v\"; " +
-            "m=$(\"$HOME/.config/waybar/phone_mirror.sh\" 2>/dev/null); [ -n \"$m\" ] && echo \"mirror $m\"; " +
+            "v=$(\"$HOME/.config/quickshell/quickbar/scripts/vpn.sh\" 2>/dev/null); echo \"vpn $v\"; " +
+            "m=$(\"$HOME/.config/quickshell/quickbar/scripts/phone_mirror.sh\" 2>/dev/null); [ -n \"$m\" ] && echo \"mirror $m\"; " +
             "rec=0; mic=0; cam=0; rem=0; inp=0; clp=0; " +
             "if pgrep -x 'wl-screenrec|wf-recorder|wayvnc' >/dev/null 2>&1 || pgrep -f '^(gpu-screen-recorder|ffmpeg .*(kmsgrab|x11grab)) ' >/dev/null 2>&1; then rec=1; fi; " +
             "if grep -ql 'state: RUNNING' /proc/asound/card*/pcm*c/sub*/status 2>/dev/null; then mic=1; fi; " +
@@ -1304,6 +1346,67 @@ ShellRoot {
                             minimumPixelSize: 8
                             font.weight: Font.DemiBold
                             font.family: root.barFont
+                        }
+                    }
+                }
+            }
+
+            // Bottom notification center trigger
+            Item {
+                id: notifBtn
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 16
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 24
+                height: 24
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 6
+                    color: notifMouse.containsMouse ? "#24ffffff" : "transparent"
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    text: root.notifDnd ? "󰂛" : "󰂚"
+                    color: root.notifDnd ? root.cMuted : (notifMouse.containsMouse || root.notifCount > 0 ? root.cAccent : root.cText)
+                    font.pixelSize: 14
+                    font.family: root.barFont
+                }
+
+                Rectangle {
+                    visible: root.notifCount > 0 && !root.notifDnd
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.topMargin: 2
+                    anchors.rightMargin: 2
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: root.cAccent
+                }
+
+                MouseArea {
+                    id: notifMouse
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    cursorShape: Qt.PointingHandCursor
+                    onEntered: {
+                        root.notifBtnHovered = true;
+                        root.updateStatsHover();
+                    }
+                    onExited: {
+                        root.notifBtnHovered = false;
+                        root.updateStatsHover();
+                    }
+                    onClicked: (mouse) => {
+                        if (mouse.button === Qt.RightButton) {
+                            root.runCmd('qs ipc -p "$HOME/.config/quickshell/notifcenter/shell.qml" call notifcenter toggleDnd');
+                        } else {
+                            root.runCmd('qs ipc -p "$HOME/.config/quickshell/notifcenter/shell.qml" call notifcenter toggle || (quickshell -p "$HOME/.config/quickshell/notifcenter/shell.qml" >/dev/null 2>&1 &)');
                         }
                     }
                 }

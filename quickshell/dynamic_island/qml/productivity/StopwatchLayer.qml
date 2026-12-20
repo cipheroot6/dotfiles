@@ -21,14 +21,14 @@ Item {
     property var lapTimes: []
     property int lastLapMs: 0
 
-    readonly property color cMauve:   "#cba6f7"
+    readonly property color cMauve:   "#ffffff"
     readonly property color cGreen:   "#a6e3a1"
-    readonly property color cRingBg:  "#242437"
-    readonly property color cText:    "#cdd6f4"
-    readonly property color cSub:     "#a6adc8"
-    readonly property color cOverlay: "#585b70"
-    readonly property color cSurface: "#1e1e2e"
-    readonly property color cBase:    "#181825"
+    readonly property color cRingBg:  "#33ffffff"
+    readonly property color cText:    "#e6eaf2"
+    readonly property color cSub:     "#9ca3b8"
+    readonly property color cOverlay: "#6c7388"
+    readonly property color cSurface: "transparent"
+    readonly property color cBase:    "#10121a"
 
     function fmt(ms) {
         const h  = Math.floor(ms / 3600000)
@@ -105,7 +105,7 @@ Item {
             Canvas {
                 anchors.centerIn: parent; width: 84; height: 84; antialiasing: true
                 property real  p: sw.ringProgress
-                property color c: sw.isRunning ? sw.cMauve : "#45475a"
+                property color c: sw.isRunning ? sw.cMauve : "#4dffffff"
                 onPChanged: requestPaint()
                 onCChanged: requestPaint()
                 onPaint: {
@@ -203,7 +203,7 @@ Item {
                 Rectangle {
                     width: 6; height: 6; radius: 3
                     anchors.verticalCenter: parent.verticalCenter
-                    color: sw.isRunning ? sw.cMauve : (sw.elapsedMs > 0 ? "#45475a" : sw.cOverlay)
+                    color: sw.isRunning ? sw.cMauve : (sw.elapsedMs > 0 ? "#4dffffff" : sw.cOverlay)
                     Behavior on color { ColorAnimation { duration: 150 } }
                     SequentialAnimation on opacity {
                         running: sw.isRunning; loops: Animation.Infinite
