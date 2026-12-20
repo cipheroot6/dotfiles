@@ -521,10 +521,28 @@ ShellRoot {
 
     Timer {
         id: closePanelTimer
-        interval: 170
+        interval: 1000
         repeat: false
         onTriggered: {
-            if (!root.panelShown) root.activePanel = "";
+            if (!root.panelShown && !topMetaball.isVisible) root.activePanel = "";
+        }
+    }
+
+    IpcHandler {
+        target: "quickbar"
+        function openPanel(name: string): void {
+            if (name === "mpris") root.togglePanel("mpris", mprisPill);
+            else if (name === "weather") root.togglePanel("weather", weatherPill);
+            else if (name === "battery") root.togglePanel("battery", batItem);
+            else if (name === "network") root.togglePanel("network", netItem);
+            else if (name === "traffic") root.togglePanel("traffic", trafficItem);
+            else if (name === "vpn") root.togglePanel("vpn", vpnItem);
+        }
+        function closePanel(): void {
+            root.closePanel();
+        }
+        function stats(show: bool): void {
+            root.statsPanelOpen = show;
         }
     }
 
@@ -703,18 +721,18 @@ ShellRoot {
             left: true
             right: true
         }
-        implicitHeight: 30
+        implicitHeight: 32
         color: "transparent"
 
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:quickbar"
-        WlrLayershell.exclusiveZone: 30
+        WlrLayershell.exclusiveZone: 32
 
-        // Seamless U-frame corner rounding: concave inner fillets below top bar
+        // Seamless frame corner rounding: concave inner fillets below top bar (fill only; border is unified in frameBorderWin)
         PanelWindow {
             id: leftCornerWin
             anchors { left: true; top: true }
-            margins { left: 32; top: 30 }
+            margins { left: 32; top: 32 }
             implicitWidth: 16
             implicitHeight: 16
             color: "transparent"
@@ -723,22 +741,20 @@ ShellRoot {
             WlrLayershell.exclusiveZone: -1
 
             Canvas {
+                id: topLeftCornerCanvas
                 anchors.fill: parent
+                property color fillCol: root.cPillBg
+                onFillColChanged: requestPaint()
                 onPaint: {
                     const ctx = getContext("2d");
                     ctx.clearRect(0, 0, width, height);
                     ctx.beginPath();
                     ctx.moveTo(0, 0);
-                    ctx.lineTo(width, 0);
-                    ctx.arc(width, height, width, -Math.PI / 2, Math.PI, true);
+                    ctx.lineTo(16, 0);
+                    ctx.arc(16, 16, 16, -Math.PI / 2, Math.PI, true);
                     ctx.closePath();
-                    ctx.fillStyle = "rgba(16, 18, 26, 0.48)";
+                    ctx.fillStyle = fillCol;
                     ctx.fill();
-                    ctx.beginPath();
-                    ctx.arc(width, height, width - 0.5, -Math.PI / 2, Math.PI, true);
-                    ctx.strokeStyle = "rgba(230, 234, 242, 0.14)";
-                    ctx.lineWidth = 1;
-                    ctx.stroke();
                 }
                 Component.onCompleted: requestPaint()
             }
@@ -747,7 +763,7 @@ ShellRoot {
         PanelWindow {
             id: rightCornerWin
             anchors { right: true; top: true }
-            margins { right: 24; top: 30 }
+            margins { right: 32; top: 32 }
             implicitWidth: 16
             implicitHeight: 16
             color: "transparent"
@@ -756,22 +772,20 @@ ShellRoot {
             WlrLayershell.exclusiveZone: -1
 
             Canvas {
+                id: topRightCornerCanvas
                 anchors.fill: parent
+                property color fillCol: root.cPillBg
+                onFillColChanged: requestPaint()
                 onPaint: {
                     const ctx = getContext("2d");
                     ctx.clearRect(0, 0, width, height);
                     ctx.beginPath();
-                    ctx.moveTo(width, 0);
+                    ctx.moveTo(16, 0);
                     ctx.lineTo(0, 0);
-                    ctx.arc(0, height, width, -Math.PI / 2, 0, false);
+                    ctx.arc(0, 16, 16, -Math.PI / 2, 0, false);
                     ctx.closePath();
-                    ctx.fillStyle = "rgba(16, 18, 26, 0.48)";
+                    ctx.fillStyle = fillCol;
                     ctx.fill();
-                    ctx.beginPath();
-                    ctx.arc(0, height, width - 0.5, -Math.PI / 2, 0, false);
-                    ctx.strokeStyle = "rgba(230, 234, 242, 0.14)";
-                    ctx.lineWidth = 1;
-                    ctx.stroke();
                 }
                 Component.onCompleted: requestPaint()
             }
@@ -781,17 +795,6 @@ ShellRoot {
         Rectangle {
             anchors.fill: parent
             color: root.cPillBg
-
-            // Inner bottom hairline border only between the rounded corners
-            Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 48
-                anchors.rightMargin: 40
-                height: 1
-                color: root.cPillBorder
-            }
         }
 
         // Left items directly inside topBar (flush to left edge, never behind bar)
@@ -952,15 +955,18 @@ ShellRoot {
             }
         }
 
-    // ── Click-to-open detail panel overlay (animated, click outside closes) ──
+    // ── Click-to-open detail panel overlay (SDF liquid mercury metaball morph) ──
     PanelWindow {
         id: popupWin
-        visible: root.activePanel !== ""
+        visible: root.activePanel !== "" || topMetaball.isVisible
         anchors {
             top: true
             bottom: true
             left: true
             right: true
+        }
+        margins {
+            top: 32
         }
         color: "transparent"
 
@@ -969,10 +975,58 @@ ShellRoot {
         WlrLayershell.exclusiveZone: -1
         WlrLayershell.keyboardFocus: (root.activePanel === "weather" && weatherPopupCard.settingsOpen) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
+        readonly property real activeCardWidth: {
+            if (root.activePanel === "mpris") return musicPopupCard.width;
+            if (root.activePanel === "weather") return weatherPopupCard.width;
+            if (root.activePanel === "battery") return batteryPopupCard.width;
+            return panelCard.cardWidth;
+        }
+        readonly property real activeCardHeight: {
+            if (root.activePanel === "mpris") return musicPopupCard.height;
+            if (root.activePanel === "weather") return weatherPopupCard.height;
+            if (root.activePanel === "battery") return batteryPopupCard.height;
+            return panelCard.implicitHeight;
+        }
+        readonly property real activeCardX: {
+            const winW = popupWin.width > 100 ? popupWin.width : bar.width;
+            const minX = (root.activePanel === "mpris" || root.activePanel === "weather" || root.activePanel === "battery") ? 40 : 36;
+            const maxX = Math.max(minX, winW - activeCardWidth - 36);
+            return Math.max(minX, Math.min(maxX, root.popupAnchorX - activeCardWidth / 2));
+        }
+
         // Click anywhere outside the card to collapse it
         MouseArea {
             anchors.fill: parent
             onClicked: root.closePanel()
+        }
+
+        // Liquid Mercury / Metaball SDF backdrop oozing from the 32px top bar
+        MetaballBridge {
+            id: topMetaball
+            anchors.fill: parent
+            edge: 0
+            gap: 8
+            open: root.panelShown && root.activePanel !== ""
+            targetWidth: popupWin.activeCardWidth
+            targetHeight: popupWin.activeCardHeight
+            targetCenter: popupWin.activeCardX + popupWin.activeCardWidth / 2
+            anchorPos: Math.max(
+                popupWin.activeCardX + 36,
+                Math.min(popupWin.activeCardX + popupWin.activeCardWidth - 36, root.popupAnchorX)
+            )
+            anchorHalfWidth: 38
+            cardRadius: 18
+            fillColor: root.activePanel === "mpris" || root.activePanel === "weather" || root.activePanel === "battery"
+                ? "#c410121a"
+                : "#a810121a"
+            borderColor: root.cPillBorder
+            accentColor: root.cAccent
+            onIsVisibleChanged: {
+                if (!isVisible && !root.panelShown) {
+                    closePanelTimer.stop();
+                    root.activePanel = "";
+                }
+            }
         }
 
         // Serpantinum-style Music + Equalizer popup when clicking song name
@@ -980,16 +1034,13 @@ ShellRoot {
             id: musicPopupCard
             visible: root.activePanel === "mpris"
             active: root.activePanel === "mpris" && root.panelShown
+            externalSurface: true
             barFont: root.barFont
-            x: Math.max(40, Math.min(popupWin.width - width - 32, root.popupAnchorX - width / 2))
-            y: root.panelShown ? 40 : 28
+            x: topMetaball.contentX
+            y: topMetaball.contentY + topMetaball.contentOffsetY
             transformOrigin: Item.Top
-            scale: root.panelShown ? 1.0 : 0.88
-            opacity: root.panelShown ? 1.0 : 0.0
-
-            Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
+            scale: topMetaball.contentScale
+            opacity: topMetaball.contentOpacity
 
             // Absorb clicks inside the popup so they don't dismiss it
             MouseArea {
@@ -1004,16 +1055,13 @@ ShellRoot {
             id: weatherPopupCard
             visible: root.activePanel === "weather"
             active: root.activePanel === "weather" && root.panelShown
+            externalSurface: true
             barFont: root.barFont
-            x: Math.max(40, Math.min(popupWin.width - width - 32, root.popupAnchorX - width / 2))
-            y: root.panelShown ? 40 : 28
+            x: topMetaball.contentX
+            y: topMetaball.contentY + topMetaball.contentOffsetY
             transformOrigin: Item.Top
-            scale: root.panelShown ? 1.0 : 0.88
-            opacity: root.panelShown ? 1.0 : 0.0
-
-            Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
+            scale: topMetaball.contentScale
+            opacity: topMetaball.contentOpacity
 
             // Absorb clicks inside the popup so they don't dismiss it
             MouseArea {
@@ -1028,16 +1076,13 @@ ShellRoot {
             id: batteryPopupCard
             visible: root.activePanel === "battery"
             active: root.activePanel === "battery" && root.panelShown
+            externalSurface: true
             barFont: root.barFont
-            x: Math.max(40, Math.min(popupWin.width - width - 32, root.popupAnchorX - width / 2))
-            y: root.panelShown ? 40 : 28
+            x: topMetaball.contentX
+            y: topMetaball.contentY + topMetaball.contentOffsetY
             transformOrigin: Item.Top
-            scale: root.panelShown ? 1.0 : 0.88
-            opacity: root.panelShown ? 1.0 : 0.0
-
-            Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-            Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutQuint } }
+            scale: topMetaball.contentScale
+            opacity: topMetaball.contentOpacity
 
             // Absorb clicks inside the popup so they don't dismiss it
             MouseArea {
@@ -1053,19 +1098,14 @@ ShellRoot {
             readonly property real cardWidth: 280
             width: cardWidth
             implicitHeight: panelCol.implicitHeight + 28
-            x: Math.max(8, Math.min(popupWin.width - cardWidth - 8, root.popupAnchorX - cardWidth / 2))
-            y: root.panelShown ? 40 : 28
+            x: topMetaball.contentX
+            y: topMetaball.contentY + topMetaball.contentOffsetY
             radius: 18
-            color: "#8010121a"
-            border.width: 1
-            border.color: root.cPillBorder
+            color: "transparent"
+            border.width: 0
             transformOrigin: Item.Top
-            scale: root.panelShown ? 1.0 : 0.72
-            opacity: root.panelShown ? 1.0 : 0.0
-
-            Behavior on scale { NumberAnimation { duration: 190; easing.type: Easing.OutQuint } }
-            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-            Behavior on y { NumberAnimation { duration: 190; easing.type: Easing.OutQuint } }
+            scale: topMetaball.contentScale
+            opacity: topMetaball.contentOpacity
 
             // Absorb clicks inside the card so they don't dismiss it
             MouseArea {
@@ -1297,17 +1337,6 @@ ShellRoot {
                 }
             }
 
-            // Seamless inner right hairline border starting below the rounded corner
-            Rectangle {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.topMargin: 16
-                anchors.bottomMargin: 16
-                width: 1
-                color: root.cPillBorder
-            }
-
             Column {
                 id: statCol
                 anchors.centerIn: parent
@@ -1428,12 +1457,12 @@ ShellRoot {
             bottom: 0
             right: 0
         }
-        implicitWidth: 24
+        implicitWidth: 32
         color: "transparent"
 
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:quickbar"
-        WlrLayershell.exclusiveZone: 24
+        WlrLayershell.exclusiveZone: 32
 
         SystemClock {
             id: rightClock
@@ -1449,17 +1478,6 @@ ShellRoot {
         Rectangle {
             anchors.fill: parent
             color: root.cPillBg
-
-            // Seamless inner left hairline border starting below the rounded corner
-            Rectangle {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                anchors.topMargin: 16
-                anchors.bottomMargin: 16
-                width: 1
-                color: root.cPillBorder
-            }
 
             // Top-right vertical privacy indicators: screen capture, mic, camera, remote, input, clipboard
             Column {
@@ -1732,37 +1750,53 @@ ShellRoot {
         }
     }
 
-    // ── Hover resource detail panel (matches dynamic_island SwipeCustomInfoLayer) ──
+    // ── Hover resource detail panel (SDF liquid mercury metaball from leftRail) ──
     PanelWindow {
         id: statsPopup
-        visible: root.statsPanelOpen || statsCard.opacity > 0.01
+        visible: root.statsPanelOpen || statsMetaball.isVisible
         anchors {
             left: true
         }
         margins {
-            left: 40
+            left: 32
         }
-        implicitWidth: 356
-        implicitHeight: 266
+        implicitWidth: 404
+        implicitHeight: 316
         color: "transparent"
 
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "quickshell:quickbar-stats"
         WlrLayershell.exclusiveZone: -1
 
+        MetaballBridge {
+            id: statsMetaball
+            anchors.fill: parent
+            edge: 1
+            gap: 8
+            open: root.statsPanelOpen
+            targetWidth: 356
+            targetHeight: 266
+            targetCenter: height / 2
+            anchorPos: height / 2
+            anchorHalfWidth: 42
+            cardRadius: 18
+            fillColor: "#c410121a"
+            borderColor: root.cPillBorder
+            accentColor: root.cAccent
+        }
+
         Rectangle {
             id: statsCard
-            anchors.fill: parent
+            width: 356
+            height: 266
+            x: statsMetaball.contentX + statsMetaball.contentOffsetX
+            y: statsMetaball.contentY
             radius: 18
-            color: "#c810121a"
-            border.width: 1
-            border.color: root.cPillBorder
+            color: "transparent"
+            border.width: 0
             transformOrigin: Item.Left
-            scale: root.statsPanelOpen ? 1.0 : 0.94
-            opacity: root.statsPanelOpen ? 1.0 : 0.0
-
-            Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutQuint } }
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            scale: statsMetaball.contentScale
+            opacity: statsMetaball.contentOpacity
 
             HoverHandler {
                 onHoveredChanged: {
@@ -2333,22 +2367,20 @@ ShellRoot {
         WlrLayershell.exclusiveZone: -1
 
         Canvas {
+            id: bottomLeftCornerCanvas
             anchors.fill: parent
+            property color fillCol: root.cPillBg
+            onFillColChanged: requestPaint()
             onPaint: {
                 const ctx = getContext("2d");
                 ctx.clearRect(0, 0, width, height);
                 ctx.beginPath();
-                ctx.moveTo(0, height);
-                ctx.lineTo(width, height);
-                ctx.arc(width, 0, width, Math.PI / 2, Math.PI, false);
+                ctx.moveTo(0, 16);
+                ctx.lineTo(16, 16);
+                ctx.arc(16, 0, 16, Math.PI / 2, Math.PI, false);
                 ctx.closePath();
-                ctx.fillStyle = "rgba(16, 18, 26, 0.48)";
+                ctx.fillStyle = fillCol;
                 ctx.fill();
-                ctx.beginPath();
-                ctx.arc(width, 0, width - 0.5, Math.PI / 2, Math.PI, false);
-                ctx.strokeStyle = "rgba(230, 234, 242, 0.14)";
-                ctx.lineWidth = 1;
-                ctx.stroke();
             }
             Component.onCompleted: requestPaint()
         }
@@ -2358,7 +2390,7 @@ ShellRoot {
         id: bottomRightCornerWin
         visible: root.railsReady
         anchors { right: true; bottom: true }
-        margins { right: 24; bottom: 10 }
+        margins { right: 32; bottom: 10 }
         implicitWidth: 16
         implicitHeight: 16
         color: "transparent"
@@ -2367,22 +2399,20 @@ ShellRoot {
         WlrLayershell.exclusiveZone: -1
 
         Canvas {
+            id: bottomRightCornerCanvas
             anchors.fill: parent
+            property color fillCol: root.cPillBg
+            onFillColChanged: requestPaint()
             onPaint: {
                 const ctx = getContext("2d");
                 ctx.clearRect(0, 0, width, height);
                 ctx.beginPath();
-                ctx.moveTo(width, height);
-                ctx.lineTo(0, height);
-                ctx.arc(0, 0, width, Math.PI / 2, 0, true);
+                ctx.moveTo(16, 16);
+                ctx.lineTo(0, 16);
+                ctx.arc(0, 0, 16, Math.PI / 2, 0, true);
                 ctx.closePath();
-                ctx.fillStyle = "rgba(16, 18, 26, 0.48)";
+                ctx.fillStyle = fillCol;
                 ctx.fill();
-                ctx.beginPath();
-                ctx.arc(0, 0, width - 0.5, Math.PI / 2, 0, true);
-                ctx.strokeStyle = "rgba(230, 234, 242, 0.14)";
-                ctx.lineWidth = 1;
-                ctx.stroke();
             }
             Component.onCompleted: requestPaint()
         }
@@ -2397,8 +2427,8 @@ ShellRoot {
             right: true
         }
         margins {
-            left: 32
-            right: 24
+            left: 0
+            right: 0
         }
         implicitHeight: 10
         color: "transparent"
@@ -2410,16 +2440,36 @@ ShellRoot {
         Rectangle {
             anchors.fill: parent
             color: root.cPillBg
+        }
+    }
 
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
-                height: 1
-                color: root.cPillBorder
-            }
+    // ── Single unified click-through inner border (zero seams, zero steps) ──
+    PanelWindow {
+        id: frameBorderWin
+        visible: root.railsReady
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+        color: "transparent"
+        mask: Region {}
+
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.namespace: "quickshell:quickbar-border"
+        WlrLayershell.exclusiveZone: -1
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        Rectangle {
+            x: 31
+            y: 31
+            width: Math.max(0, parent.width - 62)
+            height: Math.max(0, parent.height - 40)
+            radius: 17
+            color: "transparent"
+            border.width: 1
+            border.color: root.cPillBorder
         }
     }
 

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Append stdin to the current Wayland clipboard and echo to stdout (like tee -a)
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT
+wl-paste --no-newline >"$tmp" 2>/dev/null || true
+tee -a "$tmp"
+wl-copy <"$tmp"

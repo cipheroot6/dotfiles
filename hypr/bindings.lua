@@ -159,7 +159,7 @@ end, { description = "Toggle floating (75% centered)" })
 hl.bind("SUPER + F",                  hl.dsp.window.fullscreen())
 hl.bind("SUPER + P",                  hl.dsp.window.pseudo())
 hl.bind("SUPER + J",                  hl.dsp.layout("togglesplit")) -- dwindle only
-hl.bind("SUPER + BackSpace",          hl.dsp.exec_cmd('hyprctl dispatch \'hl.dsp.window.set_prop({ prop = "opaque", value = "toggle" })\' && hyprctl dispatch \'hl.dsp.window.set_prop({ prop = "no_blur", value = "toggle" })\''), { description = "Toggle window opacity & blur" })
+hl.bind("SUPER + BackSpace",          hl.dsp.exec_cmd('hyprctl dispatch \'hl.dsp.window.set_prop({ prop = "opaque", value = "toggle" })\' && hyprctl dispatch \'hl.dsp.window.set_prop({ prop = "force_rgbx", value = "toggle" })\''), { description = "Toggle window opaque" })
 
 local layouts = { "dwindle", "master", "scrolling", "monocle" }
 hl.bind("SUPER + L", function()

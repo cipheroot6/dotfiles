@@ -1,0 +1,6 @@
+#!/bin/sh
+# Copy stdin to the Wayland clipboard and echo to stdout (like tee)
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT
+tee "$tmp"
+wl-copy <"$tmp"
