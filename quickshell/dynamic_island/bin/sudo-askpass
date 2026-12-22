@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+# SUDO_ASKPASS hook: notifies Dynamic Island while waiting for sudo password via wofi/walker.
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell"
+STATE_FILE="$STATE_DIR/input-prompt.json"
+PROMPT="${1:-sudo password}"
+mkdir -p "$STATE_DIR"
+
+clear_state() {
+    printf '{"active":false,"source":"","kind":"","cmd":"","text":"","pid":0,"ts":%s}\n' "$(date +%s)" > "$STATE_FILE.tmp" \
+        && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+}
+trap clear_state EXIT INT TERM HUP
+
+esc_prompt=$(printf '%s' "$PROMPT" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r\n\t' | cut -c1-80)
+printf '{"active":true,"source":"sudo","kind":"sudo","cmd":"sudo","text":"%s","pid":%s,"ts":%s}\n' \
+    "$esc_prompt" "$$" "$(date +%s)" > "$STATE_FILE.tmp" \
+    && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+
+if command -v wofi >/dev/null 2>&1; then
+    wofi --dmenu --password --lines 1 --width 420 --prompt "$PROMPT"
+elif command -v zenity >/dev/null 2>&1; then
+    zenity --password --title="sudo"
+elif command -v kdialog >/dev/null 2>&1; then
+    kdialog --password "$PROMPT"
+else
+    printf 'sudo-askpass: no GUI prompt tool (wofi/zenity/kdialog) found\n' >&2
+    exit 1
+fi

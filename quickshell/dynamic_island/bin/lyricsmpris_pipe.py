@@ -249,14 +249,89 @@ def query_position(player_name: str = "") -> float | None:
         return None
 
 
+def _start_mpris_watcher(
+    wakeup: threading.Event,
+    mpris_dirty: threading.Event,
+    watcher_alive: list[bool],
+    stop_event: threading.Event,
+    proc_holder: list,
+) -> None:
+    """Block on dbus-monitor for MPRIS signals (0 polling when idle)."""
+    cmd = [
+        "dbus-monitor",
+        "--session",
+        "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2'",
+        "type='signal',interface='org.mpris.MediaPlayer2.Player',member='Seeked'",
+        "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged'",
+    ]
+    while not stop_event.is_set():
+        proc = None
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                bufsize=1,
+            )
+            proc_holder[0] = proc
+            watcher_alive[0] = True
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if stop_event.is_set():
+                    break
+                # Ignore unrelated bus traffic (e.g. non-MPRIS NameOwnerChanged)
+                if "org.mpris.MediaPlayer2" in line:
+                    mpris_dirty.set()
+                    wakeup.set()
+        except FileNotFoundError:
+            watcher_alive[0] = False
+            log_err("dbus-monitor not found; falling back to polling")
+            return
+        except Exception as e:
+            log_err(f"dbus-monitor watcher error: {e}")
+        finally:
+            watcher_alive[0] = False
+            proc_holder[0] = None
+            if proc is not None and proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=1.0)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+        if not stop_event.is_set():
+            wakeup.set()
+            stop_event.wait(3.0)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--pipe", action="store_true")
     parser.add_argument("--database", default="")
     args, _ = parser.parse_known_args()
 
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+    stop_event = threading.Event()
+    wakeup = threading.Event()
+    mpris_dirty = threading.Event()
+    watcher_alive = [False]
+    proc_holder: list = [None]
+
+    def _shutdown(*_args) -> None:
+        stop_event.set()
+        wakeup.set()
+        proc = proc_holder[0]
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _shutdown)
+    signal.signal(signal.SIGINT, _shutdown)
 
     if args.database:
         try:
@@ -273,12 +348,21 @@ def main() -> int:
     fetch_generation = 0
 
     last_emitted: tuple[str, bool] = ("", False)
-    last_mpris_poll = 0.0
     last_pos_poll = 0.0
     status = ""
     active_player = ""
     base_pos = 0.0
     base_pos_time = time.monotonic()
+
+    # Check initial state once on startup, then let dbus-monitor drive updates
+    mpris_dirty.set()
+    if shutil.which("dbus-monitor"):
+        watcher_alive[0] = True
+        threading.Thread(
+            target=_start_mpris_watcher,
+            args=(wakeup, mpris_dirty, watcher_alive, stop_event, proc_holder),
+            daemon=True,
+        ).start()
 
     def start_fetch(track_key: str, title: str, artist: str, album: str, duration_sec: int, gen: int) -> None:
         synced_raw = lookup_cache(args.database, title, artist, duration_sec)
@@ -302,6 +386,7 @@ def main() -> int:
                 nonlocal current_lrc, current_timestamps
                 current_lrc = parsed
                 current_timestamps = timestamps
+                wakeup.set()
 
     def emit_line(text: str, synced: bool) -> None:
         nonlocal last_emitted
@@ -310,12 +395,12 @@ def main() -> int:
             last_emitted = state
             emit({"type": "line", "text": text, "synced": synced})
 
-    while True:
+    while not stop_event.is_set():
         now = time.monotonic()
+        need_query = mpris_dirty.is_set() or (not watcher_alive[0])
 
-        poll_interval = 1.0 if status == "Playing" else 2.0
-        if now - last_mpris_poll >= poll_interval:
-            last_mpris_poll = now
+        if need_query:
+            mpris_dirty.clear()
             new_status, title, artist, album, duration_sec, player_name = query_mpris()
             new_key = f"{title}|{artist}|{duration_sec}" if title else ""
             active_player = player_name
@@ -349,15 +434,24 @@ def main() -> int:
                     base_pos = pos
                     base_pos_time = now
                     last_pos_poll = now
+            elif status == "Playing":
+                # Refresh position immediately on Seeked / PropertiesChanged
+                pos = query_position(active_player)
+                if pos is not None:
+                    base_pos = pos
+                    base_pos_time = now
+                    last_pos_poll = now
 
-        if status == "Playing" and now - last_pos_poll >= 1.5:
-            last_pos_poll = now
-            pos = query_position(active_player)
-            if pos is not None:
-                base_pos = pos
-                base_pos_time = now
+        next_timeout: float | None = None
 
         if status == "Playing":
+            if now - last_pos_poll >= 5.0:
+                last_pos_poll = now
+                pos = query_position(active_player)
+                if pos is not None:
+                    base_pos = pos
+                    base_pos_time = now
+
             est_pos = base_pos + (now - base_pos_time) + 0.05
             with lock:
                 lrc = current_lrc
@@ -369,12 +463,24 @@ def main() -> int:
                     emit_line(line_text, bool(line_text))
                 else:
                     emit_line("", False)
+                next_idx = idx + 1
+                if next_idx < len(timestamps):
+                    until_next = max(0.05, timestamps[next_idx] - est_pos)
+                    next_timeout = min(until_next, 5.0)
+                else:
+                    next_timeout = 5.0
             else:
                 emit_line("", False)
+                next_timeout = 5.0
         else:
             emit_line("", False)
+            # 0 idle polling when dbus-monitor is active; fallback 3s only if unavailable
+            next_timeout = None if watcher_alive[0] else 3.0
 
-        time.sleep(0.15 if status == "Playing" else 2.0)
+        wakeup.wait(timeout=next_timeout)
+        wakeup.clear()
+
+    return 0
 
 
 if __name__ == "__main__":

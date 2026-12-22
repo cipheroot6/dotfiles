@@ -30,6 +30,8 @@ gtk-toolbar-style      = flat
 # =============================================================================
 cursor-style       = block
 cursor-style-blink = true
+custom-shader      = ~/.config/ghostty/shaders/cursor_smear.glsl
+custom-shader-animation = always
 
 # Shell integration (all options must be passed together)
 shell-integration-features = no-cursor,ssh-env

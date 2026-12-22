@@ -488,6 +488,22 @@ Scope {
     }
 
     IpcHandler {
+        target: "input-prompt"
+        function set(source: string, kind: string, cmd: string, text: string): void {
+            shellRoot.forEachWindow((w) => {
+                if (w && w.setInputPrompt)
+                    w.setInputPrompt(source, kind, cmd, text);
+            });
+        }
+        function clear(): void {
+            shellRoot.forEachWindow((w) => {
+                if (w && w.clearInputPrompt)
+                    w.clearInputPrompt();
+            });
+        }
+    }
+
+    IpcHandler {
         target: "dynamic_island"
         function swipeRight() { shellRoot.dispatchIslandAction("swipeRight"); }
         function swipeLeft() { shellRoot.dispatchIslandAction("swipeLeft"); }

@@ -56,10 +56,13 @@ hl.window_rule({
 })
 
 hl.window_rule({
-    name    = "celluloid",
-    match   = { class = "^io\\.github\\.celluloid_player\\.Celluloid$" },
-    float   = true,
-    opacity = "1 1",
+    name       = "celluloid",
+    match      = { class = "^io\\.github\\.celluloid_player\\.Celluloid$" },
+    float      = true,
+    opacity    = "1 1",
+    opaque     = true,
+    no_blur    = true,
+    force_rgbx = true,
 })
 
 hl.window_rule({
@@ -77,9 +80,18 @@ hl.window_rule({
 
 hl.window_rule({
     name   = "floating-size",
-    match  = { float = true, class = "negative:^(ai-moeru-airi|org\\.gnome\\.NautilusPreviewer)$" },
+    match  = { float = true, class = "negative:^(ai-moeru-airi|org\\.gnome\\.NautilusPreviewer|scrcpy)$" },
     size   = "75% 75%",
     center = true,
+})
+
+hl.window_rule({
+    name    = "scrcpy-phone",
+    match   = { class = "^scrcpy$" },
+    float   = true,
+    move    = "(monitor_w-window_w-48) ((monitor_h-window_h)/2+11)",
+    opacity = "1 1",
+    no_blur = true,
 })
 
 hl.window_rule({
@@ -145,6 +157,7 @@ hl.layer_rule({ name = "quickshell-blur",       match = { namespace = "^quickshe
 hl.layer_rule({ name = "quickbar-blur",         match = { namespace = "^quickshell:quickbar$" },        blur = true, ignore_alpha = theme.bar_ignore_alpha })
 hl.layer_rule({ name = "quickbar-popup-blur",   match = { namespace = "^quickshell:quickbar-popup$" },  blur = true, ignore_alpha = theme.ignore_alpha, no_anim = true })
 hl.layer_rule({ name = "quickbar-stats-blur",   match = { namespace = "^quickshell:quickbar-stats$" },  blur = true, ignore_alpha = theme.ignore_alpha, no_anim = true })
+hl.layer_rule({ name = "quickbar-vault-blur",   match = { namespace = "^quickshell:quickbar-vault$" },  blur = true, ignore_alpha = theme.ignore_alpha, no_anim = true })
 hl.layer_rule({ name = "sidenotch-blur",        match = { namespace = "^quickshell:sidenotch$" },       blur = true, ignore_alpha = theme.ignore_alpha })
 hl.layer_rule({ name = "notifcenter-blur",      match = { namespace = "^quickshell:notifcenter$" },     blur = true, ignore_alpha = theme.ignore_alpha })
 hl.layer_rule({ name = "waybar-blur",           match = { namespace = "waybar" },                       blur = true, ignore_alpha = theme.bar_ignore_alpha })

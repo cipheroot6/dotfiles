@@ -81,10 +81,10 @@ fi
 echo "Mirroring device: $TARGET..."
 notify-send -u low "Phone Mirror" "Starting screen mirror..." 2>/dev/null
 
-# If called from Waybar or non-terminal, run in background
+# If called from Waybar or non-terminal, run in background at phone size
 if [ ! -t 0 ] || [[ "$1" == "--toggle" ]]; then
-    setsid scrcpy -s "$TARGET" -S -w >/dev/null 2>&1 &
+    setsid scrcpy -s "$TARGET" -S -w --window-height=945 >/dev/null 2>&1 &
 else
-    scrcpy -s "$TARGET" -S -w
+    scrcpy -s "$TARGET" -S -w --window-height=945
 fi
 

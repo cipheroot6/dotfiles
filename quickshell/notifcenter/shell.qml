@@ -93,6 +93,10 @@ ShellRoot {
     property string phoneError: ""
     property var phoneNotifs: []
     property bool phoneLoading: false
+    property bool phoneBooted: false
+    property real lastNotifEventMs: 0
+    property int lastNotifUrgency: 1
+    property string lastNotifSource: ""
 
     // Computed counts
     readonly property int laptopUnreadCount: {
@@ -269,7 +273,10 @@ ShellRoot {
             connected: phoneConnected,
             deviceName: phoneDeviceName,
             battery: phoneBattery,
-            charging: phoneCharging
+            charging: phoneCharging,
+            lastEventMs: lastNotifEventMs,
+            lastUrgency: lastNotifUrgency,
+            lastSource: lastNotifSource
         });
         statusSaveProc.command = [
             "sh", "-c",
@@ -367,6 +374,9 @@ ShellRoot {
         const next = [item].concat(laptopNotifs);
         if (next.length > maxLaptopHistory) next.length = maxLaptopHistory;
         laptopNotifs = next;
+        lastNotifEventMs = Math.max(lastNotifEventMs + 1, now);
+        lastNotifUrgency = item.urgency;
+        lastNotifSource = "laptop";
         saveHistory();
     }
 
@@ -653,7 +663,30 @@ ShellRoot {
                         root.phoneBattery = (typeof parsed.battery === "number") ? parsed.battery : -1;
                         root.phoneCharging = !!parsed.charging;
                         root.phoneError = String(parsed.error || "");
-                        root.phoneNotifs = Array.isArray(parsed.notifications) ? parsed.notifications : [];
+                        const nextPhone = Array.isArray(parsed.notifications) ? parsed.notifications : [];
+                        if (root.phoneBooted) {
+                            const prevIds = ({});
+                            for (let i = 0; i < root.phoneNotifs.length; i++) {
+                                if (root.phoneNotifs[i] && root.phoneNotifs[i].id)
+                                    prevIds[String(root.phoneNotifs[i].id)] = true;
+                            }
+                            let addedPhone = false;
+                            for (let j = 0; j < nextPhone.length; j++) {
+                                const pn = nextPhone[j];
+                                if (pn && pn.id && !prevIds[String(pn.id)]) {
+                                    addedPhone = true;
+                                    break;
+                                }
+                            }
+                            if (addedPhone) {
+                                root.lastNotifEventMs = Math.max(root.lastNotifEventMs + 1, Date.now());
+                                root.lastNotifUrgency = 1;
+                                root.lastNotifSource = "phone";
+                            }
+                        } else {
+                            root.phoneBooted = true;
+                        }
+                        root.phoneNotifs = nextPhone;
                         root.writeStatus();
                     }
                 } catch (e) {
@@ -720,13 +753,20 @@ ShellRoot {
     Process {
         id: kdeMonitor
         running: true
-        command: ["dbus-monitor", "--session", "type='signal',interface='org.kde.kdeconnect.device.notifications'"]
+        command: [
+            "dbus-monitor", "--session",
+            "type='signal',interface='org.kde.kdeconnect.device.notifications'",
+            "type='signal',interface='org.kde.kdeconnect.daemon',member='deviceListChanged'",
+            "type='signal',interface='org.kde.kdeconnect.daemon',member='deviceVisibilityChanged'",
+            "type='signal',interface='org.kde.kdeconnect.device',member='reachableChanged'"
+        ]
         onExited: kdeMonRestartTimer.restart()
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: function(data) {
                 const s = String(data || "");
-                if (s.indexOf("notificationPosted") !== -1 || s.indexOf("notificationRemoved") !== -1 || s.indexOf("notificationUpdated") !== -1) {
+                if (s.indexOf("notificationPosted") !== -1 || s.indexOf("notificationRemoved") !== -1 || s.indexOf("notificationUpdated") !== -1 ||
+                    s.indexOf("deviceListChanged") !== -1 || s.indexOf("deviceVisibilityChanged") !== -1 || s.indexOf("reachableChanged") !== -1) {
                     phoneDeferredRefreshTimer.restart();
                 }
             }
@@ -746,7 +786,6 @@ ShellRoot {
         running: true
         onTriggered: {
             root.updateClock();
-            if (!root.expanded) root.refreshPhoneNotifications();
         }
     }
 

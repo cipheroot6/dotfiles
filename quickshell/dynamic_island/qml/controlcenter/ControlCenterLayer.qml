@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import IslandBackend
 import Quickshell.Bluetooth
 import Quickshell.Io
@@ -103,7 +104,10 @@ Item {
     readonly property string bluetoothPairingTitle: bluetoothPairingAgent ? bluetoothPairingAgent.promptTitle : ""
     readonly property string bluetoothPairingMessage: bluetoothPairingAgent ? bluetoothPairingAgent.promptMessage : ""
     readonly property string bluetoothPairingDisplayedCode: bluetoothPairingAgent ? bluetoothPairingAgent.displayedCode : ""
-    readonly property bool hasConnectivityPrompt: wifiPendingPasswordSsid.length > 0 || bluetoothPairingActive
+    readonly property bool hasConnectivityPrompt: wifiPendingPasswordSsid.length > 0 || bluetoothPairingActive || bluetoothRenameAddress.length > 0
+    property string bluetoothRenameAddress: ""
+    property string bluetoothRenameCurrentName: ""
+    property string bluetoothRenameValue: ""
     readonly property bool anyConnectivityPanelOpen: wifiPanelOpen || bluetoothPanelOpen
     readonly property string wifiStatusText: {
         if (!wifiSupported && wifiUnsupportedReason.length > 0) return WifiController.statusText;
@@ -244,6 +248,7 @@ Item {
         setConnectivityPanelOpen("bluetooth", false, emitSignals);
         clearWifiPrompt();
         clearWifiMessages();
+        cancelBluetoothRename();
         clearBluetoothMessages();
     }
 
@@ -322,11 +327,12 @@ Item {
 
     function bluetoothDeviceName(device) {
         if (!device) return "Unknown device";
-        const preferred = trimString(device.deviceName);
-        if (preferred.length > 0) return preferred;
-
+        // Prefer BlueZ Alias (device.name) over factory Name (device.deviceName) so renames show immediately!
         const alias = trimString(device.name);
         if (alias.length > 0) return alias;
+
+        const preferred = trimString(device.deviceName);
+        if (preferred.length > 0) return preferred;
 
         const address = trimString(device.address);
         return address.length > 0 ? address : "Unknown device";
@@ -527,6 +533,36 @@ Item {
             bluetoothAdapter.discovering = true;
             bluetoothScanStopTimer.restart();
         }
+    }
+
+    function openBluetoothRename(device) {
+        if (!device) return;
+        const addr = trimString(device.address);
+        if (!addr) return;
+        bluetoothRenameAddress = addr;
+        bluetoothRenameCurrentName = bluetoothDeviceName(device);
+        bluetoothRenameValue = bluetoothRenameCurrentName;
+    }
+
+    function cancelBluetoothRename() {
+        bluetoothRenameAddress = "";
+        bluetoothRenameCurrentName = "";
+        bluetoothRenameValue = "";
+    }
+
+    function submitBluetoothRename() {
+        const addr = trimString(bluetoothRenameAddress);
+        const newAlias = trimString(bluetoothRenameValue);
+        if (!addr || !newAlias) {
+            cancelBluetoothRename();
+            return;
+        }
+        const devPath = "/org/bluez/hci0/dev_" + addr.toUpperCase().replace(/:/g, "_");
+        Quickshell.execDetached([
+            "busctl", "set-property", "org.bluez", devPath,
+            "org.bluez.Device1", "Alias", "s", newAlias
+        ]);
+        cancelBluetoothRename();
     }
 
     function handleBluetoothDevicePressed(device) {
