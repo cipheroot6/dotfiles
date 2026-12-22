@@ -28,6 +28,9 @@ udevadm monitor --udev --property --subsystem-match=usb | while IFS= read -r lin
                 # Avoid spawning duplicate popups
                 pkill -f "quickshell -p $UI_QML" 2>/dev/null || true
 
+                # Pulse quickbar plasma glow for blocked USB device
+                qs ipc -p "$HOME/.config/quickshell/quickbar/shell.qml" call plasma fire critical usb >/dev/null 2>&1 &
+
                 USB_VIDPID="${VID}:${PID}" \
                 USB_NAME="$PROD" \
                 USB_MFR="$MFR" \

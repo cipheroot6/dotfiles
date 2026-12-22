@@ -1,13 +1,13 @@
-#!/bin/bash
-PLAYERCTL="$(command -v playerctl || echo "$HOME/.local/bin/playerctl")"
-last_check=0
-is_playing=0
+#!/usr/bin/env bash
+# Zero-fork cava bar formatter for quickbar (started/stopped by QML MPRIS state)
 
-cava -p <(
-  cat <<CAVAEOF
+glyphs=(▁ ▂ ▃ ▄ ▅ ▆ ▇ █)
+prev=""
+
+cava -p <(cat <<'CAVAEOF'
 [general]
 bars = 12
-framerate = 60
+framerate = 20
 sensitivity = 250
 
 [smoothing]
@@ -21,20 +21,16 @@ raw_target = /dev/stdout
 data_format = ascii
 ascii_max_range = 7
 CAVAEOF
-) | while read -r line; do
-  now=$SECONDS
-  if (( now - last_check >= 1 )); then
-    last_check=$now
-    if "$PLAYERCTL" status 2>/dev/null | grep -q "Playing"; then
-      is_playing=1
-    else
-      is_playing=0
-    fi
-  fi
-  if (( is_playing == 1 )); then
-    bars=$(echo "$line" | sed 's/0/▁/g;s/1/▂/g;s/2/▃/g;s/3/▄/g;s/4/▅/g;s/5/▆/g;s/6/▇/g;s/7/█/g;s/;//g' | tr -d ' \n' | sed 's/./& /g')
-    echo "{\"text\":\"$bars\",\"class\":\"playing\"}"
-  else
-    echo "{\"text\":\"▁ ▁ ▁ ▁ ▁ ▁\",\"class\":\"paused\"}"
-  fi
+) | while IFS=';' read -ra vals; do
+    bars=""
+    for v in "${vals[@]}"; do
+        [[ -z "$v" ]] && continue
+        idx=$((v))
+        (( idx < 0 )) && idx=0
+        (( idx > 7 )) && idx=7
+        bars+="${glyphs[idx]} "
+    done
+    [[ -z "$bars" || "$bars" == "$prev" ]] && continue
+    prev="$bars"
+    printf '%s\n' "${bars% }"
 done

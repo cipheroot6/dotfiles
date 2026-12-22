@@ -224,11 +224,20 @@ ShellRoot {
         alarmSoundProc.running = true;
     }
 
+    function fireQuickbarPlasma(tone, where) {
+        Quickshell.execDetached([
+            "qs", "ipc", "-p",
+            Quickshell.env("HOME") + "/.config/quickshell/quickbar/shell.qml",
+            "call", "plasma", "fire", tone || "critical", where || "alarm"
+        ]);
+    }
+
     function triggerAlarm(alarmObj) {
         ringingAlarm = alarmObj;
         activeTab = 3;
         expanded = true;
         playAlarmSound();
+        fireQuickbarPlasma("critical", "alarm");
         notifyUser("Alarm", (alarmObj.label ? alarmObj.label + " — " : "") + fmtAlarmTime(alarmObj.hour, alarmObj.minute));
     }
 
@@ -332,7 +341,7 @@ ShellRoot {
                 label: pomoPhase === 0 ? "Focus" : (pomoPhase === 1 ? "Short Break" : "Long Break"),
                 time: fmtMMSS(pomoRemaining),
                 progress: p,
-                color: pomoPhase === 0 ? "#cba6f7" : "#a6e3a1",
+                color: "#ffffff",
                 urgent: false
             });
         }
@@ -343,6 +352,8 @@ ShellRoot {
                 type: "stopwatch",
                 label: "Stopwatch",
                 time: fmtMMSS(secs),
+                decis: swDecis,
+                ts: Date.now(),
                 progress: p,
                 color: "#89dceb",
                 urgent: false
@@ -659,6 +670,7 @@ ShellRoot {
                 root.timerRemaining = 0;
                 root.timerRunning = false;
                 root.playAlarmSound();
+                root.fireQuickbarPlasma("critical", "alarm");
                 root.notifyUser("Timer Done", "Your countdown has finished.");
             }
         }
@@ -684,9 +696,11 @@ ShellRoot {
                     root.pomoDoneCount += 1;
                     const nextBreak = (root.pomoDoneCount % root.pomoSessions === 0) ? 2 : 1;
                     root.setPomoPhase(nextBreak);
+                    root.fireQuickbarPlasma("info", "top");
                     root.notifyUser("Pomodoro", "Focus session complete! Time for a break.");
                 } else {
                     root.setPomoPhase(0);
+                    root.fireQuickbarPlasma("info", "top");
                     root.notifyUser("Pomodoro", "Break over! Ready to focus?");
                 }
             }

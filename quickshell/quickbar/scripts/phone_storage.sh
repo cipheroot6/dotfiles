@@ -33,21 +33,45 @@ case "$ACTION" in
             exit 1
         fi
 
+        mount_point=$(qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.mountPoint 2>/dev/null)
+        # Clean up stale FUSE mount (Transport endpoint is not connected) before mounting
+        if [[ -n "$mount_point" ]] && ! timeout 1 stat "$mount_point" >/dev/null 2>&1; then
+            fusermount3 -u -z "$mount_point" >/dev/null 2>&1 || fusermount -u -z "$mount_point" >/dev/null 2>&1 || true
+            qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.unmount >/dev/null 2>&1 || true
+            sleep 0.3
+        fi
+
         is_mounted=$(qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.isMounted 2>/dev/null)
         if [[ "$is_mounted" != "true" ]]; then
-            qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.mountAndWait >/dev/null 2>&1
+            if ! command -v sshfs &>/dev/null; then
+                notify-send -u normal "KDE Connect" "Cannot mount phone storage: 'sshfs' is not installed (run: sudo pacman -S sshfs)" 2>/dev/null
+                exit 1
+            fi
+            mounted_ok=$(qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.mountAndWait 2>/dev/null)
+            if [[ "$mounted_ok" != "true" ]]; then
+                mount_err=$(qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.getMountError 2>/dev/null)
+                notify-send -u normal "KDE Connect" "Failed to mount phone storage: ${mount_err:-unknown error}" 2>/dev/null
+                exit 1
+            fi
         fi
 
         mount_point=$(qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.mountPoint 2>/dev/null)
         target_dir="$mount_point"
-        if [[ -d "$mount_point/storage" ]]; then
+        if [[ -d "$mount_point/storage/emulated/0" ]]; then
+            target_dir="$mount_point/storage/emulated/0"
+        elif [[ -d "$mount_point/storage" ]]; then
             target_dir="$mount_point/storage"
         fi
 
-        if [[ -d "$target_dir" ]]; then
-            xdg-open "$target_dir" >/dev/null 2>&1 &
+        if [[ -n "$target_dir" && -d "$target_dir" ]]; then
+            if command -v nautilus &>/dev/null; then
+                nautilus "$target_dir" >/dev/null 2>&1 &
+            else
+                xdg-open "$target_dir" >/dev/null 2>&1 &
+            fi
         else
             notify-send -u normal "KDE Connect" "Could not access phone storage at $target_dir" 2>/dev/null
+            exit 1
         fi
         exit 0
         ;;
@@ -55,7 +79,11 @@ case "$ACTION" in
     --unmount|unmount)
         dev=$(get_phone_dev)
         if [[ -n "$dev" ]]; then
+            mount_point=$(qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.mountPoint 2>/dev/null)
             qdbus org.kde.kdeconnect "/modules/kdeconnect/devices/$dev/sftp" org.kde.kdeconnect.device.sftp.unmount >/dev/null 2>&1
+            if [[ -n "$mount_point" ]] && ! timeout 1 stat "$mount_point" >/dev/null 2>&1; then
+                fusermount3 -u -z "$mount_point" >/dev/null 2>&1 || fusermount -u -z "$mount_point" >/dev/null 2>&1 || true
+            fi
             notify-send -u low "KDE Connect" "Phone storage unmounted" 2>/dev/null
         fi
         exit 0

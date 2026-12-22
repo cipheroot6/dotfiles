@@ -41,8 +41,15 @@ Item {
             return;
         }
 
-        if (bluetoothPairingPrompt.visible && bluetoothSecretField.visible)
+        if (bluetoothPairingPrompt.visible && bluetoothSecretField.visible) {
             bluetoothSecretField.forceActiveFocus();
+            return;
+        }
+
+        if (bluetoothRenamePrompt.visible) {
+            bluetoothRenameField.forceActiveFocus();
+            bluetoothRenameField.selectAll();
+        }
     }
 
     Timer {
@@ -520,6 +527,131 @@ Item {
             }
 
             Rectangle {
+                id: bluetoothRenamePrompt
+                width: parent.width
+                height: visible ? 92 : 0
+                radius: 16
+                color: "#323236"
+                visible: root.isBluetooth && root.provider && root.provider.bluetoothRenameAddress.length > 0
+                clip: true
+
+                onVisibleChanged: {
+                    if (visible) promptFocusTimer.restart();
+                }
+
+                Item {
+                    anchors.fill: parent
+                    anchors.margins: 12
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        text: "Rename " + (root.provider ? root.provider.bluetoothRenameCurrentName : "")
+                        color: "#f5f5f7"
+                        font.pixelSize: 12
+                        font.family: root.textFontFamily
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: renameSaveBtn.left
+                        anchors.rightMargin: 8
+                        anchors.bottom: parent.bottom
+                        height: 34
+                        radius: 12
+                        color: "#212226"
+                        border.color: "#3f4046"
+                        border.width: 1
+
+                        TextInput {
+                            id: bluetoothRenameField
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            height: Math.min(parent.height - 8, implicitHeight + 2)
+                            color: "#f5f5f7"
+                            font.pixelSize: 11
+                            font.family: root.textFontFamily
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true
+                            selectByMouse: true
+                            cursorVisible: activeFocus
+                            text: root.provider ? root.provider.bluetoothRenameValue : ""
+                            onTextChanged: {
+                                if (root.provider) root.provider.bluetoothRenameValue = text;
+                            }
+                            Keys.onReturnPressed: {
+                                if (root.provider) root.provider.submitBluetoothRename();
+                            }
+                            Keys.onEscapePressed: {
+                                if (root.provider) root.provider.cancelBluetoothRename();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: renameSaveBtn
+                        anchors.right: renameCancelBtn.left
+                        anchors.rightMargin: 8
+                        anchors.bottom: parent.bottom
+                        width: 50
+                        height: 34
+                        radius: 12
+                        color: "#f5f5f7"
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "Save"
+                            color: "#0d111a"
+                            font.pixelSize: 11
+                            font.family: root.textFontFamily
+                            font.weight: Font.DemiBold
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (root.provider) root.provider.submitBluetoothRename();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: renameCancelBtn
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        width: 58
+                        height: 34
+                        radius: 12
+                        color: "#4a4b50"
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "Cancel"
+                            color: "#f5f5f7"
+                            font.pixelSize: 11
+                            font.family: root.textFontFamily
+                            font.weight: Font.DemiBold
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (root.provider) root.provider.cancelBluetoothRename();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
                 id: wifiPasswordPrompt
                 width: parent.width
                 height: visible ? 92 : 0
@@ -878,8 +1010,8 @@ Item {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 26
                                         anchors.top: parent.top
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: 24
+                                        anchors.right: connectedRenameBtn.left
+                                        anchors.rightMargin: 6
                                         text: root.provider ? root.provider.bluetoothDeviceName(btConnectedDelegate.modelData) : ""
                                         color: StyleTokens.textPrimary
                                         font.pixelSize: 12
@@ -892,8 +1024,8 @@ Item {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 26
                                         anchors.bottom: parent.bottom
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: 24
+                                        anchors.right: connectedRenameBtn.left
+                                        anchors.rightMargin: 6
                                         text: "Connected"
                                         color: StyleTokens.textMuted
                                         font.pixelSize: 10
@@ -901,7 +1033,38 @@ Item {
                                         elide: Text.ElideRight
                                     }
 
+                                    Rectangle {
+                                        id: connectedRenameBtn
+                                        anchors.right: connectedCheck.left
+                                        anchors.rightMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 24
+                                        height: 24
+                                        radius: 8
+                                        color: connRenameMouse.containsMouse ? "#28ffffff" : "transparent"
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "󰏫"
+                                            color: connRenameMouse.containsMouse ? "#ffffff" : StyleTokens.textMuted
+                                            font.pixelSize: 12
+                                            font.family: root.iconFontFamily
+                                        }
+
+                                        MouseArea {
+                                            id: connRenameMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: (mouse) => {
+                                                mouse.accepted = true;
+                                                if (root.provider) root.provider.openBluetoothRename(btConnectedDelegate.modelData);
+                                            }
+                                        }
+                                    }
+
                                     Text {
+                                        id: connectedCheck
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "✓"
@@ -964,8 +1127,8 @@ Item {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 26
                                         anchors.top: parent.top
-                                        anchors.right: pairedActionLabel.left
-                                        anchors.rightMargin: 8
+                                        anchors.right: pairedRenameBtn.left
+                                        anchors.rightMargin: 6
                                         text: root.provider ? root.provider.bluetoothDeviceName(btPairedDelegate.modelData) : ""
                                         color: StyleTokens.textPrimary
                                         font.pixelSize: 12
@@ -978,13 +1141,43 @@ Item {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 26
                                         anchors.bottom: parent.bottom
-                                        anchors.right: pairedActionLabel.left
-                                        anchors.rightMargin: 8
+                                        anchors.right: pairedRenameBtn.left
+                                        anchors.rightMargin: 6
                                         text: root.provider ? root.provider.bluetoothDeviceSubtitle(btPairedDelegate.modelData) : ""
                                         color: StyleTokens.textMuted
                                         font.pixelSize: 10
                                         font.family: root.textFontFamily
                                         elide: Text.ElideRight
+                                    }
+
+                                    Rectangle {
+                                        id: pairedRenameBtn
+                                        anchors.right: pairedActionLabel.left
+                                        anchors.rightMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 24
+                                        height: 24
+                                        radius: 8
+                                        color: pairedRenameMouse.containsMouse ? "#28ffffff" : "transparent"
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "󰏫"
+                                            color: pairedRenameMouse.containsMouse ? "#ffffff" : StyleTokens.textMuted
+                                            font.pixelSize: 12
+                                            font.family: root.iconFontFamily
+                                        }
+
+                                        MouseArea {
+                                            id: pairedRenameMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: (mouse) => {
+                                                mouse.accepted = true;
+                                                if (root.provider) root.provider.openBluetoothRename(btPairedDelegate.modelData);
+                                            }
+                                        }
                                     }
 
                                     Text {

@@ -33,6 +33,7 @@ Item {
     property real _lastGpuRc6Ms: -1
     property real _lastGpuTimeMs: 0
     property real currentSystemWatts: -1
+    property real _psysWatts: -1
     property string currentSystemWattsSource: ""
     property real currentBatteryWatts: -1
     property string currentBatteryPowerStatus: ""
@@ -249,8 +250,7 @@ Item {
                 const timeMs = Number(parts[2]);
                 if (!isNaN(energyUj) && !isNaN(timeMs)) {
                     if (_lastPsysEnergyUj >= 0 && energyUj >= _lastPsysEnergyUj && timeMs > _lastPsysTimeMs) {
-                        currentSystemWatts = ((energyUj - _lastPsysEnergyUj) / 1000000.0) / ((timeMs - _lastPsysTimeMs) / 1000.0);
-                        currentSystemWattsSource = "psys";
+                        _psysWatts = ((energyUj - _lastPsysEnergyUj) / 1000000.0) / ((timeMs - _lastPsysTimeMs) / 1000.0);
                     }
                     _lastPsysEnergyUj = energyUj;
                     _lastPsysTimeMs = timeMs;
@@ -261,11 +261,19 @@ Item {
                 currentBatteryWatts = isNaN(bw) ? -1 : bw;
                 currentBatteryPowerStatus = parts[2];
                 currentAcPlugged = parts[3] === "1";
-                if (currentSystemWattsSource !== "psys") {
-                    currentSystemWatts = currentBatteryWatts;
-                    currentSystemWattsSource = "battery";
-                }
             }
+        }
+        // Prefer true whole-laptop battery draw when discharging; fall back to RAPL psys when plugged in
+        const onBatteryDraw = (!currentAcPlugged || currentBatteryPowerStatus === "Discharging") && currentBatteryWatts >= 0;
+        if (onBatteryDraw) {
+            currentSystemWatts = currentBatteryWatts;
+            currentSystemWattsSource = "battery";
+        } else if (_psysWatts >= 0) {
+            currentSystemWatts = _psysWatts;
+            currentSystemWattsSource = "psys";
+        } else if (currentBatteryWatts >= 0) {
+            currentSystemWatts = currentBatteryWatts;
+            currentSystemWattsSource = "battery";
         }
     }
 

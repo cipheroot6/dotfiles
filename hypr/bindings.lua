@@ -173,6 +173,8 @@ hl.bind("SUPER + L", function()
     end
     local next_layout = layouts[next_idx]
     hl.config({ general = { layout = next_layout } })
+    local lf = io.open((os.getenv("HOME") or "") .. "/.local/state/quickshell/hypr-layout.txt", "w")
+    if lf then lf:write(next_layout) lf:close() end
     hl.exec_cmd(notify_cmd("Hyprland", "Layout", next_layout, 2000))
 end, { description = "Cycle desktop layout" })
 

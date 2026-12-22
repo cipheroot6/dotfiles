@@ -122,7 +122,7 @@ PanelWindow {
             return false;
 
         const s = islandContainer.islandState;
-        const isResting = s === "normal" || s === "lyrics" || s === "custom";
+        const isResting = s === "normal" || s === "lyrics" || s === "custom" || s === "live_timers";
         return activeWorkspaceHasFullscreen && !activeWorkspaceFullscreenIsVm && isResting;
     }
     // Side notch live state (alarm, timer, pomodoro, stopwatch, snooze)
@@ -188,34 +188,63 @@ PanelWindow {
     readonly property bool swActive: root.stopwatchMounted && stopwatchLoader.item && stopwatchLoader.item.isRunning
     readonly property bool tmActive: root.timerMounted && timerLoader.item && (timerLoader.item.running || timerLoader.item.finished)
     readonly property bool pmActive: pomodoroLoader.item && pomodoroLoader.item.active
+    // Permanent left-to-right slot order (never reordered by urgent/dynamic filters)
+    readonly property var fixedLiveTypeOrder: ["timer", "pomodoro", "stopwatch", "snooze", "alarm"]
+    // When the lyrics layer runs out of ring slots (max 2), prefer timer & stopwatch over pomodoro
+    readonly property var lyricRingPriorityOrder: ["timer", "stopwatch", "snooze", "alarm", "pomodoro"]
+
+    function liveOrderRank(type, orderList) {
+        const idx = orderList.indexOf(type);
+        return idx >= 0 ? idx : orderList.length;
+    }
+
+    function ringItemType(key) {
+        if (key && key.startsWith("sn:")) {
+            const it = snItemAt(parseInt(key.slice(3), 10));
+            return (it && it.type) ? String(it.type) : "";
+        }
+        return String(key || "");
+    }
+
     readonly property var activeRingList: {
         const list = [];
-        // Urgent sidenotch items (e.g. ringing alarm) take top priority
-        for (let i = 0; i < snItems.length; i++) {
-            if (snItems[i] && snItems[i].urgent)
-                list.push("sn:" + i);
-        }
         if (tmActive)
             list.push("timer");
-        if (pmActive)
-            list.push("pomodoro");
         if (swActive)
             list.push("stopwatch");
+        if (pmActive)
+            list.push("pomodoro");
         for (let i = 0; i < snItems.length; i++) {
-            if (snItems[i] && !snItems[i].urgent)
+            if (snItems[i])
                 list.push("sn:" + i);
         }
+        // Pick top 2 by preference: timer & stopwatch over pomodoro
+        list.sort((a, b) => liveOrderRank(ringItemType(a), lyricRingPriorityOrder) - liveOrderRank(ringItemType(b), lyricRingPriorityOrder));
+        const selected = list.slice(0, 2);
+        // Keep permanent left-to-right positioning on the lyrics layer
+        selected.sort((a, b) => liveOrderRank(ringItemType(a), fixedLiveTypeOrder) - liveOrderRank(ringItemType(b), fixedLiveTypeOrder));
+        return selected;
+    }
+    readonly property var orderedLiveItems: {
+        const list = [];
+        for (let i = 0; i < snItems.length; i++) {
+            if (snItems[i])
+                list.push(snItems[i]);
+        }
+        list.sort((a, b) => liveOrderRank(String(a.type || ""), fixedLiveTypeOrder) - liveOrderRank(String(b.type || ""), fixedLiveTypeOrder));
         return list;
     }
     readonly property int activeRingCount: activeRingList.length
     readonly property bool bothRunning: activeRingCount >= 2
     readonly property bool persistentRingActive: activeRingCount >= 1
-    readonly property string rightRingType: activeRingList.length >= 1 ? activeRingList[0] : ""
-    readonly property string leftRingType: activeRingList.length >= 2 ? activeRingList[1] : ""
+    readonly property string rightRingType: activeRingList.length >= 2 ? activeRingList[1] : (activeRingList.length === 1 ? activeRingList[0] : "")
+    readonly property string leftRingType: activeRingList.length >= 2 ? activeRingList[0] : ""
     readonly property real normalPillWidth: {
-        let leftPadding = root.bothRunning ? 56 : (UserConfig.petEnabled ? 58 : 16);
-        let rightPadding = root.persistentRingActive ? 56 : 16;
-        return Math.max(UserConfig.islandWidth, leftPadding + dummyTimeMeasureText.implicitWidth + rightPadding);
+        const showRings = islandContainer ? islandContainer.hasAvailableLyrics : false;
+        let baseW = audioLayoutPill ? audioLayoutPill.preferredWidth : Math.max(UserConfig.islandWidth, 180);
+        if (showRings && root.bothRunning) return Math.max(baseW, 56 + 120 + 56);
+        if (showRings && root.persistentRingActive) return Math.max(baseW, (UserConfig.petEnabled ? 58 : 16) + 120 + 56);
+        return Math.max(UserConfig.islandWidth, baseW);
     }
     readonly property string iconFontFamily: UserConfig.iconFontFamily
     readonly property string textFontFamily: UserConfig.textFontFamily
@@ -309,7 +338,10 @@ PanelWindow {
     function swipeRight() {
         if (islandContainer.islandState === "custom") {
             islandContainer.userSwipedAwayFromLyrics = true;
-            islandContainer.showTimeCapsule();
+            if (islandContainer.shouldShowLiveTimers)
+                islandContainer.showLiveTimersCapsule();
+            else
+                islandContainer.showTimeCapsule();
         } else {
             islandContainer.userSwipedAwayFromLyrics = false;
             islandContainer.showLyricsCapsule();
@@ -319,10 +351,15 @@ PanelWindow {
     function swipeLeft() {
         if (islandContainer.islandState === "lyrics") {
             islandContainer.userSwipedAwayFromLyrics = true;
-            islandContainer.showTimeCapsule();
+            if (islandContainer.shouldShowLiveTimers)
+                islandContainer.showLiveTimersCapsule();
+            else
+                islandContainer.showTimeCapsule();
         } else if (islandContainer.hasCustomLeftItems) {
             islandContainer.userSwipedAwayFromLyrics = true;
             islandContainer.showCustomCapsule();
+        } else if (islandContainer.shouldShowLiveTimers) {
+            islandContainer.showLiveTimersCapsule();
         } else {
             islandContainer.showTimeCapsule();
         }
@@ -340,6 +377,16 @@ PanelWindow {
     function dismissNotification() {
         if (isNotificationOpen())
             islandContainer.smartRestoreState();
+    }
+
+    function setInputPrompt(source, kind, cmd, text) {
+        if (inputPromptPill)
+            inputPromptPill.setManualPrompt(source, kind, cmd, text);
+    }
+
+    function clearInputPrompt() {
+        if (inputPromptPill)
+            inputPromptPill.clear();
     }
 
     function toggleIslandVisibility() {
@@ -731,16 +778,7 @@ PanelWindow {
         id: globalHyprlandData
     }
 
-    Text {
-        id: dummyTimeMeasureText
-
-        text: timeObj.currentTime
-        font.pixelSize: 17
-        font.family: root.heroFontFamily
-        font.weight: Font.Bold
-        font.letterSpacing: -0.25
-        visible: false
-    }
+    // (Resting clock pill & dummyTimeMeasureText removed — clock only runs on-demand when ControlCenter is open)
 
     Timer {
         id: overviewFocusTimer
@@ -891,7 +929,7 @@ PanelWindow {
     Timer {
         id: clockTimer
 
-        running: true
+        running: controlCenterLoader.active
         repeat: true
         triggeredOnStart: true
         interval: 1000
@@ -938,6 +976,7 @@ PanelWindow {
         property bool expandedByPlayerAutoOpen: false
         property real customCapsuleWidth: 220
         property real lyricsCapsuleWidth: 220
+        property real liveTimersCapsuleWidth: Math.max(UserConfig.islandWidth, 160)
         property bool sideSwipeSettling: false
         readonly property int defaultAutoHideInterval: 1250
         readonly property int notificationAutoHideInterval: 4200
@@ -948,12 +987,18 @@ PanelWindow {
         readonly property bool splitShowsIconOnly: islandState === "split" && osdProgress < 0 && osdCustomText === ""
         readonly property bool splitUsesExtendedLayout: splitShowsProgress || splitShowsText
         readonly property real splitCapsuleWidth: splitShowsProgress ? 248 : (splitShowsText ? 220 : 140)
-        readonly property bool canShowSideSwipe: islandState === "normal" || islandState === "custom" || islandState === "lyrics" || (islandState === "long_capsule" && workspaceOriginSide === "none")
+        readonly property bool canShowSideSwipe: islandState === "normal" || islandState === "custom" || islandState === "lyrics" || islandState === "live_timers" || (islandState === "long_capsule" && workspaceOriginSide === "none")
         readonly property real rightSwipeProgress: Math.max(0, swipeTransitionProgress)
         readonly property alias customLeftItems: telemetry.customLeftItems
         readonly property alias hasCustomLeftItems: telemetry.hasCustomLeftItems
-        readonly property bool customSwipeVisible: !root.overviewVisible && hasCustomLeftItems && (capsuleMouseArea.sideSwipeInteractive ? swipeTransitionProgress < 0 : (islandState === "custom" || (islandState === "normal" && swipeTransitionProgress < 0) || (islandState === "split" && splitOriginSide === "left") || (islandState === "long_capsule" && (workspaceOriginSide === "left" || swipeTransitionProgress < 0))))
-        readonly property bool lyricsSwipeVisible: !root.overviewVisible && (capsuleMouseArea.sideSwipeInteractive ? swipeTransitionProgress >= 0 : (islandState === "lyrics" || (islandState === "normal" && swipeTransitionProgress >= 0) || (islandState === "split" && splitOriginSide === "right") || (islandState === "long_capsule" && (workspaceOriginSide === "right" || swipeTransitionProgress > 0))))
+        readonly property bool isMediaPlaying: islandContainer.activePlayer !== null && islandContainer.activePlayer.playbackState === MprisPlaybackState.Playing
+        readonly property bool hasAvailableLyrics: isMediaPlaying && (mediaBridge.hasPrimaryLyrics || mediaBridge.ytCaption !== "" || mediaBridge.displayText !== "")
+        onHasAvailableLyricsChanged: syncRestingLiveState()
+        readonly property bool shouldShowLiveTimers: root.orderedLiveItems.length > 0 && !hasAvailableLyrics
+        readonly property real centerPillWidth: (islandState === "live_timers" || (restingState === "live_timers" && shouldShowLiveTimers)) ? liveTimersCapsuleWidth : root.normalPillWidth
+        readonly property bool customSwipeVisible: !root.overviewVisible && hasCustomLeftItems && (capsuleMouseArea.sideSwipeInteractive ? swipeTransitionProgress < 0 : (islandState === "custom" || (islandState === "normal" && swipeTransitionProgress < 0) || (islandState === "live_timers" && swipeTransitionProgress < 0) || (islandState === "split" && splitOriginSide === "left") || (islandState === "long_capsule" && (workspaceOriginSide === "left" || swipeTransitionProgress < 0))))
+        readonly property bool lyricsSwipeVisible: !root.overviewVisible && (capsuleMouseArea.sideSwipeInteractive ? swipeTransitionProgress > 0 || (swipeTransitionProgress >= 0 && restingState !== "live_timers") : (islandState === "lyrics" || (islandState === "normal" && swipeTransitionProgress >= 0) || (islandState === "live_timers" && swipeTransitionProgress > 0) || (islandState === "split" && splitOriginSide === "right") || (islandState === "long_capsule" && (workspaceOriginSide === "right" || swipeTransitionProgress > 0))))
+        readonly property bool liveTimersSwipeVisible: !root.overviewVisible && root.orderedLiveItems.length > 0 && (capsuleMouseArea.sideSwipeInteractive ? (restingState === "live_timers" && Math.abs(swipeTransitionProgress) < 1) : (islandState === "live_timers" && Math.abs(swipeTransitionProgress) < 0.001))
         readonly property bool expandedLayerVisible: !root.overviewVisible && islandState === "expanded"
         readonly property bool notificationLayerVisible: !root.overviewVisible && islandState === "notification"
         readonly property bool controlCenterLayerVisible: !root.overviewVisible && islandState === "control_center"
@@ -1006,9 +1051,9 @@ PanelWindow {
                 if (playing) {
                     islandContainer.handlePlayStateTriggered();
                 } else if (islandContainer.isTempShowingTime) {
-                    islandContainer.preTempRestingState = "normal";
-                } else if (islandContainer.restingState === "lyrics") {
-                    islandContainer.showTimeCapsule();
+                    islandContainer.preTempRestingState = root.orderedLiveItems.length > 0 ? "live_timers" : "normal";
+                } else if (islandContainer.restingState === "lyrics" || islandContainer.restingState === "normal") {
+                    islandContainer.syncRestingLiveState();
                 }
             }
         }
@@ -1162,6 +1207,9 @@ PanelWindow {
             if (nextState === "custom" && hasCustomLeftItems)
                 return "custom";
 
+            if (nextState === "live_timers" && root.orderedLiveItems.length > 0)
+                return "live_timers";
+
             return "normal";
         }
 
@@ -1252,12 +1300,23 @@ PanelWindow {
                 lyricsCapsuleWidth = Math.max(root.normalPillWidth, lyricsCapsuleWidth);
         }
 
+        function syncLiveTimersCapsuleWidth() {
+            const view = liveTimersLoader.item;
+            if (view && view.preferredWidth > 0)
+                liveTimersCapsuleWidth = view.preferredWidth;
+            else
+                liveTimersCapsuleWidth = Math.max(UserConfig.islandWidth, 160);
+        }
+
         function prepareRestingCapsuleGeometry() {
             if (restingState === "custom")
                 syncCustomCapsuleWidth();
 
             if (restingState === "lyrics")
                 syncLyricsCapsuleWidth();
+
+            if (restingState === "live_timers")
+                syncLiveTimersCapsuleWidth();
 
         }
 
@@ -1283,7 +1342,7 @@ PanelWindow {
             if (progressValue >= 0.5)
                 return lyricsCapsuleWidth;
 
-            return root.normalPillWidth;
+            return centerPillWidth;
         }
 
         function customSideSwipeDragDistance() {
@@ -1346,7 +1405,7 @@ PanelWindow {
         function resolveSideSwipeSettle(startProgress, finalProgress) {
             let settleAction = "time";
             let settleProgress = 0;
-            let settleWidth = root.normalPillWidth;
+            let settleWidth = centerPillWidth;
 
             if (hasCustomLeftItems && finalProgress <= -0.44) {
                 settleAction = "custom";
@@ -1355,7 +1414,7 @@ PanelWindow {
             } else if (finalProgress > -0.44 && finalProgress < 0.44) {
                 settleAction = "time";
                 settleProgress = 0;
-                settleWidth = root.normalPillWidth;
+                settleWidth = centerPillWidth;
             } else if (finalProgress >= 0.44) {
                 settleAction = "lyrics";
                 settleProgress = 2;
@@ -1559,6 +1618,10 @@ PanelWindow {
             showRestingCapsule("lyrics");
         }
 
+        function showLiveTimersCapsule() {
+            showRestingCapsule("live_timers");
+        }
+
         function showTimeCapsule() {
             showRestingCapsule("normal");
         }
@@ -1697,55 +1760,61 @@ PanelWindow {
                 showLyricsCapsule();
             } else if (preTempRestingState === "custom") {
                 showCustomCapsule();
+            } else if (preTempRestingState === "live_timers" && root.orderedLiveItems.length > 0) {
+                showLiveTimersCapsule();
             } else {
                 showTimeCapsule();
+            }
+        }
+
+        function syncRestingLiveState() {
+            const targetState = (hasAvailableLyrics && !userSwipedAwayFromLyrics)
+                ? "lyrics"
+                : (root.orderedLiveItems.length > 0 ? "live_timers" : "normal");
+
+            if (isTempShowingTime) {
+                preTempRestingState = targetState;
+                return;
+            }
+
+            if (restingState === "custom" && islandState === "custom")
+                return;
+
+            if (hasAvailableLyrics && userSwipedAwayFromLyrics && islandState === "normal")
+                return;
+
+            setRestingState(targetState);
+            if (capsuleMouseArea.sideSwipeInteractive)
+                return;
+
+            if (islandState === "normal" || islandState === "lyrics" || islandState === "live_timers") {
+                if (islandState !== targetState) {
+                    if (targetState === "lyrics")
+                        showLyricsCapsule();
+                    else if (targetState === "live_timers")
+                        showLiveTimersCapsule();
+                    else
+                        showTimeCapsule();
+                }
             }
         }
 
         function updateRestingStateForLyrics() {
             if (currentTrack === "" || currentTrack === "Unknown") {
                 lastCheckedTrack = "";
-                if (isTempShowingTime) {
-                    preTempRestingState = "normal";
-                } else {
-                    setRestingState("normal");
-                    if (islandState === "lyrics") {
-                        showTimeCapsule();
-                    }
-                }
+                syncRestingLiveState();
                 return;
             }
 
-            let hasLyrics = false;
-            if (mediaBridge.hasPrimaryLyrics) {
-                hasLyrics = true;
-            } else if (mediaBridge.backendStatus !== "starting" && mediaBridge.backendStatus !== "idle") {
+            if (!mediaBridge.hasPrimaryLyrics && mediaBridge.backendStatus !== "starting" && mediaBridge.backendStatus !== "idle") {
                 mediaBridge.ensureYtCaptionLookup();
-                hasLyrics = mediaBridge.ytCaption !== "" || mediaBridge.ytFetchingCaptions;
-            } else {
+            } else if (!mediaBridge.hasPrimaryLyrics && (mediaBridge.backendStatus === "starting" || mediaBridge.backendStatus === "idle")) {
+                syncRestingLiveState();
                 return;
             }
 
             lastCheckedTrack = currentTrack;
-
-            const targetState = hasLyrics ? "lyrics" : "normal";
-            if (isTempShowingTime) {
-                preTempRestingState = targetState;
-            } else {
-                if (hasLyrics) {
-                    if (!userSwipedAwayFromLyrics) {
-                        setRestingState("lyrics");
-                        if (islandState === "normal") {
-                            showLyricsCapsule();
-                        }
-                    }
-                } else {
-                    setRestingState("normal");
-                    if (islandState === "lyrics") {
-                        showTimeCapsule();
-                    }
-                }
-            }
+            syncRestingLiveState();
         }
 
         function handlePlayStateTriggered() {
@@ -1775,7 +1844,7 @@ PanelWindow {
             running: islandContainer.restingState === "lyrics" && islandContainer.activePlayer !== null && islandContainer.activePlayer.playbackState === MprisPlaybackState.Paused
             repeat: false
             onTriggered: {
-                islandContainer.showTimeCapsule();
+                islandContainer.syncRestingLiveState();
             }
         }
 
@@ -1814,6 +1883,14 @@ PanelWindow {
             }
 
             target: Hyprland
+        }
+
+        Connections {
+            function onOrderedLiveItemsChanged() {
+                islandContainer.syncRestingLiveState();
+            }
+
+            target: root
         }
 
         Connections {
@@ -1909,6 +1986,8 @@ PanelWindow {
                     return 380;
                 case "lyrics":
                     return islandContainer.lyricsCapsuleWidth;
+                case "live_timers":
+                    return islandContainer.liveTimersCapsuleWidth;
                 case "stopwatch":
                     return 368;
                 case "timer":
@@ -1929,7 +2008,7 @@ PanelWindow {
                 }
             }
             readonly property bool isBarIdle: !root.overviewVisible && !root.overviewContentVisible
-                && (islandContainer.islandState === "normal" || islandContainer.islandState === "lyrics" || (islandContainer.islandState === "custom" && !islandContainer.customStatsHovered))
+                && (islandContainer.islandState === "normal" || islandContainer.islandState === "lyrics" || islandContainer.islandState === "live_timers" || (islandContainer.islandState === "custom" && !islandContainer.customStatsHovered))
 
             readonly property real targetHeight: {
                 if (root.overviewVisible)
@@ -1995,14 +2074,15 @@ PanelWindow {
             readonly property real sideSwipePreviewWidth: mainCapsule.sideSwipeWidthForProgress(islandContainer.swipeTransitionProgress)
 
             function sideSwipeWidthForProgress(progressValue) {
+                const centerW = islandContainer.centerPillWidth;
                 if (progressValue < 0)
-                    return root.normalPillWidth + (islandContainer.customCapsuleWidth - root.normalPillWidth) * islandContainer.clamp01(-progressValue);
+                    return centerW + (islandContainer.customCapsuleWidth - centerW) * islandContainer.clamp01(-progressValue);
 
                 if (progressValue > 0) {
-                    return root.normalPillWidth + (islandContainer.lyricsCapsuleWidth - root.normalPillWidth) * (progressValue / 2.0);
+                    return centerW + (islandContainer.lyricsCapsuleWidth - centerW) * (progressValue / 2.0);
                 }
 
-                return root.normalPillWidth;
+                return centerW;
             }
 
             z: 5
@@ -2156,14 +2236,20 @@ PanelWindow {
                             
                             if (totalDelta > threshold) {
                                 if (islandContainer.islandState === "custom") {
-                                    islandContainer.showTimeCapsule();
+                                    if (islandContainer.shouldShowLiveTimers)
+                                        islandContainer.showLiveTimersCapsule();
+                                    else
+                                        islandContainer.showTimeCapsule();
                                 } else if (islandContainer.islandState !== "lyrics") {
                                     islandContainer.showLyricsCapsule();
                                 }
                                 hoverSwipeTracking = false; 
                             } else if (totalDelta < -threshold) {
                                 if (islandContainer.islandState === "lyrics") {
-                                    islandContainer.showTimeCapsule();
+                                    if (islandContainer.shouldShowLiveTimers)
+                                        islandContainer.showLiveTimersCapsule();
+                                    else
+                                        islandContainer.showTimeCapsule();
                                 } else if (islandContainer.islandState !== "custom" && islandContainer.hasCustomLeftItems) {
                                     islandContainer.showCustomCapsule();
                                 }
@@ -2212,7 +2298,10 @@ PanelWindow {
                         switch (settleResult.action) {
                         case "time":
                             islandContainer.userSwipedAwayFromLyrics = true;
-                            islandContainer.showTimeCapsule();
+                            if (islandContainer.shouldShowLiveTimers)
+                                islandContainer.showLiveTimersCapsule();
+                            else
+                                islandContainer.showTimeCapsule();
                             break;
                         case "custom":
                             islandContainer.userSwipedAwayFromLyrics = true;
@@ -2324,7 +2413,10 @@ PanelWindow {
                         switch (settleResult.action) {
                         case "time":
                             islandContainer.userSwipedAwayFromLyrics = true;
-                            islandContainer.showTimeCapsule();
+                            if (islandContainer.shouldShowLiveTimers)
+                                islandContainer.showLiveTimersCapsule();
+                            else
+                                islandContainer.showTimeCapsule();
                             break;
                         case "custom":
                             islandContainer.userSwipedAwayFromLyrics = true;
@@ -2379,18 +2471,18 @@ PanelWindow {
                     SwipeCustomInfoLayer {
                         items: islandContainer.customLeftItems
                         cavaLevels: islandContainer.cavaLevels
-                        timeText: timeObj.currentTime
+                        timeText: ""
                         iconFontFamily: root.iconFontFamily
                         textFontFamily: root.heroFontFamily
                         timeFontFamily: root.heroFontFamily
                         textPixelSize: UserConfig.bodyFontSize
                         iconPixelSize: UserConfig.bodyFontSize
-                        persistentRingActive: root.persistentRingActive
-                        bothRunning: root.bothRunning
+                        persistentRingActive: root.persistentRingActive && islandContainer.hasAvailableLyrics
+                        bothRunning: root.bothRunning && islandContainer.hasAvailableLyrics
                         minimumWidth: 220
                         maximumWidth: Math.max(220, root.width - 48)
                         transitionProgress: islandContainer.swipeTransitionProgress
-                        showSecondaryText: islandContainer.workspaceOriginSide !== "left" && islandContainer.splitOriginSide !== "left"
+                        showSecondaryText: islandContainer.workspaceOriginSide !== "left" && islandContainer.splitOriginSide !== "left" && islandContainer.restingState !== "live_timers" && islandContainer.islandState !== "live_timers"
                         showCondition: true
                         onPreferredWidthChanged: islandContainer.syncCustomCapsuleWidth()
 
@@ -2434,18 +2526,63 @@ PanelWindow {
                 sourceComponent: Component {
                     SwipeLyricsLayer {
                         lyricText: islandContainer.lyricsDisplayText
-                        timeText: timeObj.currentTime
+                        timeText: ""
                         textFontFamily: root.textFontFamily
                         timeFontFamily: root.timeFontFamily
-                        persistentRingActive: root.persistentRingActive
-                        bothRunning: root.bothRunning
+                        persistentRingActive: root.persistentRingActive && islandContainer.hasAvailableLyrics
+                        bothRunning: root.bothRunning && islandContainer.hasAvailableLyrics
                         textPixelSize: UserConfig.bodyFontSize
                         minimumWidth: root.normalPillWidth
                         maximumWidth: Math.max(root.normalPillWidth, root.width - 48)
                         transitionProgress: islandContainer.swipeTransitionProgress
-                        showSecondaryText: islandContainer.workspaceOriginSide !== "right" && islandContainer.splitOriginSide !== "right"
+                        showSecondaryText: islandContainer.workspaceOriginSide !== "right" && islandContainer.splitOriginSide !== "right" && islandContainer.restingState !== "live_timers" && islandContainer.islandState !== "live_timers"
                         showCondition: true
                         onPreferredWidthChanged: islandContainer.syncLyricsCapsuleWidth()
+                    }
+
+                }
+
+            }
+
+            // Event-driven 0 FPS idle replacement for the removed resting clock pill
+            AudioLayoutPill {
+                id: audioLayoutPill
+                anchors.fill: parent
+                z: 10
+                showCondition: !root.overviewVisible
+                    && islandContainer.islandState === "normal"
+                    && islandContainer.restingState === "normal"
+                    && !islandContainer.hasAvailableLyrics
+                    && Math.abs(islandContainer.swipeTransitionProgress) < 0.01
+                transitionProgress: islandContainer.swipeTransitionProgress
+                iconFontFamily: root.iconFontFamily
+                textFontFamily: root.textFontFamily
+                textPixelSize: UserConfig.bodyFontSize
+                iconPixelSize: UserConfig.bodyFontSize + 1
+                petEnabled: UserConfig.petEnabled
+                minimumWidth: UserConfig.islandWidth
+            }
+
+            Loader {
+                id: liveTimersLoader
+
+                anchors.fill: parent
+                active: islandContainer.liveTimersSwipeVisible
+                asynchronous: false
+                visible: active
+                onLoaded: islandContainer.syncLiveTimersCapsuleWidth()
+
+                sourceComponent: Component {
+                    SwipeLiveTimersLayer {
+                        items: root.orderedLiveItems
+                        iconFontFamily: root.iconFontFamily
+                        timeFontFamily: root.timeFontFamily
+                        textPixelSize: UserConfig.bodyFontSize
+                        minimumWidth: Math.max(UserConfig.islandWidth, 156)
+                        maximumWidth: Math.max(UserConfig.islandWidth, root.width - 48)
+                        transitionProgress: islandContainer.swipeTransitionProgress
+                        showCondition: true
+                        onPreferredWidthChanged: islandContainer.syncLiveTimersCapsuleWidth()
                     }
 
                 }
@@ -2587,6 +2724,7 @@ PanelWindow {
 
                 anchors.fill: parent
                 active: islandContainer.controlCenterLayerVisible || root.anyConnectivityDetailMounted
+                onActiveChanged: { if (active) timeObj.updateNow(); }
                 asynchronous: false
                 visible: active
 
@@ -2804,7 +2942,7 @@ PanelWindow {
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 active: root.rightRingType !== ""
-                stateVisible: islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics"
+                stateVisible: islandContainer.islandState === "lyrics" || (islandContainer.hasAvailableLyrics && (islandContainer.islandState === "normal" || islandContainer.islandState === "custom"))
                 heroFontFamily: root.heroFontFamily
                 ringColor: root.ringColorFor(root.rightRingType)
                 ringProgress: root.ringProgressFor(root.rightRingType)
@@ -2818,7 +2956,7 @@ PanelWindow {
                 anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 active: root.leftRingType !== ""
-                stateVisible: islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics"
+                stateVisible: islandContainer.islandState === "lyrics" || (islandContainer.hasAvailableLyrics && (islandContainer.islandState === "normal" || islandContainer.islandState === "custom"))
                 heroFontFamily: root.heroFontFamily
                 ringColor: root.ringColorFor(root.leftRingType)
                 ringProgress: root.ringProgressFor(root.leftRingType)
@@ -2835,7 +2973,7 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 42
                 height: 58
-                opacity: !root.overviewVisible && (islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics") ? 1 : 0
+                opacity: !root.overviewVisible && (islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics" || islandContainer.islandState === "live_timers") ? 1 : 0
 
                 Behavior on opacity {
                     NumberAnimation {
@@ -2908,6 +3046,16 @@ PanelWindow {
 
             }
 
+        }
+
+        InputPromptPill {
+            id: inputPromptPill
+
+            anchors.top: mainCapsule.bottom
+            anchors.topMargin: 8
+            anchors.horizontalCenter: mainCapsule.horizontalCenter
+            z: 99
+            suppressed: root.overviewVisible
         }
 
         // Liquid Mercury bridge for Wi-Fi detail panel oozing leftward out of control_center
@@ -3236,6 +3384,14 @@ PanelWindow {
     mask: Region {
         Region {
             item: mainCapsule.visible ? mainCapsule : null
+        }
+
+        Region {
+            intersection: Intersection.Combine
+            x: Math.floor(inputPromptPill.x)
+            y: Math.floor(inputPromptPill.y)
+            width: inputPromptPill.shown ? Math.ceil(inputPromptPill.implicitWidth) : 0
+            height: inputPromptPill.shown ? Math.ceil(inputPromptPill.implicitHeight) : 0
         }
 
         // Fullscreen input mask when a popup is open to capture clicks outside

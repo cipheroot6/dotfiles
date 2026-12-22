@@ -10,6 +10,14 @@ import shutil
 # Global variables for caching totals
 last_total_update = 0.0
 cached_totals = ("0 B", "0 B", "0 B", "0 B", "0 B", "0 B")
+last_emitted_payload = None
+
+def emit_if_changed(payload_obj):
+    global last_emitted_payload
+    encoded = json.dumps(payload_obj)
+    if encoded != last_emitted_payload:
+        last_emitted_payload = encoded
+        print(encoded, flush=True)
 
 def detect_interface(preferred=None):
     if preferred and os.path.isdir(f"/sys/class/net/{preferred}"):
@@ -77,7 +85,7 @@ def fallback_sysfs_loop(interface):
             f"Session Sent:     {format_bytes(cur_tx)}\n"
             f"(Install & enable vnstat for daily/monthly totals)"
         )
-        print(json.dumps({"text": f"↓{rx_s} ↑{tx_s} ({tot_s})", "tooltip": tooltip}), flush=True)
+        emit_if_changed({"text": f"↓{rx_s} ↑{tx_s} ({tot_s})", "tooltip": tooltip})
 
 def get_totals(interface):
     try:
@@ -103,8 +111,8 @@ def get_totals(interface):
 def get_totals_cached(interface):
     global last_total_update, cached_totals
     now = time.time()
-    # Cache for 10 seconds to minimize CPU/IO overhead
-    if now - last_total_update > 10.0:
+    # Cache for 60 seconds to minimize subprocess/CPU/IO overhead
+    if now - last_total_update > 60.0:
         cached_totals = get_totals(interface)
         last_total_update = now
     return cached_totals
@@ -189,12 +197,12 @@ def process_line(line, pattern, interface):
             f"  Sent: {monthly_tx}"
         )
         
-        # Output JSON line for Waybar
+        # Output JSON line only when changed to avoid waking quickbar/compositor at idle
         json_output = {
             "text": display_text,
             "tooltip": tooltip_text
         }
-        print(json.dumps(json_output), flush=True)
+        emit_if_changed(json_output)
 
 if __name__ == "__main__":
     preferred = sys.argv[1] if len(sys.argv) > 1 else None

@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Lightweight PTY wrapper that alerts Dynamic Island when a command pauses for input.
+
+Zero polling timers: detects prompt patterns immediately on output and clears the
+alert the moment the user presses a key, new output arrives, or the command exits.
+"""
+
+import errno
+import fcntl
+import json
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import sys
+import termios
+import time
+import tty
+
+STATE_DIR = os.path.join(
+    os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+    "quickshell",
+)
+STATE_FILE = os.path.join(STATE_DIR, "input-prompt.json")
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[@-Z\\-_]")
+PROMPT_PATTERNS = [
+    ("sudo", re.compile(r"(\[sudo\]\s*password|password\s+for\b|^password:\s*$)", re.I)),
+    ("passphrase", re.compile(r"(enter passphrase|passphrase for|enter pin|verification code)", re.I)),
+    ("yn", re.compile(r"(\[y/n\]|\(y/n\)|proceed with installation|continue\?|are you sure)", re.I)),
+    ("prompt", re.compile(r"(enter a selection|default=all|press enter|press any key)", re.I)),
+]
+
+
+def write_state(active: bool, kind: str = "", cmd: str = "", text: str = "") -> None:
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        payload = {
+            "active": active,
+            "source": "pty" if active else "",
+            "kind": kind if active else "",
+            "cmd": cmd[:40] if active else "",
+            "text": text[:80] if active else "",
+            "pid": os.getpid() if active else 0,
+            "ts": int(time.time()),
+        }
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+        os.replace(tmp, STATE_FILE)
+    except OSError:
+        pass
+
+
+def detect_prompt(tail: str):
+    clean = ANSI_RE.sub("", tail).replace("\r", "\n")
+    lines = [ln.strip() for ln in clean.split("\n") if ln.strip()]
+    if not lines:
+        return None, ""
+    last = lines[-1]
+    for kind, pattern in PROMPT_PATTERNS:
+        if pattern.search(last):
+            return kind, last
+    return None, ""
+
+
+def copy_winsize(src_fd: int, dst_fd: int) -> None:
+    try:
+        packed = fcntl.ioctl(src_fd, termios.TIOCGWINSZ, b"\x00" * 8)
+        fcntl.ioctl(dst_fd, termios.TIOCSWINSZ, packed)
+    except OSError:
+        pass
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print("usage: alert-input <command> [args...]", file=sys.stderr)
+        return 2
+
+    cmd_args = sys.argv[1:]
+    cmd_label = os.path.basename(cmd_args[0])
+    if cmd_label == "sudo" and len(cmd_args) > 1:
+        for arg in cmd_args[1:]:
+            if not arg.startswith("-"):
+                cmd_label = f"sudo {os.path.basename(arg)}"
+                break
+
+    if not sys.stdin.isatty():
+        os.execvp(cmd_args[0], cmd_args)
+
+    stdin_fd = sys.stdin.fileno()
+    stdout_fd = sys.stdout.fileno()
+    old_tty = termios.tcgetattr(stdin_fd)
+
+    pid, master_fd = pty.fork()
+    if pid == 0:
+        try:
+            os.execvp(cmd_args[0], cmd_args)
+        except OSError as exc:
+            print(f"alert-input: {exc}", file=sys.stderr)
+            os._exit(127)
+
+    copy_winsize(stdin_fd, master_fd)
+
+    def handle_winch(_signum, _frame):
+        copy_winsize(stdin_fd, master_fd)
+        try:
+            os.kill(pid, signal.SIGWINCH)
+        except OSError:
+            pass
+
+    prev_winch = signal.signal(signal.SIGWINCH, handle_winch)
+    alert_active = False
+    tail_buf = b""
+
+    try:
+        tty.setraw(stdin_fd)
+        while True:
+            try:
+                rfds, _, _ = select.select([master_fd, stdin_fd], [], [])
+            except InterruptedError:
+                continue
+
+            if master_fd in rfds:
+                try:
+                    data = os.read(master_fd, 4096)
+                except OSError as exc:
+                    if exc.errno == errno.EIO:
+                        break
+                    raise
+                if not data:
+                    break
+                os.write(stdout_fd, data)
+                tail_buf = (tail_buf + data)[-512:]
+                kind, text = detect_prompt(tail_buf.decode("utf-8", errors="ignore"))
+                if kind:
+                    write_state(True, kind, cmd_label, text)
+                    alert_active = True
+                elif alert_active and (b"\n" in data or len(data) > 64):
+                    write_state(False)
+                    alert_active = False
+
+            if stdin_fd in rfds:
+                try:
+                    user_data = os.read(stdin_fd, 1024)
+                except OSError:
+                    break
+                if not user_data:
+                    break
+                os.write(master_fd, user_data)
+                if alert_active:
+                    write_state(False)
+                    alert_active = False
+                tail_buf = b""
+    finally:
+        signal.signal(signal.SIGWINCH, prev_winch)
+        try:
+            termios.tcsetattr(stdin_fd, termios.TCSAFLUSH, old_tty)
+        except OSError:
+            pass
+        if alert_active:
+            write_state(False)
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
+
+    _, status = os.waitpid(pid, 0)
+    if os.WIFEXITED(status):
+        return os.WEXITSTATUS(status)
+    if os.WIFSIGNALED(status):
+        return 128 + os.WTERMSIG(status)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
