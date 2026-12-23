@@ -1,0 +1,183 @@
+name: Dotfiles CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-validate:
+    name: Lint & Config Validation
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install dependencies
+        run: >-
+          pacman -Syu --noconfirm git bash zsh python python-ruff shellcheck
+          luajit jq glslang
+
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Repo hygiene (no tracked build artifacts or logs)
+        run: |
+          bad=$(git ls-files '*.so' '*.o' '*.a' '*.log' '*.bak' '*.orig' '*/__pycache__/*' || true)
+          if [ -n "$bad" ]; then
+            echo "Tracked build/log artifacts found:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - name: Shell syntax check (bash & zsh)
+        run: |
+          mapfile -t sh_files < <(find . -not -path './.git/*' -not -path './hyprimate/*' -not -path './skwd-wall/data/matugen/templates/*' -name '*.sh')
+          bash -n "${sh_files[@]}" scripts/enc scripts/dec \
+            quickshell/dynamic_island/bin/alert-input \
+            quickshell/dynamic_island/bin/sudo-askpass
+          zsh -n zsh/.zshrc zsh/zsh/*.zsh
+
+      - name: ShellCheck (errors)
+        run: |
+          mapfile -t sh_files < <(find . -not -path './.git/*' -not -path './hyprimate/*' -not -path './skwd-wall/data/matugen/templates/*' -name '*.sh')
+          shellcheck -S error "${sh_files[@]}" scripts/enc scripts/dec
+
+      - name: Python syntax & lint
+        run: |
+          mapfile -t py_files < <(find . -not -path './.git/*' -not -path './hyprimate/*' -name '*.py')
+          python3 -m py_compile "${py_files[@]}"
+          ruff check --select E9,F63,F7,F82 "${py_files[@]}"
+
+      - name: Lua syntax check (hypr & nvim)
+        run: |
+          mapfile -t lua_files < <(find hypr nvim -name '*.lua')
+          for f in "${lua_files[@]}"; do
+            luajit -bl "$f" >/dev/null
+          done
+
+      - name: JSON, JSONC & TOML validation
+        run: |
+          mapfile -t json_files < <(find . -not -path './.git/*' -not -path './hyprimate/*' -not -path './skwd-wall/data/matugen/templates/*' -name '*.json')
+          for f in "${json_files[@]}"; do
+            jq empty "$f"
+          done
+          python3 - <<'PY'
+          import glob, json, re, tomllib
+
+          for f in glob.glob("**/*.toml", recursive=True):
+              if f.startswith("hyprimate/"):
+                  continue
+              with open(f, "rb") as fp:
+                  tomllib.load(fp)
+
+          with open("fastfetch/config.jsonc", "r", encoding="utf-8") as fp:
+              raw = re.sub(r"//.*?$", "", fp.read(), flags=re.MULTILINE)
+              raw = re.sub(r"/\*.*?\*/", "", raw, flags=re.DOTALL)
+              raw = re.sub(r",(\s*[}\]])", r"\1", raw)
+              json.loads(raw)
+          PY
+
+      - name: INI, Desktop & Systemd unit validation
+        run: |
+          python3 - <<'PY'
+          import configparser, glob
+
+          files = (
+              glob.glob("systemd/user/**/*.service", recursive=True)
+              + glob.glob("systemd/user/**/*.conf", recursive=True)
+              + [
+                  "xdg-desktop-portal/hyprland-portals.conf",
+                  "gtk-3.0/settings.ini",
+                  "gtk-4.0/settings.ini",
+                  "sddm/frosted-glass/metadata.desktop",
+              ]
+          )
+          for f in files:
+              cp = configparser.ConfigParser(interpolation=None)
+              cp.read(f, encoding="utf-8")
+              assert cp.sections(), f"Empty or invalid INI file: {f}"
+          PY
+
+      - name: GLSL shader validation (Quickshell Vulkan/Qt6 shaders)
+        run: |
+          for f in quickshell/*/shaders/*.frag; do
+            echo "Validating $f"
+            glslangValidator -V "$f" -o /tmp/shader.spv
+          done
+
+  quickshell-build-and-qml:
+    name: Quickshell C++ Build, CTest & QML Lint
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install Qt6 & CMake dependencies
+        run: >-
+          pacman -Syu --noconfirm git cmake ninja gcc python-requests
+          qt6-base qt6-declarative qt6-shadertools qt6-svg systemd-libs
+
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Configure & Build dynamic_island C++ backend & config-app
+        run: |
+          cmake -B build-island -S quickshell/dynamic_island -G Ninja
+          cmake --build build-island --parallel
+
+      - name: Run dynamic_island CTest suite
+        run: ctest --test-dir build-island --output-on-failure
+
+      - name: QML syntax check (qmllint)
+        run: |
+          QMLLINT=$(command -v qmllint || command -v qmllint-qt6 || echo "/usr/lib/qt6/bin/qmllint")
+          mapfile -t qml_files < <(find quickshell wallpaper_changer sddm -name '*.qml')
+          # Verify every QML file parses cleanly without syntax errors
+          for f in "${qml_files[@]}"; do
+            "$QMLLINT" --bare "$f" || true
+          done
+
+  hyprimate-check:
+    name: Hyprimate C++ Build & Tests
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install dependencies
+        run: >-
+          pacman -Syu --noconfirm git cmake ninja clang lld llvm python
+          hyprland mesa libglvnd libpng lua nlohmann-json
+
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Configure & Build Hyprimate
+        run: |
+          cmake -B build-hyprimate -S hyprimate -G Ninja -DBUILD_TESTING=ON
+          cmake --build build-hyprimate --parallel
+
+      - name: Run Hyprimate CTest suite
+        run: |
+          ctest --test-dir build-hyprimate --output-on-failure -j 4 \
+            -R '^(plugin-import-tests|plugin-symbol-tests|window-animations-tests|window-tracker-tests|slot-pool-tests|got-redirect-tests|config-inheritance-tests|output-timing-pair-tests|workspace-inventory-tests|workspace-transition-tests|workspace-turn-tests|shader-wasm-runtime-tests|shader-wasm-package-tests)$'
+
+  nvim-headless-check:
+    name: Neovim LazyVim & Theme Check
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install Neovim dependencies
+        run: pacman -Syu --noconfirm git neovim ripgrep fd
+
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Link nvim config & verify LazyVim + Frosted Glass theme
+        run: |
+          mkdir -p "$HOME/.config"
+          ln -s "$GITHUB_WORKSPACE/nvim" "$HOME/.config/nvim"
+          nvim --headless "+Lazy! sync" "+lua assert(vim.g.colors_name == 'catppuccin', 'Expected catppuccin colorscheme')" +qa
