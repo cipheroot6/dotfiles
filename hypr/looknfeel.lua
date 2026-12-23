@@ -29,8 +29,26 @@ if not ok or type(theme) ~= "table" then
     }
 end
 
+local saved_layout = "dwindle"
+local saved_scroll_width = 0.5
+do
+    local lf = io.open((os.getenv("HOME") or "") .. "/.local/state/quickshell/hypr-layout.txt", "r")
+    if lf then
+        local val = (lf:read("*a") or ""):match("^%s*(%a+)%s*$")
+        lf:close()
+        if val == "scrollf" then
+            saved_layout = "scrolling"
+            saved_scroll_width = 1.0
+        elseif val == "dwindle" or val == "master" or val == "scrolling" then
+            saved_layout = val
+            saved_scroll_width = 0.5
+        end
+    end
+end
+
 hl.config({
     general = {
+        layout = saved_layout,
         gaps_in = theme.gaps_in,
         gaps_out = theme.gaps_out,
         border_size = theme.border_size,
@@ -39,6 +57,9 @@ hl.config({
             active_border = theme.active_border,
             inactive_border = theme.inactive_border,
         },
+    },
+    scrolling = {
+        column_width = saved_scroll_width,
     },
     decoration = {
         rounding = theme.rounding,

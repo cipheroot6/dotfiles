@@ -1,0 +1,316 @@
+
+.theme-dark, .theme-light {
+    --background-primary: rgba(17, 20, 21, 0.55) !important;
+    --background-secondary: rgba(25, 28, 29, 0.45) !important;
+    --background-secondary-alt: rgba(29, 32, 33, 0.50) !important;
+    --background-tertiary: rgba(17, 20, 21, 0.60) !important;
+    --background-accent: rgba(20, 77, 96, 0.45) !important;
+    --background-floating: rgba(29, 32, 33, 0.70) !important;
+    --background-nested-floating: rgba(40, 42, 44, 0.65) !important;
+    --background-mobile-primary: rgba(17, 20, 21, 0.55) !important;
+    --background-mobile-secondary: rgba(25, 28, 29, 0.45) !important;
+    --background-modifier-hover: rgba(226, 226, 228, 0.06) !important;
+    --background-modifier-active: rgba(226, 226, 228, 0.10) !important;
+    --background-modifier-selected: rgba(226, 226, 228, 0.12) !important;
+    --background-modifier-accent: rgba(226, 226, 228, 0.05) !important;
+    --bg-overlay-chat: transparent !important;
+    --home-background: transparent !important;
+
+    --text-normal: #f7ba8a !important;
+    --text-muted: #c0c8cc !important;
+    --text-link: #9bcee4 !important;
+    --text-positive: #f7ba8a !important;
+    --text-warning: #f7ba8a !important;
+    --text-danger: #ffb4ab !important;
+    --text-brand: #9bcee4 !important;
+    --header-primary: #e2e2e4 !important;
+    --header-secondary: #c0c8cc !important;
+
+    --interactive-normal: #9bcee4 !important;
+    --interactive-hover: #9bcee4 !important;
+    --interactive-active: #9bcee4 !important;
+    --interactive-muted: #8a9296 !important;
+
+    --channels-default: #f7ba8a !important;
+    --channel-icon: #9bcee4 !important;
+    --channel-text-area-placeholder: #c0c8cc !important;
+
+    --brand-experiment: #9bcee4 !important;
+    --brand-experiment-560: #9bcee4 !important;
+
+    --scrollbar-thin-thumb: rgba(155, 206, 228, 0.4) !important;
+    --scrollbar-thin-track: transparent !important;
+    --scrollbar-auto-thumb: rgba(155, 206, 228, 0.4) !important;
+    --scrollbar-auto-track: transparent !important;
+
+    --input-background: rgba(29, 32, 33, 0.50) !important;
+    --input-placeholder-text: #c0c8cc !important;
+    --channeltextarea-background: rgba(29, 32, 33, 0.50) !important;
+
+    --border-subtle: rgba(64, 72, 76, 0.3) !important;
+    --border-strong: rgba(138, 146, 150, 0.4) !important;
+
+    --green-360: #f7ba8a !important;
+    --yellow-300: #f7ba8a !important;
+    --red-400: #ffb4ab !important;
+
+    --focus-primary: #9bcee4 !important;
+    --control-brand-foreground: #9bcee4 !important;
+    --control-brand-foreground-new: #9bcee4 !important;
+    --mention-foreground: #9bcee4 !important;
+    --mention-background: rgba(155, 206, 228, 0.12) !important;
+    --info-positive-foreground: #f7ba8a !important;
+    --info-warning-foreground: #f7ba8a !important;
+    --info-danger-foreground: #ffb4ab !important;
+    --status-positive: #f7ba8a !important;
+    --status-warning: #f7ba8a !important;
+    --status-danger: #ffb4ab !important;
+    --button-secondary-background: rgba(40, 42, 44, 0.45) !important;
+    --modal-background: rgba(29, 32, 33, 0.70) !important;
+    --modal-footer-background: rgba(25, 28, 29, 0.60) !important;
+    --card-primary-bg: rgba(25, 28, 29, 0.40) !important;
+    --card-secondary-bg: rgba(29, 32, 33, 0.40) !important;
+}
+
+
+html, body {
+    background: #111415 !important;
+}
+
+#app-mount {
+    background: transparent !important;
+}
+
+nav[class*="guilds"] {
+    background: rgba(17, 20, 21, 0.50) !important;
+    backdrop-filter: blur(24px) saturate(1.6) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(1.6) !important;
+}
+
+div[class*="sidebar_"] {
+    background: rgba(25, 28, 29, 0.35) !important;
+    backdrop-filter: blur(20px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
+}
+
+div[class*="sidebar_"] header[class*="header"] {
+    background: transparent !important;
+}
+
+div[class*="sidebar_"] div[class*="content"] {
+    background: transparent !important;
+}
+
+div[class*="chatContent"],
+main[class*="chatContent"] {
+    background: rgba(17, 20, 21, 0.35) !important;
+    backdrop-filter: blur(20px) saturate(1.4) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.4) !important;
+}
+
+div[class*="messagesWrapper"],
+ol[class*="scrollerInner"] {
+    background: transparent !important;
+}
+
+div[class*="message_"][class*="cozy_"]:hover {
+    background: rgba(226, 226, 228, 0.04) !important;
+}
+
+form[class*="chatBottom"],
+div[class*="form_"] {
+    background: transparent !important;
+}
+
+div[class*="channelTextArea"] {
+    background: rgba(29, 32, 33, 0.45) !important;
+    backdrop-filter: blur(16px) !important;
+    -webkit-backdrop-filter: blur(16px) !important;
+    border-radius: 12px !important;
+    border: 1px solid rgba(64, 72, 76, 0.15) !important;
+}
+
+div[class*="typing_"] {
+    background: transparent !important;
+}
+
+div[class*="membersWrap"] {
+    background: rgba(25, 28, 29, 0.30) !important;
+    backdrop-filter: blur(20px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
+}
+
+div[class*="members_"] {
+    background: transparent !important;
+}
+
+section[class*="title"],
+div[class*="title_"][class*="container"] {
+    background: rgba(17, 20, 21, 0.30) !important;
+    backdrop-filter: blur(20px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
+    border-bottom: 1px solid rgba(64, 72, 76, 0.10) !important;
+}
+
+section[class*="panels"],
+div[class*="panels"] {
+    background: rgba(17, 20, 21, 0.50) !important;
+    backdrop-filter: blur(24px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(1.5) !important;
+}
+
+div[class*="layerContainer"] div[class*="popout"],
+div[class*="layerContainer"] div[class*="modal"],
+div[class*="layer"] div[class*="popout"],
+div[class*="layer"] div[class*="modal"],
+div[class*="popout"][class*="root"],
+div[class*="modal"][class*="root"] {
+    background: rgba(29, 32, 33, 0.65) !important;
+    backdrop-filter: blur(32px) saturate(1.8) !important;
+    -webkit-backdrop-filter: blur(32px) saturate(1.8) !important;
+    border: 1px solid rgba(64, 72, 76, 0.15) !important;
+    border-radius: 12px !important;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35) !important;
+}
+
+div[class*="backdrop"] {
+    background: rgba(0, 0, 0, 0.5) !important;
+    backdrop-filter: blur(4px) !important;
+    -webkit-backdrop-filter: blur(4px) !important;
+}
+
+div[class*="userPopoutOuter"],
+div[class*="userProfileOuter"] {
+    background: rgba(29, 32, 33, 0.60) !important;
+    backdrop-filter: blur(32px) saturate(1.8) !important;
+    -webkit-backdrop-filter: blur(32px) saturate(1.8) !important;
+}
+
+div[class*="menu_"] {
+    background: rgba(29, 32, 33, 0.70) !important;
+    backdrop-filter: blur(28px) saturate(1.7) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(1.7) !important;
+    border: 1px solid rgba(64, 72, 76, 0.15) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3) !important;
+}
+
+div[class*="searchBar"] {
+    background: rgba(29, 32, 33, 0.40) !important;
+    backdrop-filter: blur(16px) !important;
+    -webkit-backdrop-filter: blur(16px) !important;
+    border-radius: 8px !important;
+}
+
+div[class*="searchBar"] input {
+    color: #f7ba8a !important;
+}
+
+div[class*="searchResultsWrap"] {
+    background: rgba(29, 32, 33, 0.60) !important;
+    backdrop-filter: blur(28px) saturate(1.6) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(1.6) !important;
+}
+
+article[class*="embedWrapper"] {
+    background: rgba(25, 28, 29, 0.40) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border-color: rgba(64, 72, 76, 0.20) !important;
+    border-radius: 10px !important;
+}
+
+code {
+    background: rgba(29, 32, 33, 0.50) !important;
+    border-color: rgba(64, 72, 76, 0.15) !important;
+    border-radius: 6px !important;
+}
+
+pre {
+    background: rgba(29, 32, 33, 0.40) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border-color: rgba(64, 72, 76, 0.15) !important;
+    border-radius: 10px !important;
+}
+
+div[class*="contentRegion"],
+div[class*="standardSidebarView"] {
+    background: rgba(17, 20, 21, 0.40) !important;
+    backdrop-filter: blur(20px) saturate(1.4) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.4) !important;
+}
+
+div[class*="sidebarRegion"] {
+    background: rgba(25, 28, 29, 0.35) !important;
+    backdrop-filter: blur(20px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
+}
+
+div[class*="cardPrimary"],
+div[class*="cardSecondary"] {
+    background: rgba(29, 32, 33, 0.35) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border-radius: 10px !important;
+}
+
+div[class*="toolbar"] > div[class*="iconWrapper"]:hover {
+    background: rgba(226, 226, 228, 0.08) !important;
+    border-radius: 8px !important;
+}
+
+div[class*="container_"][class*="thread"] {
+    background: rgba(25, 28, 29, 0.35) !important;
+    backdrop-filter: blur(20px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
+}
+
+div[class*="connection_"] {
+    background: rgba(17, 20, 21, 0.45) !important;
+    backdrop-filter: blur(20px) !important;
+    -webkit-backdrop-filter: blur(20px) !important;
+}
+
+div[class*="reaction_"] {
+    background: rgba(29, 32, 33, 0.35) !important;
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+    border: 1px solid rgba(64, 72, 76, 0.12) !important;
+    border-radius: 8px !important;
+}
+
+div[class*="sidebar_"],
+div[class*="membersWrap"],
+div[class*="panels"],
+nav[class*="guilds"] {
+    border: none !important;
+}
+
+div[class*="autocomplete"] {
+    background: rgba(29, 32, 33, 0.70) !important;
+    backdrop-filter: blur(28px) saturate(1.7) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(1.7) !important;
+    border-radius: 10px !important;
+    border: 1px solid rgba(64, 72, 76, 0.15) !important;
+}
+
+div[class*="tooltip_"] {
+    background: rgba(40, 42, 44, 0.75) !important;
+    backdrop-filter: blur(16px) !important;
+    -webkit-backdrop-filter: blur(16px) !important;
+    border-radius: 8px !important;
+}
+
+div[class*="unreadBar"] {
+    background: rgba(155, 206, 228, 0.70) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border-radius: 20px !important;
+}
+
+div[class*="channelAttachmentArea"],
+ul[class*="attachedBars"] {
+    background: transparent !important;
+}
+

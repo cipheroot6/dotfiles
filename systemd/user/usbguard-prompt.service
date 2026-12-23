@@ -1,0 +1,13 @@
+[Unit]
+Description=USBGuard Password Prompt Watcher
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/home/cipheroot/.config/quickshell/usbguard/watch.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

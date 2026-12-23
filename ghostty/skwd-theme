@@ -1,0 +1,26 @@
+foreground = #e2e2e4
+background = #111415
+selection-foreground = #003545
+selection-background = #9bcee4
+cursor-color = #9bcee4
+cursor-text = #003545
+
+palette = 0=#111415
+palette = 1=#ffb4ab
+palette = 2=#9bcee4
+palette = 3=#f7ba8a
+palette = 4=#9bcee4
+palette = 5=#f7ba8a
+palette = 6=#673d18
+palette = 7=#e2e2e4
+
+palette = 8=#8a9296
+palette = 9=#ffb4ab
+palette = 10=#9bcee4
+palette = 11=#f7ba8a
+palette = 12=#9bcee4
+palette = 13=#f7ba8a
+palette = 14=#673d18
+palette = 15=#e2e2e4
+
+background-opacity = 0.85
