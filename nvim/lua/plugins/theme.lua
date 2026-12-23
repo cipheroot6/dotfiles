@@ -1,0 +1,65 @@
+return {
+  {
+    "catppuccin/nvim",
+    name = "catppuccin",
+    priority = 1000,
+    opts = {
+      flavour = "mocha",
+      transparent_background = true,
+      float = {
+        transparent = true,
+        solid = false,
+      },
+      color_overrides = {
+        mocha = {
+          base = "#10121a",
+          mantle = "#161924",
+          crust = "#0d0f17",
+          text = "#e6eaf2",
+          subtext1 = "#d4d4d8",
+          subtext0 = "#9ca3b8",
+          overlay1 = "#7d849b",
+          overlay0 = "#6c7388",
+          surface2 = "#43495c",
+          surface1 = "#34394c",
+          surface0 = "#2a2e3d",
+        },
+      },
+      custom_highlights = function()
+        return {
+          Normal = { bg = "NONE" },
+          NormalNC = { bg = "NONE" },
+          NormalFloat = { bg = "NONE" },
+          FloatBorder = { fg = "#43495c", bg = "NONE" },
+          FloatTitle = { fg = "#ffffff", bg = "NONE", bold = true },
+          Pmenu = { bg = "NONE", fg = "#e6eaf2" },
+          PmenuSel = { bg = "#2a2e3d", fg = "#ffffff", bold = true },
+          PmenuSbar = { bg = "NONE" },
+          PmenuThumb = { bg = "#43495c" },
+          CursorLine = { bg = "#1c202e" },
+          CursorLineNr = { fg = "#ffffff", bold = true },
+          LineNr = { fg = "#6c7388" },
+          Visual = { bg = "#2a2e3d" },
+          WinSeparator = { fg = "#2a2e3d", bg = "NONE" },
+          StatusLine = { bg = "NONE", fg = "#e6eaf2" },
+          StatusLineNC = { bg = "NONE", fg = "#6c7388" },
+          SignColumn = { bg = "NONE" },
+          FoldColumn = { bg = "NONE" },
+          NeoTreeNormal = { bg = "NONE" },
+          NeoTreeNormalNC = { bg = "NONE" },
+          TelescopeNormal = { bg = "NONE" },
+          TelescopeBorder = { fg = "#43495c", bg = "NONE" },
+          SnacksPicker = { bg = "NONE" },
+          SnacksPickerBorder = { fg = "#43495c", bg = "NONE" },
+          WhichKeyFloat = { bg = "NONE" },
+        }
+      end,
+    },
+  },
+  {
+    "LazyVim/LazyVim",
+    opts = {
+      colorscheme = "catppuccin",
+    },
+  },
+}

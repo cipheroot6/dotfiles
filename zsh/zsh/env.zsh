@@ -7,4 +7,4 @@ export VISUAL=nvim
 export SUDO_ASKPASS="$HOME/.config/quickshell/dynamic_island/bin/sudo-askpass"
 
 # Local environment
-. "$HOME/.local/share/../bin/env"
+[ -f "$HOME/.local/bin/env" ] && . "$HOME/.local/bin/env"

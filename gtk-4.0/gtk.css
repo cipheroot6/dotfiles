@@ -1,0 +1,157 @@
+@import url("file:///home/cipheroot/.config/theme/generated/gtk.css");
+
+messagedialog {
+  background-color: @dialog_bg_color;
+}
+
+messagedialog label {
+  color: @dialog_fg_color;
+  font-size: 14pt;
+  font-weight: bold;
+}
+
+messagedialog .secondary-text {
+  font-size: 10pt;
+  font-style: italic;
+}
+
+messagedialog button {
+  background-color: @black;
+  color: @foreground;
+  border: 1px solid @bright_black;
+  padding: 10px;
+}
+
+messagedialog button:hover {
+  background-color: @blue;
+}
+
+banner revealer widget {
+  background: @bright_black;
+  padding: 5px;
+  color: @foreground;
+}
+
+alertdialog.background {
+  background-color: @dialog_bg_color;
+  color: @dialog_fg_color;
+}
+
+alertdialog .titlebar {
+  background-color: @headerbar_bg_color;
+  color: @headerbar_fg_color;
+}
+
+alertdialog box {
+  background-color: @dialog_bg_color;
+}
+
+alertdialog label {
+  color: @dialog_fg_color;
+}
+
+filechooser .dialog-action-box {
+  border-top: 1px solid @bright_black;
+}
+
+filechooser .dialog-action-box:backdrop {
+  border-top-color: @black;
+}
+
+filechooser #pathbarbox {
+  border-bottom: 1px solid @bright_black;
+}
+
+filechooserbutton:drop(active) {
+  box-shadow: none;
+  border-color: transparent;
+}
+
+toast {
+  background-color: @black;
+  color: @foreground;
+}
+
+toast button.circular.flat.image-button:hover {
+  color: @background;
+  background-color: @red;
+}
+
+.svg-icon {
+  filter: invert(79%) sepia(18%) saturate(611%) hue-rotate(192deg)
+    brightness(103%) contrast(94%);
+}
+
+.sidebar-pane {
+  background-color: @sidebar_bg_color;
+  border-right: 1px solid @sidebar_border_color;
+}
+
+/* Modern spacing & cards for Properties / Preferences dialogs */
+dialog .dialog-vbox,
+window.dialog > box,
+preferencespage clamp > box {
+  padding: 12px 18px 18px 18px;
+}
+
+list.boxed-list {
+  border-radius: 12px;
+  background-color: alpha(@foreground, 0.06);
+  border: 1px solid alpha(@foreground, 0.12);
+  margin: 6px 14px;
+}
+
+list.boxed-list > row {
+  padding: 10px 14px;
+  border-radius: 0;
+  transition: background-color 150ms ease;
+}
+
+list.boxed-list > row:first-child {
+  border-top-left-radius: 11px;
+  border-top-right-radius: 11px;
+}
+
+list.boxed-list > row:last-child {
+  border-bottom-left-radius: 11px;
+  border-bottom-right-radius: 11px;
+}
+
+list.boxed-list > row:only-child {
+  border-radius: 11px;
+}
+
+list.boxed-list > row:not(:last-child) {
+  border-bottom: 1px solid alpha(@foreground, 0.08);
+}
+
+list.boxed-list > row:hover {
+  background-color: alpha(@foreground, 0.05);
+}
+
+headerbar button {
+  border-radius: 8px;
+}
+
+selection {
+  background-color: alpha(@blue, 0.35);
+  color: @foreground;
+}
+
+/* Modernize empty folder / status pages */
+statuspage .icon {
+  -gtk-icon-size: 72px;
+  color: alpha(@foreground, 0.35);
+  margin-bottom: 10px;
+}
+
+statuspage .title {
+  font-size: 16pt;
+  font-weight: 600;
+  color: alpha(@foreground, 0.72);
+}
+
+statuspage .description {
+  font-size: 10.5pt;
+  color: alpha(@foreground, 0.48);
+}

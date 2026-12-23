@@ -80,9 +80,17 @@ hl.window_rule({
 
 hl.window_rule({
     name   = "floating-size",
-    match  = { float = true, class = "negative:^(ai-moeru-airi|org\\.gnome\\.NautilusPreviewer|scrcpy)$" },
+    match  = { float = true, class = "negative:^(ai-moeru-airi|org\\.gnome\\.NautilusPreviewer|scrcpy|com\\.quickbar\\.term)$" },
     size   = "75% 75%",
     center = true,
+})
+
+hl.window_rule({
+    name    = "quickbar-term",
+    match   = { class = "^com\\.quickbar\\.term$" },
+    float   = true,
+    size    = "760 420",
+    move    = "44 (monitor_h-window_h-24)",
 })
 
 hl.window_rule({

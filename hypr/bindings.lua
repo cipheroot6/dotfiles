@@ -23,6 +23,7 @@ end
 
 -- Application bindings
 hl.bind("SUPER + RETURN",             hl.dsp.exec_cmd(terminal), { description = "Terminal" })
+hl.bind("SUPER + SHIFT + RETURN",     hl.dsp.exec_cmd("$HOME/.config/quickshell/quickbar/scripts/toggle-quickterm.sh"), { description = "Quick terminal" })
 hl.bind("SUPER + SPACE",              hl.dsp.exec_cmd(launcher), { description = "App launcher" })
 hl.bind("SUPER + SHIFT + F",          hl.dsp.exec_cmd(filemanager), { description = "File manager" })
 hl.bind("SUPER + X",                  hl.dsp.exec_cmd("antigravity"))
@@ -33,27 +34,27 @@ hl.bind("SUPER + SHIFT + B",          hl.dsp.exec_cmd("brave"), { description = 
 hl.bind("SUPER + M",                  hl.dsp.exec_cmd("$HOME/.local/bin/spotify-sandboxed"), { description = "Spotify (sandboxed)" })
 
 -- Music control keybinds
-hl.bind("CTRL + ALT + right",         hl.dsp.exec_cmd("playerctl next"), { locked = true })
-hl.bind("CTRL + ALT + left",          hl.dsp.exec_cmd("playerctl previous"), { locked = true })
+hl.bind("CTRL + ALT + right",         hl.dsp.exec_cmd("$HOME/.local/bin/playerctl next"), { locked = true })
+hl.bind("CTRL + ALT + left",          hl.dsp.exec_cmd("$HOME/.local/bin/playerctl previous"), { locked = true })
 hl.bind("CTRL + ALT + up",            hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +5%"), { locked = true, repeating = true })
 hl.bind("CTRL + ALT + down",          hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -5%"), { locked = true, repeating = true })
 hl.bind("CTRL + ALT + M",             hl.dsp.exec_cmd("pactl set-sink-mute @DEFAULT_SINK@ toggle"), { locked = true })
-hl.bind("CTRL + SPACE",               hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
-hl.bind("SUPER + Z",                  hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
+hl.bind("CTRL + SPACE",               hl.dsp.exec_cmd("$HOME/.local/bin/playerctl play-pause"), { locked = true })
+hl.bind("SUPER + Z",                  hl.dsp.exec_cmd("$HOME/.local/bin/playerctl play-pause"), { locked = true })
 
 -- 3-finger touchpad gestures (music, volume & Super+Shift workspace swipe)
 hl.gesture({
     fingers = 3,
     direction = "right",
     action = function()
-        hl.exec_cmd("playerctl next")
+        hl.exec_cmd("$HOME/.local/bin/playerctl next")
     end,
 })
 hl.gesture({
     fingers = 3,
     direction = "left",
     action = function()
-        hl.exec_cmd("playerctl previous")
+        hl.exec_cmd("$HOME/.local/bin/playerctl previous")
     end,
 })
 local vol_acc = 0
@@ -89,7 +90,7 @@ hl.gesture({
     mods = "SUPER SHIFT",
     action = "workspace",
 })
-hl.bind("mouse:274", hl.dsp.exec_cmd("playerctl play-pause"), {
+hl.bind("mouse:274", hl.dsp.exec_cmd("$HOME/.local/bin/playerctl play-pause"), {
     locked = true,
     device = { inclusive = true, list = { "dell0a36:00-0488:101a-touchpad" } },
     description = "3-finger tap: Play/Pause music",
@@ -137,10 +138,10 @@ hl.bind("XF86AudioRaiseVolume",       hl.dsp.exec_cmd("pactl set-sink-volume @DE
 hl.bind("XF86AudioLowerVolume",       hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -5%"), { locked = true, repeating = true })
 hl.bind("XF86AudioMute",              hl.dsp.exec_cmd("pactl set-sink-mute @DEFAULT_SINK@ toggle"), { locked = true, repeating = true })
 hl.bind("XF86AudioMicMute",           hl.dsp.exec_cmd("pactl set-source-mute @DEFAULT_SOURCE@ toggle"), { locked = true, repeating = true })
-hl.bind("XF86AudioNext",              hl.dsp.exec_cmd("playerctl next"), { locked = true })
-hl.bind("XF86AudioPrev",              hl.dsp.exec_cmd("playerctl previous"), { locked = true })
-hl.bind("XF86AudioPlay",              hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
-hl.bind("XF86AudioPause",             hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
+hl.bind("XF86AudioNext",              hl.dsp.exec_cmd("$HOME/.local/bin/playerctl next"), { locked = true })
+hl.bind("XF86AudioPrev",              hl.dsp.exec_cmd("$HOME/.local/bin/playerctl previous"), { locked = true })
+hl.bind("XF86AudioPlay",              hl.dsp.exec_cmd("$HOME/.local/bin/playerctl play-pause"), { locked = true })
+hl.bind("XF86AudioPause",             hl.dsp.exec_cmd("$HOME/.local/bin/playerctl play-pause"), { locked = true })
 hl.bind("XF86MonBrightnessUp",        hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%+"), { locked = true, repeating = true })
 hl.bind("XF86MonBrightnessDown",      hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%-"), { locked = true, repeating = true })
 
@@ -167,9 +168,16 @@ hl.bind("SUPER + P",                  hl.dsp.window.pseudo())
 hl.bind("SUPER + J",                  hl.dsp.layout("togglesplit")) -- dwindle only
 hl.bind("SUPER + BackSpace",          hl.dsp.exec_cmd('hyprctl dispatch \'hl.dsp.window.set_prop({ prop = "opaque", value = "toggle" })\' && hyprctl dispatch \'hl.dsp.window.set_prop({ prop = "force_rgbx", value = "toggle" })\''), { description = "Toggle window opaque" })
 
-local layouts = { "dwindle", "master", "scrolling", "monocle" }
+local layouts = { "dwindle", "master", "scrolling", "scrollf" }
 hl.bind("SUPER + L", function()
+    local layout_file = (os.getenv("HOME") or "") .. "/.local/state/quickshell/hypr-layout.txt"
     local current = hl.get_config("general.layout")
+    local rf = io.open(layout_file, "r")
+    if rf then
+        local saved = (rf:read("*a") or ""):match("^%s*(%a+)%s*$")
+        rf:close()
+        if saved and saved ~= "" then current = saved end
+    end
     local next_idx = 1
     for i, name in ipairs(layouts) do
         if name == current then
@@ -178,8 +186,14 @@ hl.bind("SUPER + L", function()
         end
     end
     local next_layout = layouts[next_idx]
-    hl.config({ general = { layout = next_layout } })
-    local lf = io.open((os.getenv("HOME") or "") .. "/.local/state/quickshell/hypr-layout.txt", "w")
+    if next_layout == "scrollf" then
+        hl.config({ general = { layout = "scrolling" }, scrolling = { column_width = 1.0 } })
+    elseif next_layout == "scrolling" then
+        hl.config({ general = { layout = "scrolling" }, scrolling = { column_width = 0.5 } })
+    else
+        hl.config({ general = { layout = next_layout } })
+    end
+    local lf = io.open(layout_file, "w")
     if lf then lf:write(next_layout) lf:close() end
     hl.exec_cmd(notify_cmd("Hyprland", "Layout", next_layout, 2000))
 end, { description = "Cycle desktop layout" })
@@ -251,22 +265,21 @@ hl.bind("SUPER + SHIFT + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 
 -- Reload config / toggle bars & dynamic island
 hl.bind("SUPER + R",                  hl.dsp.exec_cmd(island_toggle), { description = "Toggle dynamic island" })
-hl.bind("SUPER + SHIFT + SPACE",      hl.dsp.exec_cmd("pkill -x waybar || exec waybar"), { description = "Toggle waybar" })
+hl.bind("SUPER + SHIFT + SPACE",      hl.dsp.exec_cmd('pkill -f "^quickshell -p .*/quickbar/shell\\.qml$" || exec quickshell -p "$HOME/.config/quickshell/quickbar/shell.qml"'), { description = "Toggle quickbar" })
 hl.bind("SUPER + ALT + R",            hl.dsp.exec_cmd("hyprctl reload"), { description = "Reload config" })
 
 -- Display, system toggles & clipboard
+hl.bind("SUPER + CTRL + L",           hl.dsp.exec_cmd("$HOME/.config/quickshell/lockscreen/lock.sh"), { description = "Lock screen" })
 hl.bind("SUPER + SHIFT + L",          hl.dsp.exec_cmd('sleep 1 && hyprctl \'dispatch hl.dsp.dpms({ state = "off" })\''), { description = "Display off" })
 hl.bind("SUPER + I",                  hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/toggle-caffeinate.sh"), { description = "Toggle Caffeinate" })
 hl.bind("SUPER + Y",                  hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/vpn.sh"), { description = "Toggle Proton VPN" })
 hl.bind("SUPER + CTRL + V",           hl.dsp.exec_cmd("$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/clipboard/shell.qml"), { description = "Clipboard history" })
+hl.bind("SUPER + CTRL + E",           hl.dsp.exec_cmd("$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/emoji/shell.qml"), { description = "Emoji picker" })
 hl.bind("SUPER + C",                  hl.dsp.send_shortcut({ mods = "CTRL", key = "Insert", window = "activewindow" }), { description = "Universal copy" })
 hl.bind("SUPER + V",                  hl.dsp.send_shortcut({ mods = "SHIFT", key = "Insert", window = "activewindow" }), { description = "Universal paste" })
 
--- Screenshots & screen recording (guard slurp cancellation so clipboard is preserved)
-hl.bind("Print",                      hl.dsp.exec_cmd('geom=$(slurp) && grim -g "$geom" - | wl-copy && ' .. notify_cmd("Screenshot", "Screenshot copied", "Copied to clipboard")), { description = "Screenshot region to clipboard" })
-hl.bind("SUPER + Print",              hl.dsp.exec_cmd('mkdir -p "$HOME/Pictures/screenshots" && grim "$HOME/Pictures/screenshots/Screenshot-$(date +%Y%m%d-%H%M%S).png" && ' .. notify_cmd("Screenshot", "Screenshot saved", "Saved in ~/Pictures/screenshots")), { description = "Screenshot fullscreen to file" })
-hl.bind("SUPER + SHIFT + Print",      hl.dsp.exec_cmd("flameshot gui"), { description = "Screenshot with Flameshot" })
-hl.bind("SHIFT + Print",              hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/toggle-record.sh"), { description = "Unified capture / screen recording" })
+-- Screenshot (QuickShell overlay from lyne-dots) & screen recording
+hl.bind("Print",                      hl.dsp.exec_cmd('quickshell -p "$HOME/.config/quickshell/screenshot/shell.qml"'), { description = "Screenshot" })
 hl.bind("SUPER + CTRL + Print",       hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/toggle-record.sh"), { description = "Toggle screen recording" })
 
 -- Dynamic Island overview
@@ -277,7 +290,9 @@ hl.bind("SUPER + CTRL + SPACE",       hl.dsp.exec_cmd("$HOME/.config/quickshell/
 hl.bind("SUPER + ALT + SPACE",        hl.dsp.exec_cmd("$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/hyprquickpaper/settings.qml"), { description = "Wallpaper layout settings" })
 -- Screen Time manager (serpantinum-core)
 hl.bind("SUPER + SHIFT + T",          hl.dsp.exec_cmd("$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/screentime/shell.qml"), { description = "Screen time manager" })
--- Notification center (quickshell)
+-- Side notch toggle
+hl.bind("ALT + slash",                hl.dsp.exec_cmd('quickshell -p "$HOME/.config/quickshell/sidenotch/shell.qml" ipc call sidenotch toggle'), { description = "Toggle side notch" })
+-- Notification center toggle
 hl.bind("SUPER + slash",              hl.dsp.exec_cmd('qs ipc -p "$HOME/.config/quickshell/notifcenter/shell.qml" call notifcenter toggle || (quickshell -p "$HOME/.config/quickshell/notifcenter/shell.qml" >/dev/null 2>&1 &)'), { description = "Toggle notification center" })
 
 -- No Man's Sky shader background & star map

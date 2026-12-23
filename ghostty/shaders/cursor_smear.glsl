@@ -1,8 +1,8 @@
 // Smooth Neovide-style sliding cursor trail for Ghostty.
 // Uses iCurrentCursorColor so it automatically follows your central theme.
 
-const float DURATION = 0.22;    // Trail animation duration in seconds
-const float OPACITY = 0.85;     // Peak trail opacity (0.0 - 1.0)
+const float DURATION = 0.35;    // Trail animation duration in seconds
+const float OPACITY = 0.95;     // Peak trail opacity (0.0 - 1.0)
 const float MIN_DIST = 1.5;     // Ignore sub-pixel jitter (px)
 const float MAX_DIST = 1500.0;  // Skip trail on huge jumps (e.g. pane switches)
 
@@ -59,9 +59,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     float progress = clamp(elapsed / DURATION, 0.0, 1.0);
 
-    // Leading edge snaps quickly to the destination; trailing edge glides after it.
-    float headT = easeOutQuint(clamp(progress * 1.4, 0.0, 1.0));
-    float tailT = easeOutCubic(progress);
+    // Leading edge glides to the destination; trailing edge follows smoothly behind.
+    float headT = easeOutCubic(clamp(progress * 1.15, 0.0, 1.0));
+    float tailT = smoothstep(0.08, 1.0, progress);
 
     vec2 headPos = mix(prevPos, currPos, headT);
     vec2 headSize = mix(prevSize, currSize, headT);
@@ -109,8 +109,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float pProj = dot(fragCoord - prevCenter, dir);
     float along = clamp((pProj - tailProj) / max(headProj - tailProj, 1.0), 0.0, 1.0);
 
-    float fade = 1.0 - smoothstep(0.65, 1.0, progress);
-    float alpha = coverage * OPACITY * mix(0.25, 1.0, along) * fade;
+    float fade = 1.0 - smoothstep(0.7, 1.0, progress);
+    float alpha = coverage * OPACITY * mix(0.5, 1.0, along) * fade;
 
     vec4 trailColor = vec4(iCurrentCursorColor.rgb, 1.0);
     fragColor = mix(base, trailColor, alpha);
