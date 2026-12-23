@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "events": ["move"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "helpers": ["common.glsl"],
+  "window_lifecycle": {"version": 1, "worker": {"version": 1}},
+  "buffers": {"positions": {"bytes": 24}},
+  "meshes": {"triangle": {"primitive": "triangles", "count": 3,
+    "attributes": [{"location": 0, "buffer": "positions", "components": 2}]}},
+  "passes": [
+    {"name": "simulate", "phase": "update", "cpu": "simulate", "outputs": ["positions"]},
+    {"name": "present", "mesh": "triangle", "vertex": "triangle.vert", "fragment": "triangle.frag", "outputs": ["output"]}
+  ]
+}

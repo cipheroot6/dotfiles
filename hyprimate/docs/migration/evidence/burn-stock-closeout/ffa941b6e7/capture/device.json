@@ -1,0 +1,33 @@
+{
+  "hardware": true,
+  "lines": [
+    "DEBUG from aquamarine ]: zwp_linux_dmabuf_v1: Got node /dev/dri/renderD129",
+    "DEBUG ]: [Render::GL::CHyprOpenGLImpl::eglDeviceFromDRMFD] eglDeviceFromDRMFD: Using device /dev/dri/card2",
+    "DEBUG ]: [Render::GL::CHyprOpenGLImpl::CHyprOpenGLImpl] Vendor: NVIDIA Corporation",
+    "DEBUG ]: [Render::GL::CHyprOpenGLImpl::CHyprOpenGLImpl] Renderer: NVIDIA GeForce RTX 5060 Ti/PCIe/SSE2"
+  ],
+  "owned_drm_fds": [
+    {
+      "device": "/dev/dri/renderD129",
+      "fd": "16"
+    },
+    {
+      "device": "/dev/dri/renderD129",
+      "fd": "17"
+    },
+    {
+      "device": "/dev/dri/renderD129",
+      "fd": "31"
+    },
+    {
+      "device": "/dev/dri/renderD129",
+      "fd": "43"
+    },
+    {
+      "device": "/dev/dri/renderD129",
+      "fd": "57"
+    }
+  ],
+  "pci_device": "0000:0a:00.0",
+  "requested_node": "/dev/dri/renderD129"
+}

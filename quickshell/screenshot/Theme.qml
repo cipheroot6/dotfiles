@@ -40,8 +40,9 @@ Singleton {
     // Settings file (shared between overlay and settings.qml)
     readonly property string settingsPath: Qt.resolvedUrl("settings.json").toString().replace("file://", "")
 
-    // Defaults (exact match with lyne-dots)
+    // Defaults (exact match with lyne-dots + unified screen recording)
     readonly property var defaults: ({
+        captureType: "screenshot",
         mode: "region",
         action: "save",
         folder: "",
@@ -51,12 +52,27 @@ Singleton {
         dim: 60,
         guides: true,
         hints: true,
-        animations: true
+        animations: true,
+        recordFolder: "",
+        recordFilename: "Recording_%Y-%m-%d_%H-%M-%S",
+        recordFps: 60,
+        recordQuality: "very_high",
+        recordCodec: "h264",
+        recordContainer: "mp4",
+        recordAudio: "output",
+        recordCursor: true,
+        recordCountdown: 0,
+        recordCopyClipboard: true,
+        recordShowOutline: true,
+        recordAspectRatio: "free",
+        replayEnabled: false,
+        replaySeconds: 30
     })
 
     // Live mutable settings loaded from settings.json
     property var settings: Object.assign({}, root.defaults)
 
+    readonly property string captureType: root.settings.captureType ?? root.defaults.captureType
     readonly property bool screenshotAnimations: root.settings.animations ?? root.defaults.animations
     readonly property real screenshotDim: (root.settings.dim ?? root.defaults.dim) / 100
     readonly property string screenshotMode: root.settings.mode ?? root.defaults.mode
@@ -67,6 +83,21 @@ Singleton {
     readonly property string screenshotFilename: root.settings.filename ?? root.defaults.filename
     readonly property string screenshotColorFormat: root.settings.colorFormat ?? root.defaults.colorFormat
     readonly property var screenshotOcrLanguages: root.settings.ocrLanguages ?? root.defaults.ocrLanguages
+
+    readonly property string recordFolder: root.settings.recordFolder ?? root.defaults.recordFolder
+    readonly property string recordFilename: root.settings.recordFilename ?? root.defaults.recordFilename
+    readonly property int recordFps: root.settings.recordFps ?? root.defaults.recordFps
+    readonly property string recordQuality: root.settings.recordQuality ?? root.defaults.recordQuality
+    readonly property string recordCodec: root.settings.recordCodec ?? root.defaults.recordCodec
+    readonly property string recordContainer: root.settings.recordContainer ?? root.defaults.recordContainer
+    readonly property string recordAudio: root.settings.recordAudio ?? root.defaults.recordAudio
+    readonly property bool recordCursor: root.settings.recordCursor ?? root.defaults.recordCursor
+    readonly property int recordCountdown: root.settings.recordCountdown ?? root.defaults.recordCountdown
+    readonly property bool recordCopyClipboard: root.settings.recordCopyClipboard ?? root.defaults.recordCopyClipboard
+    readonly property bool recordShowOutline: root.settings.recordShowOutline ?? root.defaults.recordShowOutline
+    readonly property string recordAspectRatio: root.settings.recordAspectRatio ?? root.defaults.recordAspectRatio
+    readonly property bool replayEnabled: root.settings.replayEnabled ?? root.defaults.replayEnabled
+    readonly property int replaySeconds: root.settings.replaySeconds ?? root.defaults.replaySeconds
 
     function setSetting(key: string, value: var) {
         const next = Object.assign({}, root.settings);

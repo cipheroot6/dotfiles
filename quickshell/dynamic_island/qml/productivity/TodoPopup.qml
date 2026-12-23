@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import "../core"
 
 PanelWindow {
     id: root
@@ -22,19 +23,15 @@ PanelWindow {
         }
     }
 
-    anchors { top: true; left: true; right: true; bottom: root.popupVisible }
+    visible: root.popupVisible || todoMetaball.isVisible
+    anchors { top: true; left: true; right: true; bottom: true }
     exclusiveZone: -1
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: popupVisible
         ? WlrKeyboardFocus.OnDemand
         : WlrKeyboardFocus.None
 
-    implicitHeight: popupVisible ? Math.min(cardContent.implicitHeight + 80, screen.height * 0.72) : 0
     color: "transparent"
-
-    Behavior on implicitHeight {
-        NumberAnimation { duration: 260; easing.type: Easing.OutQuint }
-    }
 
     // Monochrome frosted-glass palette matching current rice
     readonly property color clrBg:       "#c810121a"
@@ -246,33 +243,44 @@ PanelWindow {
         onTriggered: listView.positionViewAtEnd()
     }
 
+    // Liquid Mercury / Metaball SDF surface oozing straight down from the top edge
+    MetaballBridge {
+        id: todoMetaball
+        anchors.fill: parent
+        edge: 0
+        gap: 40
+        open: root.popupVisible
+        targetWidth: cardWrapper.width
+        targetHeight: cardWrapper.height
+        targetCenter: root.width * 0.5
+        anchorPos: root.width * 0.5
+        anchorHalfWidth: 52
+        cardRadius: 18
+        fillColor: root.clrBg
+        borderColor: root.clrBorder
+        accentColor: root.clrAccent
+        z: 0
+    }
+
     // ── Main Card ─────────────────────────────────────────────────────────────
     Item {
         id: cardWrapper
+        z: 1
         anchors.top: parent.top
-        anchors.topMargin: 40
+        anchors.topMargin: 40 + todoMetaball.contentOffsetY
         anchors.horizontalCenter: parent.horizontalCenter
         width: 620
         height: Math.min(cardContent.implicitHeight + 32, root.screen.height * 0.65)
 
-        opacity: root.popupVisible ? 1.0 : 0.0
-        scale:   root.popupVisible ? 1.0 : 0.94
+        opacity: todoMetaball.contentOpacity
+        scale:   todoMetaball.contentScale
         transformOrigin: Item.Top
-
-        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        Behavior on scale   { NumberAnimation { duration: 260; easing.type: Easing.OutQuint } }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 18
-            color: root.clrBg
-            border.color: root.clrBorder
-            border.width: 1
-        }
+        visible: todoMetaball.isVisible || root.popupVisible
 
         // Absorb inside clicks
         MouseArea {
             anchors.fill: parent
+            enabled: root.popupVisible
             onPressed: (mouse) => { mouse.accepted = true; }
         }
 

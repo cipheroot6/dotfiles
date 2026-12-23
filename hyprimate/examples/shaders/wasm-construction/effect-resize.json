@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "events": ["resize"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "blur_mask": true,
+  "window_lifecycle": {"version": 1, "mapped_blur": true, "blur_source": "shape", "output_layout": true},
+  "parameters": {
+    "count": {"type": "int", "default": 0, "min": 0, "max": 512},
+    "geometry": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "identity": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "mesh_count": {"type": "int", "default": 0, "min": 0, "max": 33456},
+    "transport": {"type": "int", "default": 1, "min": 0, "max": 3},
+    "worker_size": {"type": "float", "default": 1, "min": 0, "max": 2}
+  },
+  "textures": {"atlas": {"path": "atlas.png", "filter": "linear"}},
+  "buffers": {"quads": {"bytes": 40960}},
+  "meshes": {
+    "quads": {"primitive": "triangle_strip", "count": 4, "instances": 512, "draw_instances": "count",
+      "attributes": [
+        {"location": 0, "buffer": "quads", "components": 4, "stride": 80, "offset": 0, "divisor": 1},
+        {"location": 1, "buffer": "quads", "components": 4, "stride": 80, "offset": 16, "divisor": 1},
+        {"location": 2, "buffer": "quads", "components": 4, "stride": 80, "offset": 32, "divisor": 1},
+        {"location": 3, "buffer": "quads", "components": 4, "stride": 80, "offset": 48, "divisor": 1},
+        {"location": 4, "buffer": "quads", "components": 4, "stride": 80, "offset": 64, "divisor": 1}
+      ]}
+  },
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project_mapped", "outputs": ["quads"], "parameters": ["count", "geometry"]},
+    {"name": "construction", "vertex": "construction.vert", "fragment": "construction.frag", "mesh": "quads", "inputs": {"atlas": "atlas"}, "outputs": ["output"], "blend": "premultiplied"}
+  ]
+}

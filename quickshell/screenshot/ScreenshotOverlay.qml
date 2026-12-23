@@ -204,14 +204,49 @@ PanelWindow {
 
     Shortcut {
         sequence: "e"
-        enabled: root.screenshot.canConfirm
+        enabled: root.screenshot.captureType === "screenshot" && root.screenshot.canConfirm
         onActivated: root.screenshot.editSelection()
     }
 
     Shortcut {
         sequence: "t"
-        enabled: root.screenshot.canConfirm
+        enabled: root.screenshot.captureType === "screenshot" && root.screenshot.canConfirm
         onActivated: root.screenshot.copyText()
+    }
+
+    Shortcut {
+        sequence: "Tab"
+        onActivated: root.screenshot.setCaptureType(root.screenshot.captureType === "screenshot" ? "record" : "screenshot")
+    }
+
+    Shortcut {
+        sequence: "a"
+        enabled: root.screenshot.captureType === "record"
+        onActivated: root.screenshot.cycleAudio()
+    }
+
+    Shortcut {
+        sequence: "d"
+        enabled: root.screenshot.captureType === "record"
+        onActivated: root.screenshot.cycleCountdown()
+    }
+
+    Shortcut {
+        sequence: "m"
+        enabled: root.screenshot.captureType === "record"
+        onActivated: root.screenshot.toggleCursor()
+    }
+
+    Shortcut {
+        sequence: "f"
+        enabled: root.screenshot.captureType === "record"
+        onActivated: root.screenshot.cycleContainer()
+    }
+
+    Shortcut {
+        sequence: "g"
+        enabled: root.screenshot.captureType === "record" && root.screenshot.mode === "region"
+        onActivated: root.screenshot.cycleAspectRatio()
     }
 
     Shortcut {
@@ -230,7 +265,25 @@ PanelWindow {
     }
 
     Shortcut {
+        sequence: "k"
+        onActivated: root.screenshot.setMode("workspace")
+    }
+
+    Shortcut {
+        sequence: "Left"
+        enabled: root.isActiveMonitor && root.screenshot.mode === "workspace"
+        onActivated: root.screenshot.cycleWorkspace(-1)
+    }
+
+    Shortcut {
+        sequence: "Right"
+        enabled: root.isActiveMonitor && root.screenshot.mode === "workspace"
+        onActivated: root.screenshot.cycleWorkspace(1)
+    }
+
+    Shortcut {
         sequence: "c"
+        enabled: root.screenshot.captureType === "screenshot"
         onActivated: root.screenshot.setMode("color")
     }
 

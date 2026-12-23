@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "events": ["open"],
+  "wasm": {"path": "aperture.wasm", "abi": 1},
+  "window_lifecycle": {
+    "version": 1,
+    "drive_body": true,
+    "settle_open_fade": true,
+    "gpu_update": {"run_parameter": "advance_grid"}
+  },
+  "parameters": {
+    "advance_grid": {"type": "bool", "default": false},
+    "front": {"type": "int", "default": 0, "min": 0, "max": 1024},
+    "seed_offset": {"type": "int", "default": 0, "min": 0, "max": 255}
+  },
+  "fields": {
+    "veil": {"type": "uvec2", "domain": [64, 64], "ping_pong": true}
+  },
+  "passes": [
+    {"name": "start", "phase": "initialize", "cpu": "begin"},
+    {"name": "select_pose", "phase": "update", "cpu": "observe"},
+    {"name": "project_owner", "phase": "update", "cpu": "project",
+     "parameters": ["advance_grid", "front", "seed_offset"]},
+    {"name": "advance_aperture", "phase": "update", "kernel": "advance.glsl",
+     "inputs": {"history": "veil.read"}, "outputs": ["veil.write"]},
+    {"name": "reveal", "phase": "render", "fragment": "reveal.frag",
+     "inputs": {"mask": "veil.read"}, "outputs": ["output"]}
+  ]
+}

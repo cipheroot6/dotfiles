@@ -7,7 +7,7 @@ import Quickshell.Services.UPower
 Singleton {
 
     readonly property var actions: ({
-        lock: { cmd: "l=~/.config/hypr/utilities/session/lock.sh; if [ -x \"$l\" ]; then exec \"$l\"; elif command -v hyprlock >/dev/null; then exec hyprlock; else loginctl lock-session; fi", confirm: false },
+        lock: { cmd: "l=~/.config/quickshell/lockscreen/lock.sh; if [ -x \"$l\" ]; then exec \"$l\"; else loginctl lock-session; fi", confirm: false },
         suspend: { cmd: "systemctl suspend", confirm: false },
         logout: { cmd: HyprShared.lua ? "hyprctl dispatch 'hl.dsp.exit()'" : "hyprctl dispatch exit", confirm: true },
         reboot: { cmd: "systemctl reboot || loginctl reboot", confirm: true },

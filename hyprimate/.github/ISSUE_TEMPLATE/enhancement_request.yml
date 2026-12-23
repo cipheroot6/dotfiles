@@ -1,0 +1,26 @@
+name: Enhancement Request
+description: Suggest an improvement to an existing behavior or feature.
+title: "[Enhancement]: "
+body:
+  - type: markdown
+    attributes:
+      value: Please search existing issues first.
+  - type: textarea
+    id: current
+    attributes:
+      label: Current behavior
+      description: What could be improved?
+    validations:
+      required: true
+  - type: textarea
+    id: improvement
+    attributes:
+      label: Suggested improvement
+      description: Describe the change and why it would help.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Examples or impact
+      description: Include relevant configurations, use cases, or references.

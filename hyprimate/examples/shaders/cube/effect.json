@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "events": ["workspace"],
+  "workspace_capture": {"profile": "composite"},
+  "parameters": {
+    "variant": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "tiltDegrees": {"type": "float", "default": 0.0, "min": -20.0, "max": 20.0},
+    "zoom": {"type": "float", "default": 0.25, "min": 0.0, "max": 1.0}
+  },
+  "meshes": {
+    "cube": {"primitive": "triangles", "count": 183}
+  },
+  "passes": [
+    {"name": "cube", "vertex": "cube.vert", "fragment": "cube.frag",
+     "mesh": "cube", "outputs": ["output"], "clear": false,
+     "inputs": {"sourceImage": "workspace.source.composite",
+                "destinationImage": "workspace.destination.composite"}}
+  ]
+}

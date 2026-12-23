@@ -3283,6 +3283,38 @@ PanelWindow {
             }
         }
 
+        // Liquid Mercury bridge for App Launcher oozing straight down out of mainCapsule
+        MetaballBridge {
+            id: appLauncherMetaball
+            x: Math.round((root.width - 540) / 2) - 36
+            y: mainCapsule.y + mainCapsule.height
+            width: 540 + 72
+            height: Math.max(1, root.height - y)
+            z: 3
+            edge: 0
+            gap: 10
+            open: root.appLauncherOpen
+            targetWidth: 540
+            targetHeight: 430
+            targetCenter: width * 0.5
+            anchorPos: width * 0.5
+            anchorHalfWidth: 58
+            cardRadius: 28
+            openStiffness: 220
+            openDamping: 18
+            closeStiffness: 340
+            closeDamping: 27
+            fillColor: Qt.rgba(
+                mainCapsule.themePanelBg.r,
+                mainCapsule.themePanelBg.g,
+                mainCapsule.themePanelBg.b,
+                Math.max(mainCapsule.themePanelBg.a, 0.72)
+            )
+            borderColor: mainCapsule.themeBorder
+            accentColor: mainCapsule.themeAccent
+            visible: root.appLauncherMounted || isVisible
+        }
+
         FloatingPopupShell {
             id: appLauncherShell
 
@@ -3293,15 +3325,17 @@ PanelWindow {
             shownX: Math.round((root.width - width) / 2)
             hiddenX: shownX
             shownY: mainCapsule.y + mainCapsule.height + 10
-            hiddenY: mainCapsule.y + mainCapsule.height - 14
+            hiddenY: shownY
             scaleOriginX: width / 2
             scaleOriginY: 0
-            minScaleX: 0.92
-            openOvershoot: 0.42
+            minScaleX: 0.96
+            openOvershoot: 0.16
             z: 4
 
             sourceComponent: Component {
                 AppLauncherLayer {
+                    externalSurface: true
+                    presentationProgress: appLauncherMetaball.contentOpacity
                     textFontFamily: root.textFontFamily
                     iconFontFamily: root.iconFontFamily
                     heroFontFamily: root.heroFontFamily

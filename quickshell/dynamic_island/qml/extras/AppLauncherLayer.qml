@@ -18,6 +18,8 @@ Item {
     property string heroFontFamily: UserConfig.heroFontFamily
     property string wallpaperPath: UserConfig.wallpaperPath
     property var runningWindows: []
+    property bool externalSurface: false
+    property real presentationProgress: 1.0
 
     property color accentColor: "#ffffff"
     Behavior on accentColor {
@@ -58,14 +60,14 @@ Item {
         { id: "cmd:overview", name: "Workspace Overview", subtitle: "Show all Hyprland workspaces & windows", icon: "preferences-desktop-workspaces", action: "__overview__", kind: "Island", keywords: "workspaces windows expose" },
         { id: "cmd:ai", name: "AI Assistant", subtitle: "Open Dynamic Island AI chat", icon: "system-search", action: "__ai_prompt__", kind: "Island", keywords: "ollama llm chat ai" },
         { id: "cmd:settings", name: "Dynamic Island Settings", subtitle: "Open configuration app", icon: "preferences-desktop", exec: openSettingsScript, kind: "System", keywords: "config preferences theme" },
-        { id: "cmd:lock", name: "Lock Screen", subtitle: "Lock session with hyprlock", icon: "system-lock-screen", exec: "hyprlock", kind: "Power", keywords: "lock screen security" },
+        { id: "cmd:lock", name: "Lock Screen", subtitle: "Lock session with QuickShell", icon: "system-lock-screen", exec: "$HOME/.config/quickshell/lockscreen/lock.sh", kind: "Power", keywords: "lock screen security" },
         { id: "cmd:suspend", name: "Suspend", subtitle: "Put system to sleep", icon: "system-suspend", exec: "systemctl suspend", kind: "Power", keywords: "sleep suspend power" },
         { id: "cmd:reboot", name: "Reboot", subtitle: "Restart the computer", icon: "system-reboot", exec: "systemctl reboot", kind: "Power", keywords: "restart reboot power" },
         { id: "cmd:shutdown", name: "Shut Down", subtitle: "Power off the computer", icon: "system-shutdown", exec: "systemctl poweroff", kind: "Power", keywords: "shutdown poweroff halt" }
     ]
 
     anchors.fill: parent
-    anchors.margins: 12
+    anchors.margins: externalSurface ? 0 : 12
 
     onWallpaperPathChanged: extractWallpaperAccent()
     onRunningWindowsChanged: {
@@ -83,10 +85,12 @@ Item {
             launchingId = "";
             pendingLaunchAction = null;
             toastText = "";
-            loadFrecency();
-            extractWallpaperAccent();
             rebuildModel();
             focusTimer.restart();
+            Qt.callLater(() => {
+                loadFrecency();
+                extractWallpaperAccent();
+            });
         }
     }
 
@@ -918,9 +922,10 @@ Item {
         id: cardRoot
         anchors.fill: parent
         radius: 28
-        color: themePanelBg
+        color: launcherLayer.externalSurface ? "transparent" : themePanelBg
         border.width: 0
         border.color: "transparent"
+        opacity: launcherLayer.externalSurface ? launcherLayer.presentationProgress : 1.0
         clip: true
 
         Rectangle {

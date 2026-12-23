@@ -1,0 +1,119 @@
+diff --git a/src/render/ElementRenderer.cpp b/src/render/ElementRenderer.cpp
+index 3c14b53d3..ae5ccd7e4 100644
+--- a/src/render/ElementRenderer.cpp
++++ b/src/render/ElementRenderer.cpp
+@@ -14,6 +14,8 @@
+ 
+ #include <algorithm>
+ #include <cstdint>
++#include <cstdio>
++#include <cstdlib>
+ 
+ using namespace Render;
+ 
+@@ -665,6 +667,11 @@ void IElementRenderer::drawTransformedWindow(CRenderContext& ctx, WP<CTransforme
+ 
+     const auto      PWINDOW           = element->m_data.window.lock();
+     bool            applyTransformers = PWINDOW && !element->m_data.standalone && !element->m_data.renderingSnapshot;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    if (std::getenv("HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE"))
++        std::fprintf(stderr, "[Hyprland] transform apply entry window=%p apply=%d transformers=%zu\n",
++            static_cast<void*>(PWINDOW.get()), applyTransformers, PWINDOW ? PWINDOW->effects().transformers()->size() : 0);
++#endif
+     const CBox      MONITORBOX        = CBox{{}, pMonitor->m_size};
+ 
+     SMotionBlurData motionBlur         = applyTransformers ? element->m_data.motionBlur : SMotionBlurData{};
+@@ -870,6 +877,24 @@ void IElementRenderer::drawTransformedWindow(CRenderContext& ctx, WP<CTransforme
+         !drawDamage.empty() && pMonitor->m_continuationFence && !element->m_data.renderingSnapshot && !element->m_data.standalone)
+         pMonitor->m_continuationFence->body(ctx, element->m_data.window, *element, drawDamage.copy());
+     g_pHyprRenderer->draw(ctx, data, drawDamage);
++    const bool sceneReceiptCandidate = applyTransformers && last.success && last.box == EXPECTEDOUTPUT &&
++        !element->m_data.blur && !motionBlur.enabled && !drawDamage.empty() &&
++        !element->m_data.renderingSnapshot && !element->m_data.standalone;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    if (std::getenv("HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE"))
++        std::fprintf(stderr, "[Hyprland] transform scene receipt gate window=%p apply=%d success=%d output=%d no_blur=%d no_motion_blur=%d damage=%d normal=%d non_standalone=%d transformers=%zu\n",
++            static_cast<void*>(PWINDOW.get()), applyTransformers, last.success, last.box == EXPECTEDOUTPUT, !element->m_data.blur,
++            !motionBlur.enabled, !drawDamage.empty(), !element->m_data.renderingSnapshot,
++            !element->m_data.standalone, PWINDOW ? PWINDOW->effects().transformers()->size() : 0);
++#endif
++    if (sceneReceiptCandidate) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        if (std::getenv("HYPRIMATE_WINDOW_WORKER_RECEIPT_TRACE"))
++            std::fprintf(stderr, "[Hyprland] transform scene receipt callback fired success=%d box=%.0f,%.0f,%.0f,%.0f\n",
++                last.success, last.box.x, last.box.y, last.box.w, last.box.h);
++#endif
++        PWINDOW->effects().transformers()->onSceneComposite(ctx, last);
++    }
+     if (applyTransformers && last.success && last.box == EXPECTEDOUTPUT && (!element->m_data.blur || blurAlphaMatte) &&
+         !drawDamage.empty() && pMonitor->m_continuationFence && !element->m_data.renderingSnapshot && !element->m_data.standalone)
+         pMonitor->m_continuationFence->ownerAccepted(ctx, element->m_data.window, *element, drawDamage);
+diff --git a/src/render/transformer/Transformer.hpp b/src/render/transformer/Transformer.hpp
+index a29159abf..99512042a 100644
+--- a/src/render/transformer/Transformer.hpp
++++ b/src/render/transformer/Transformer.hpp
+@@ -7,6 +7,9 @@
+ 
+ #include <vector>
+ 
++// Private witness ABI: not compatible with stock Hyprland plugins.
++#define HYPRLAND_TRANSFORM_SCENE_RECEIPT_ABI 1
++
+ class CEventLoopTimer;
+ 
+ namespace Render {
+@@ -56,6 +59,9 @@ namespace Render {
+         // returns the output framebuffer and the monitor-local pixel box represented by it.
+         virtual SWindowTransformBuffer transform(CRenderContext& ctx, const SWindowTransformBuffer& in, const SWindowTransformContext& context) = 0;
+ 
++        // Called only after the final color result reaches the normal scene.
++        virtual void onSceneComposite(CRenderContext&, const SWindowTransformBuffer&) noexcept {}
++
+         virtual int                    priority() const;
+         virtual bool                   active() const;
+         virtual bool                   blocksDirectScanout() const;
+diff --git a/src/render/transformer/TransformerList.cpp b/src/render/transformer/TransformerList.cpp
+index c726151f4..0306d3fda 100644
+--- a/src/render/transformer/TransformerList.cpp
++++ b/src/render/transformer/TransformerList.cpp
+@@ -96,6 +96,16 @@ void CWindowTransformerList::amendTransformedRenderData(CRenderContext& ctx, con
+     }
+ }
+ 
++void CWindowTransformerList::onSceneComposite(CRenderContext& ctx, const SWindowTransformBuffer& result) const noexcept {
++    for (const auto& transformer : m_transformers) {
++        if (!available(transformer.get()) || !transformer->active() || !available(transformer.get()))
++            continue;
++        const auto owner = ownerOf(transformer.get());
++        Continuation::CPassOwnerScope scope(owner ? owner->owner : nullptr, owner ? owner->generation : 0);
++        transformer->onSceneComposite(ctx, result);
++    }
++}
++
+ SWindowTransformBuffer CWindowTransformerList::transform(CRenderContext& ctx, const SWindowTransformBuffer& in, const SWindowTransformPlan& plan,
+                                                          const SWindowTransformContext& context) const {
+     SWindowTransformBuffer last  = in;
+diff --git a/src/render/transformer/TransformerList.hpp b/src/render/transformer/TransformerList.hpp
+index feefe2daa..6b934a9d7 100644
+--- a/src/render/transformer/TransformerList.hpp
++++ b/src/render/transformer/TransformerList.hpp
+@@ -3,6 +3,7 @@
+ #include "Transformer.hpp"
+ 
+ #include <algorithm>
++#include <cstddef>
+ #include <utility>
+ #include <vector>
+ 
+@@ -51,7 +52,11 @@ namespace Render {
+         void                 preWindowRender(CRenderContext& ctx, CSurfacePassElement::SRenderData* pRenderData) const;
+         void amendTransformedRenderData(CRenderContext& ctx, const CBox& currentBox, SMotionBlurData* pMotionBlurData, const Render::SWindowRenderPresentation& presentation) const;
+         SWindowTransformBuffer transform(CRenderContext& ctx, const SWindowTransformBuffer& in, const SWindowTransformPlan& plan, const SWindowTransformContext& context) const;
++        void onSceneComposite(CRenderContext& ctx, const SWindowTransformBuffer& result) const noexcept;
+ 
++        [[nodiscard]] std::size_t size() const noexcept {
++            return m_transformers.size();
++        }
+         void                   removeInactive();
+         bool                   tagOwner(IWindowTransformer* transformer, void* owner, uint64_t generation);
+         void                   retireOwner(void* owner, uint64_t generation);

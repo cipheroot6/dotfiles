@@ -1,0 +1,28 @@
+{
+  "capture_completed_ns": 214689135564431,
+  "capture_exclusion": "observed",
+  "capture_requested_ns": 214689053987443,
+  "display_observation": "visible difference",
+  "draw": "[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=308 generation=1 declaration=1 monotonic_ns=214689031884373",
+  "expiry": "[hyprimate] native fadeout expired owner=1 fadeout=1 address=0x55ecfc588160",
+  "inner_background_difference_bbox": null,
+  "inner_capture_baseline": "pre-effect inner screencopy",
+  "inner_roi_difference_bbox": null,
+  "limitation": "A frame sampled after promotion is not proof that its pixels came from that submission.",
+  "owner_expiry": "[hyprimate] native close owner expired owner=1 fadeout=1 address=0x55ecfc62b950",
+  "process_cleanup": "completed",
+  "promoted_difference_bbox": [
+    98,
+    98,
+    529,
+    400
+  ],
+  "promotion": "[hyprimate] continuation result promoted output=1 incarnation=1 submission=308 commit=308 generation=1 declaration=1 monotonic_ns=214689047114883",
+  "repair": "[hyprimate] stock continuation capture repaired output=1 frame=358",
+  "revocation": "[hyprimate] stock continuation capture scope revoked output=1 incarnation=1 generation=1 declaration=1",
+  "seal": "[hyprimate] scoped proof sealed reason=owner_detached owner=1 generation=1 declaration=1 output=1 incarnation=1",
+  "status": "observed",
+  "terminal_difference_bbox": null,
+  "terminal_outer_cleanup": "aftermath region restored",
+  "terminal_region_difference_bbox": null
+}

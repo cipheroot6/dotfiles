@@ -1,0 +1,40 @@
+{
+  "version": 2,
+  "events": ["close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "window_lifecycle": {"version": 1},
+  "helpers": ["claw.glsl"],
+  "parameters": {
+    "air": {"type": "float", "default": 1.0, "min": 0.0, "max": 3.0},
+    "back_color": {"type": "vec3", "default": [0.78, 0.73, 0.64], "min": 0.0, "max": 1.0},
+    "curl": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "fling": {"type": "float", "default": 1.0, "min": 0.0, "max": 3.0},
+    "fray": {"type": "float", "default": 0.6, "min": 0.0, "max": 1.0},
+    "gash_width": {"type": "float", "default": 10.0, "min": 0.0, "max": 48.0},
+    "gravity": {"type": "float", "default": 3000.0, "min": 0.0, "max": 12000.0},
+    "hang": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "shred_count": {"type": "int", "default": 0, "min": 0, "max": 128},
+    "spin": {"type": "float", "default": 1.0, "min": 0.0, "max": 3.0},
+    "swipes": {"type": "int", "default": 0, "min": 0, "max": 3},
+    "talons": {"type": "int", "default": 3, "min": 2, "max": 4}
+  },
+  "buffers": {"cuts": {"bytes": 880}, "shreds": {"bytes": 10240}},
+  "meshes": {"shreds": {"primitive": "triangles", "count": 384, "instances": 128,
+    "draw_instances": "shred_count", "attributes": [
+      {"location": 0, "buffer": "shreds", "components": 4, "stride": 80, "offset": 0, "divisor": 1},
+      {"location": 1, "buffer": "shreds", "components": 4, "stride": 80, "offset": 16, "divisor": 1},
+      {"location": 2, "buffer": "shreds", "components": 4, "stride": 80, "offset": 32, "divisor": 1},
+      {"location": 3, "buffer": "shreds", "components": 4, "stride": 80, "offset": 48, "divisor": 1},
+      {"location": 4, "buffer": "shreds", "components": 4, "stride": 80, "offset": 64, "divisor": 1}]}},
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project",
+     "outputs": ["cuts", "shreds"], "parameters": ["shred_count"]},
+    {"name": "rest", "phase": "render", "fragment": "rest.frag",
+     "blocks": {"ClawCuts": "cuts"}, "outputs": ["output"], "blend": "premultiplied"},
+    {"name": "shreds", "phase": "render", "vertex": "shreds.vert", "fragment": "shreds.frag",
+     "mesh": "shreds", "blocks": {"ClawCuts": "cuts"}, "outputs": ["output"],
+     "blend": "premultiplied", "clear": false}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "events": ["open", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "parameters": {
+    "gain": {"type": "float", "default": 0.0625, "min": 0.0, "max": 1.0}
+  },
+  "fields": {
+    "cpu_signal": {"type": "float", "domain": [1], "ping_pong": true},
+    "gpu_signal": {"type": "float", "domain": [1], "ping_pong": true}
+  },
+  "buffers": {
+    "vertices": {"bytes": 12, "ping_pong": true}
+  },
+  "meshes": {
+    "screen": {"primitive": "triangles", "count": 3,
+      "attributes": [{"location": 0, "buffer": "vertices.read", "components": 1}]}
+  },
+  "passes": [
+    {"name": "cpu_seed", "phase": "initialize", "cpu": "initialize",
+     "parameters": ["gain"], "outputs": ["cpu_signal.write", "vertices.write"]},
+    {"name": "gpu_seed", "phase": "initialize", "kernel": "signal.glsl",
+     "inputs": {"signal": "cpu_signal.read"}, "outputs": ["gpu_signal.write"]},
+    {"name": "cpu_step", "phase": "update", "cpu": "update",
+     "parameters": ["gain"], "outputs": ["cpu_signal.write", "vertices.write"]},
+    {"name": "gpu_step", "phase": "update", "kernel": "signal.glsl",
+     "inputs": {"signal": "cpu_signal.read"}, "outputs": ["gpu_signal.write"]},
+    {"name": "compose", "phase": "render", "vertex": "compose.vert", "fragment": "compose.frag",
+     "mesh": "screen", "inputs": {"result": "gpu_signal.read"}, "outputs": ["output"]}
+  ]
+}

@@ -824,6 +824,7 @@ struct ScreenTimePaths {
     settings: PathBuf,
     languages: PathBuf,
     lock_marker: PathBuf,
+    idle_marker: PathBuf,
 }
 
 impl ScreenTimePaths {
@@ -839,6 +840,7 @@ impl ScreenTimePaths {
             lock_marker: var("QS_RUN_LOCK")
                 .unwrap_or_else(|| var("QS_RUN_DIR").unwrap_or_else(|| runtime.join("serpantinum")).join("lock"))
                 .join("locked"),
+            idle_marker: runtime.join("screentime_idle"),
             home,
         }
     }
@@ -901,7 +903,7 @@ impl ScreenTimeFeed {
 
     fn focused(&self, paths: &ScreenTimePaths) -> (String, String) {
         let locked = || ("Locked".to_owned(), "Locked".to_owned());
-        if paths.lock_marker.exists() {
+        if paths.lock_marker.exists() || paths.idle_marker.exists() {
             return locked();
         }
         match self.compositor.focus() {

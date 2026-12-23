@@ -27,6 +27,13 @@ Item {
     property string activeLyricText: lyricText
     property string previousLyricText: ""
     property real lyricChangeProgress: 1
+    FontLoader {
+        id: asimovianFontLoader
+        source: "file:///home/cipheroot/.local/share/fonts/Asimovian/Asimovian-Regular.ttf"
+    }
+
+    readonly property string lyricFontFamily: asimovianFontLoader.name !== "" ? asimovianFontLoader.name : "Asimovian"
+    readonly property int lyricPixelSize: root.textPixelSize + 2
 
     readonly property real timeClampedProgress: Math.max(0, Math.min(1, transitionProgress))
     readonly property real lyricClampedProgress: Math.max(0, Math.min(1, transitionProgress - 1))
@@ -93,9 +100,11 @@ Item {
 
     TextMetrics {
         id: lyricMetrics
-        font.family: root.textFontFamily
-        font.pixelSize: root.textPixelSize
-        font.weight: Font.DemiBold
+        font.family: root.lyricFontFamily
+        font.pixelSize: root.lyricPixelSize
+        font.italic: false
+        font.weight: Font.Normal
+        font.letterSpacing: 0
         text: root.activeLyricText !== "" ? root.activeLyricText : root.lyricText
     }
 
@@ -125,10 +134,11 @@ Item {
         text: root.previousLyricText
         color: StyleTokens.white
         opacity: root.lyricClampedProgress * (1 - root.lyricChangeProgress)
-        font.pixelSize: root.textPixelSize
-        font.family: root.textFontFamily
-        font.weight: Font.DemiBold
-        font.letterSpacing: -0.15
+        font.pixelSize: root.lyricPixelSize
+        font.family: root.lyricFontFamily
+        font.italic: false
+        font.weight: Font.Normal
+        font.letterSpacing: 0
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         wrapMode: Text.NoWrap
@@ -143,10 +153,11 @@ Item {
         text: root.activeLyricText
         color: StyleTokens.white
         opacity: root.lyricClampedProgress * (root.previousLyricText !== "" ? root.lyricChangeProgress : 1)
-        font.pixelSize: root.textPixelSize
-        font.family: root.textFontFamily
-        font.weight: Font.DemiBold
-        font.letterSpacing: -0.15
+        font.pixelSize: root.lyricPixelSize
+        font.family: root.lyricFontFamily
+        font.italic: false
+        font.weight: Font.Normal
+        font.letterSpacing: 0
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         wrapMode: Text.NoWrap

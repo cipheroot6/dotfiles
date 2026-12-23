@@ -5,7 +5,7 @@ hl.on("hyprland.start", function()
     -- Set cursor theme directly with Hyprland
     hl.exec_cmd("hyprctl setcursor catppuccin-mocha-dark-cursors 24")
     -- (Removed GTK_THEME propagation so GTK4/libadwaita honors ~/.config/gtk-4.0/gtk.css)
-    hl.exec_cmd("hyprpm reload -n")
+    hl.exec_cmd("hyprctl plugin load " .. (os.getenv("HOME") or "") .. "/Projects/dotfiles/hyprimate/build/hyprimate.so")
 
     hl.exec_cmd("$HOME/.config/hypr/scripts/hot-corners.sh")
     hl.exec_cmd("$HOME/.config/hypr/scripts/vpn.sh connect")

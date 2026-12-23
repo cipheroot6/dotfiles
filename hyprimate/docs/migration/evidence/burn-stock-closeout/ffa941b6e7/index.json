@@ -1,0 +1,72 @@
+{
+  "stock_hash": "11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947",
+  "plugin_sha256": "6892091ccde13013c11a2dbb73526d8644a3fc78d11c2b83cd111fcec9ec64b6",
+  "render_node": "/dev/dri/renderD129",
+  "package": {
+    "burn-indices.u32le": "58166677213f8462ba22d103b613ddc108dcb6b59ca63ebe0cb3b9cf544f40e6",
+    "burn.frag": "36cb1c25df646bc0a2bcdeadf51a5770aae90ef39f3fa312b54a2b9c02980f49",
+    "burn.vert": "1b750e60373ccb7f388ed9151cebab6d210a9e222fc680062e5c923894185a90",
+    "effect.json": "ae3e5b01d6d2e19fa51909673a7ca36dd03a4318b502cf466a1a667067c838cc",
+    "ground.frag": "6b509c5528c2dd5cca9b5b00e9723cd87b65fdecba886b3155380912e4166c3a",
+    "ground.vert": "675490cd08116f52538d51cf3d12e01b513d794f9d4e5547c618ed3019d9dc7b",
+    "simulation.wasm": "02bf75fe3f8a3a557e9f560fcfb62c9e48a5747c7ffc4cf32fe689dbc99fc312",
+    "visual.frag": "ac0a325d20ccc419bbad6fd3fd8bcf659d867ef720e072c5b8101b6a32e619e7",
+    "visual.vert": "9d7ada2e65c1105fb2983c49ffd9ae64936eabf38f2a5b2b9171e9a2b5f94242"
+  },
+  "cases": {
+    "display": {
+      "status": "observed",
+      "command": "timeout 95s python3 tests/nested/burn_capture_exclusion.py /tmp/burn-current-display-20261205-a --display-only --plugin $PWD/build-wasm/hyprimate.so --package /tmp/burn-current-evidence-20261205/effect.json --render-node /dev/dri/renderD129",
+      "evidence": "display/display-observation.json",
+      "limitation": "Outer pixels were sampled after promotion and before retirement; their provenance from that exact submission is not established."
+    },
+    "capture_exclusion": {
+      "status": "observed",
+      "command": "timeout 95s python3 tests/nested/burn_capture_exclusion.py /tmp/burn-current-capture-20261205-a --capture-exclusion --plugin $PWD/build-wasm/hyprimate.so --package /tmp/burn-current-evidence-20261205/effect.json --render-node /dev/dri/renderD129",
+      "evidence": "capture/display-observation.json",
+      "limitation": "Covers the observed stock output-copy path only; sampled outer pixels are not attributed to a particular submission."
+    },
+    "blur_on_overlap": {
+      "status": "observed",
+      "command": "timeout 95s python3 tests/nested/burn_overlap_evidence.py /tmp/burn-current-overlap-20261205 --plugin $PWD/build-wasm/hyprimate.so --package /tmp/burn-current-evidence-20261205/effect.json --render-node /dev/dri/renderD129",
+      "evidence": "overlap/overlap-observation.json",
+      "limitation": "The identity-free overlap receipt is attributed by adjacency and an isolated sole owner."
+    },
+    "replacement": {
+      "status": "observed",
+      "command": "timeout 95s python3 tests/nested/burn_replacement_evidence.py /tmp/burn-current-replacement-20261205 --plugin $PWD/build-wasm/hyprimate.so --package /tmp/burn-current-evidence-20261205/effect.json --render-node /dev/dri/renderD129",
+      "evidence": "replacement/replacement-observations.json",
+      "limitation": "The old scope completed normally before serialized replacement promotion; this does not demonstrate live producer revocation or stale replay."
+    },
+    "active_output_removal_recreation": {
+      "status": "observed",
+      "command": "timeout 95s python3 tests/nested/burn_output_recreation_evidence.py /tmp/burn-active-output-removal-20261205-e --plugin $PWD/build-wasm/hyprimate.so --package /tmp/burn-current-evidence-20261205/effect.json --render-node /dev/dri/renderD129",
+      "evidence": "output-recreation/output-observation.json",
+      "limitation": "The recreated output's inner capture matched its synthetic baseline; this is not proof for every reusable buffer, and the prior outer frame is not tied to a particular submission."
+    },
+    "policy_blur_off": {
+      "status": "observed",
+      "command": "timeout 160s python3 tests/nested/burn_package_evidence.py /tmp/burn-package-comparison-20261205-c --plugin $PWD/build-wasm/hyprimate.so --render-node /dev/dri/renderD129 --package /tmp/burn-current-evidence-20261205/effect.json --blur both --mode package --require-detached",
+      "evidence": "policy-off/observations.json",
+      "limitation": "The detached gate passed and the lock fixture reported clean repair; individual unobserved policy and route receipts remain unavailable as recorded."
+    },
+    "policy_blur_on": {
+      "status": "observed",
+      "command": "timeout 160s python3 tests/nested/burn_package_evidence.py /tmp/burn-package-comparison-20261205-c --plugin $PWD/build-wasm/hyprimate.so --render-node /dev/dri/renderD129 --package /tmp/burn-current-evidence-20261205/effect.json --blur both --mode package --require-detached",
+      "evidence": "policy-on/observations.json",
+      "limitation": "The detached gate passed and the lock fixture reported clean repair; mapped blur opening and other unobserved routes are not qualified."
+    },
+    "mapped_owner_protection_revocation": {
+      "status": "coverage_gap",
+      "reason": "In the observed stock GTK close and retained-client unmap lifecycle, the owner expired before continuation admission, so a live-owner change after admission was not exercised. Protected Close fallback and deterministic revocation tests are separate requirements. This is not a claim about every client or version."
+    },
+    "visual_similarity": {
+      "status": "unverified",
+      "reason": "Independent blinded motion assessment has not been completed."
+    },
+    "performance": {
+      "status": "supporting_evidence",
+      "reason": "An earlier instrumented pair favored the package (0.652 ms versus 0.757 ms native aftermath wall p50), while native A/A controls were 0.599 and 0.621 ms. Uncontrolled seeds, instrumentation and variation preclude a general parity claim; no further optimization or extensive benchmark is required absent a regression."
+    }
+  }
+}

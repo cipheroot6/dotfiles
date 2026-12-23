@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 ShellRoot {
@@ -47,82 +48,187 @@ ShellRoot {
     property var allItems: []
     property var filteredItems: []
     property string searchQuery: ""
+    property string filterMode: "all" // "all" | "text" | "image" | "pinned"
     property int selectedIndex: 0
     property string previewFullText: ""
     property string previewLoadedId: ""
+    property bool wipeConfirm: false
+    property real lastMouseX: -1
+    property real lastMouseY: -1
+    property bool suppressHoverSelect: false
 
     readonly property var selectedItem: (selectedIndex >= 0 && selectedIndex < filteredItems.length) ? filteredItems[selectedIndex] : null
     readonly property string binPath: Quickshell.env("HOME") + "/.local/bin/serpantinum-core"
+    readonly property bool selectedIsUrl: {
+        if (!selectedItem || selectedItem.type === "image") return false;
+        let t = previewFullText.trim();
+        return /^https?:\/\/\S+$/i.test(t);
+    }
+    readonly property string selectedColorHex: {
+        if (!selectedItem || selectedItem.type === "image") return "";
+        let t = previewFullText.trim();
+        if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t)) return t;
+        return "";
+    }
+
+    function fileUrl(path) {
+        let p = String(path || "");
+        if (p === "") return "";
+        if (p.startsWith("file://")) return p;
+        return "file://" + p.split("/").map(seg => encodeURIComponent(seg)).join("/");
+    }
+
+    function currentItemAtSelection() {
+        return (selectedIndex >= 0 && selectedIndex < filteredItems.length) ? filteredItems[selectedIndex] : null;
+    }
 
     function refreshList() {
+        listProc.running = false;
         listProc.command = [binPath, "clipboard", "list", "0", "120"];
         listProc.running = true;
     }
 
     function applyFilter() {
         let q = searchQuery.trim().toLowerCase();
+        let terms = q === "" ? [] : q.split(/\s+/).filter(t => t.length > 0);
         let pinned = [];
         let recent = [];
         for (let i = 0; i < allItems.length; i++) {
             let it = allItems[i];
-            let content = String(it.content || "");
-            if (q !== "" && content.toLowerCase().indexOf(q) < 0)
-                continue;
+            if (filterMode === "text" && it.type === "image") continue;
+            if (filterMode === "image" && it.type !== "image") continue;
+            if (filterMode === "pinned" && !it.pinned) continue;
+            let content = String(it.content || "").toLowerCase();
+            let matched = true;
+            for (let t = 0; t < terms.length; t++) {
+                if (content.indexOf(terms[t]) < 0) { matched = false; break; }
+            }
+            if (!matched) continue;
             if (it.pinned) pinned.push(it);
             else recent.push(it);
         }
-        filteredItems = pinned.concat(recent);
-        if (selectedIndex >= filteredItems.length)
-            selectedIndex = Math.max(0, filteredItems.length - 1);
-        loadPreviewForSelected();
+        let prevId = selectedItem ? String(selectedItem.id) : "";
+        let nextList = pinned.concat(recent);
+        filteredItems = nextList;
+
+        let newIdx = selectedIndex;
+        if (nextList.length === 0) {
+            newIdx = 0;
+        } else if (newIdx >= nextList.length) {
+            newIdx = nextList.length - 1;
+        } else if (newIdx < 0) {
+            newIdx = 0;
+        }
+        selectedIndex = newIdx;
+
+        // Explicitly reload preview if selection index stayed the same (e.g. after refresh/filter)
+        let curId = (newIdx >= 0 && newIdx < nextList.length) ? String(nextList[newIdx].id) : "";
+        if (curId !== prevId || previewLoadedId !== curId)
+            loadPreviewForSelected();
     }
 
     function loadPreviewForSelected() {
-        let item = selectedItem;
+        let item = currentItemAtSelection();
+        textProcDebounce.stop();
+        textProc.running = false;
+        textProc.requestedId = "";
+
+        if (previewFlick)
+            previewFlick.contentY = 0;
+
         if (!item) {
             previewFullText = "";
             previewLoadedId = "";
             return;
         }
+
+        let idStr = String(item.id);
+        previewLoadedId = idStr;
+
         if (item.type === "image") {
             previewFullText = "";
-            previewLoadedId = String(item.id);
             return;
         }
-        let idStr = String(item.id);
-        if (idStr === previewLoadedId)
-            return;
-        previewLoadedId = idStr;
+
+        // Immediately show list snippet so preview is never blank
         previewFullText = String(item.content || "");
-        textProc.command = [binPath, "clipboard", "text", idStr];
-        textProc.running = true;
+        textProc.requestedId = idStr;
+        textProcDebounce.restart();
     }
 
-    onSelectedIndexChanged: loadPreviewForSelected()
+    onSelectedItemChanged: loadPreviewForSelected()
+
+    function moveSelection(newIndex) {
+        if (filteredItems.length === 0) return;
+        let clamped = Math.max(0, Math.min(filteredItems.length - 1, newIndex));
+        suppressHoverSelect = true;
+        selectedIndex = clamped;
+        clipList.positionViewAtIndex(clamped, ListView.Contain);
+    }
+
+    Timer {
+        id: textProcDebounce
+        interval: 35
+        repeat: false
+        onTriggered: {
+            let item = root.currentItemAtSelection();
+            if (!item || item.type === "image") return;
+            let idStr = String(item.id);
+            textProc.running = false;
+            textProc.requestedId = idStr;
+            textProc.command = [root.binPath, "clipboard", "text", idStr];
+            textProc.running = true;
+        }
+    }
+
+    Timer {
+        id: wipeConfirmTimer
+        interval: 3000
+        repeat: false
+        onTriggered: root.wipeConfirm = false
+    }
 
     function copyAndClose(item) {
-        if (!item) return;
+        if (!item || actionProc.running) return;
         actionProc.command = [binPath, "clipboard", "copy", String(item.id)];
         actionProc.closeAfter = true;
         actionProc.running = true;
     }
 
     function togglePin(item) {
-        if (!item) return;
+        if (!item || actionProc.running) return;
         actionProc.command = [binPath, "clipboard", "pin", String(item.id)];
         actionProc.closeAfter = false;
         actionProc.running = true;
     }
 
     function deleteItem(item) {
-        if (!item) return;
+        if (!item || actionProc.running) return;
         actionProc.command = [binPath, "clipboard", "delete", String(item.id)];
         actionProc.closeAfter = false;
         actionProc.running = true;
     }
 
     function wipeAll() {
-        actionProc.command = [binPath, "clipboard", "wipe"];
+        if (actionProc.running) return;
+        if (!wipeConfirm) {
+            wipeConfirm = true;
+            wipeConfirmTimer.restart();
+            return;
+        }
+        wipeConfirm = false;
+        wipeConfirmTimer.stop();
+        let ids = [];
+        for (let i = 0; i < allItems.length; i++) {
+            if (!allItems[i].pinned)
+                ids.push(String(allItems[i].id));
+        }
+        if (ids.length === 0) return;
+        actionProc.command = [
+            "sh", "-c",
+            "bin=\"$1\"; shift; for id in \"$@\"; do \"$bin\" clipboard delete \"$id\" >/dev/null 2>&1; done",
+            "sh", binPath
+        ].concat(ids);
         actionProc.closeAfter = false;
         actionProc.running = true;
     }
@@ -145,9 +251,12 @@ ShellRoot {
 
     Process {
         id: textProc
+        property string requestedId: ""
         stdout: StdioCollector {
             onStreamFinished: {
-                if (text.length > 0)
+                let item = root.currentItemAtSelection();
+                let currentId = item ? String(item.id) : "";
+                if (textProc.requestedId !== "" && textProc.requestedId === currentId && item.type !== "image" && text.length > 0)
                     root.previewFullText = text;
             }
         }
@@ -205,9 +314,18 @@ ShellRoot {
             border.width: 1
             border.color: "#24e6eaf2"
 
+            Keys.onEscapePressed: {
+                if (searchInput.text.length > 0) {
+                    searchInput.text = "";
+                    searchInput.forceActiveFocus();
+                } else {
+                    Qt.quit();
+                }
+            }
+
             MouseArea {
                 anchors.fill: parent
-                onClicked: {}
+                onClicked: searchInput.forceActiveFocus()
             }
 
             ColumnLayout {
@@ -249,16 +367,22 @@ ShellRoot {
                             Keys.priority: Keys.BeforeItem
                             Keys.onPressed: function (event) {
                                 if (event.key === Qt.Key_Down) {
-                                    if (root.filteredItems.length > 0) {
-                                        root.selectedIndex = (root.selectedIndex + 1) % root.filteredItems.length;
-                                        clipList.positionViewAtIndex(root.selectedIndex, ListView.Contain);
-                                    }
+                                    root.moveSelection(root.selectedIndex + 1);
                                     event.accepted = true;
                                 } else if (event.key === Qt.Key_Up) {
-                                    if (root.filteredItems.length > 0) {
-                                        root.selectedIndex = (root.selectedIndex - 1 + root.filteredItems.length) % root.filteredItems.length;
-                                        clipList.positionViewAtIndex(root.selectedIndex, ListView.Contain);
-                                    }
+                                    root.moveSelection(root.selectedIndex - 1);
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_PageDown) {
+                                    root.moveSelection(root.selectedIndex + 7);
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_PageUp) {
+                                    root.moveSelection(root.selectedIndex - 7);
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Home && (event.modifiers & Qt.ControlModifier)) {
+                                    root.moveSelection(0);
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_End && (event.modifiers & Qt.ControlModifier)) {
+                                    root.moveSelection(root.filteredItems.length - 1);
                                     event.accepted = true;
                                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                                     if (root.selectedItem)
@@ -268,9 +392,16 @@ ShellRoot {
                                     if (root.selectedItem)
                                         root.togglePin(root.selectedItem);
                                     event.accepted = true;
-                                } else if (event.key === Qt.Key_Delete) {
+                                } else if (event.key === Qt.Key_Delete && ((event.modifiers & Qt.ShiftModifier) || searchInput.text.length === 0)) {
                                     if (root.selectedItem)
                                         root.deleteItem(root.selectedItem);
+                                    event.accepted = true;
+                                } else if (event.key === Qt.Key_Tab) {
+                                    let modes = ["all", "text", "image", "pinned"];
+                                    let idx = modes.indexOf(root.filterMode);
+                                    root.filterMode = modes[(idx + 1) % modes.length];
+                                    root.selectedIndex = 0;
+                                    root.applyFilter();
                                     event.accepted = true;
                                 } else if (event.key === Qt.Key_Escape) {
                                     if (searchInput.text.length > 0)
@@ -292,16 +423,16 @@ ShellRoot {
                         }
                     }
 
-                    // Wipe button
+                    // Wipe button (2-click confirm to prevent accidental wipe)
                     Rectangle {
                         height: 40
-                        width: 66
+                        width: root.wipeConfirm ? 80 : 66
                         radius: 12
-                        color: wipeMouse.containsMouse ? root.cRed : root.cSurface0
+                        color: (root.wipeConfirm || wipeMouse.containsMouse) ? root.cRed : root.cSurface0
                         Text {
                             anchors.centerIn: parent
-                            text: "Wipe"
-                            color: wipeMouse.containsMouse ? root.cCrust : root.cText
+                            text: root.wipeConfirm ? "Sure?" : "Wipe"
+                            color: (root.wipeConfirm || wipeMouse.containsMouse) ? root.cCrust : root.cText
                             font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 12
                             font.weight: Font.Bold
                         }
@@ -309,6 +440,7 @@ ShellRoot {
                             id: wipeMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: root.wipeAll()
                         }
                     }
@@ -330,8 +462,57 @@ ShellRoot {
                             id: closeMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: Qt.quit()
                         }
+                    }
+                }
+
+                // Filter chips + match/position counter
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: [
+                            { id: "all", label: "All" },
+                            { id: "text", label: "Text" },
+                            { id: "image", label: "Images" },
+                            { id: "pinned", label: "Pinned" }
+                        ]
+                        Rectangle {
+                            required property var modelData
+                            height: 26
+                            implicitWidth: chipTxt.implicitWidth + 18
+                            radius: 8
+                            color: root.filterMode === modelData.id ? root.cBlue : root.cSurface0
+                            Text {
+                                id: chipTxt; anchors.centerIn: parent
+                                text: modelData.label
+                                color: root.filterMode === modelData.id ? root.cCrust : root.cSubtext
+                                font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 11
+                                font.weight: root.filterMode === modelData.id ? Font.Bold : Font.Medium
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.filterMode = modelData.id;
+                                    root.selectedIndex = 0;
+                                    root.applyFilter();
+                                    searchInput.forceActiveFocus();
+                                }
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Text {
+                        text: root.filteredItems.length > 0
+                            ? ((root.selectedIndex + 1) + " / " + root.filteredItems.length)
+                            : ("0 / " + root.allItems.length)
+                        color: root.cSubtext
+                        font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 11; font.weight: Font.DemiBold
                     }
                 }
 
@@ -341,9 +522,10 @@ ShellRoot {
                     Layout.fillHeight: true
                     spacing: 12
 
-                    // Left: Clip list
+                    // Left: Clip list (fixed width proportion from card.width — avoids RowLayout recursive rearrange)
                     Rectangle {
-                        Layout.preferredWidth: Math.round(parent.width * 0.45)
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: Math.round((card.width - 52) * 0.45)
                         Layout.fillHeight: true
                         radius: 16
                         color: root.cMantle
@@ -356,6 +538,8 @@ ShellRoot {
                             spacing: 5
                             model: root.filteredItems
                             clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 4 }
 
                             Text {
                                 anchors.centerIn: parent
@@ -383,7 +567,19 @@ ShellRoot {
                                     id: rowMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onEntered: root.selectedIndex = index
+                                    cursorShape: Qt.PointingHandCursor
+                                    onPositionChanged: function (mouse) {
+                                        let g = mapToItem(win.contentItem, mouse.x, mouse.y);
+                                        if (Math.abs(g.x - root.lastMouseX) < 1 && Math.abs(g.y - root.lastMouseY) < 1)
+                                            return;
+                                        root.lastMouseX = g.x;
+                                        root.lastMouseY = g.y;
+                                        if (root.suppressHoverSelect) {
+                                            root.suppressHoverSelect = false;
+                                            return;
+                                        }
+                                        root.selectedIndex = index;
+                                    }
                                     onClicked: root.copyAndClose(modelData)
                                 }
 
@@ -412,7 +608,7 @@ ShellRoot {
                                             anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
-                                            source: isImage ? ("file://" + modelData.content) : ""
+                                            source: isImage ? root.fileUrl(modelData.content) : ""
                                         }
                                     }
 
@@ -423,6 +619,7 @@ ShellRoot {
                                             : String(modelData.content || "").replace(/\s+/g, " ")
                                         color: root.cText
                                         font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 13
+                                        textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         maximumLineCount: 2
                                         wrapMode: Text.Wrap
@@ -468,11 +665,41 @@ ShellRoot {
                                         id: typeBadgeText
                                         anchors.centerIn: parent
                                         text: root.selectedItem && root.selectedItem.type === "image"
-                                            ? "IMAGE"
+                                            ? (fullPreviewImg.sourceSize.width > 0
+                                                ? ("IMAGE · " + fullPreviewImg.sourceSize.width + "×" + fullPreviewImg.sourceSize.height)
+                                                : (fullPreviewImg.implicitWidth > 0
+                                                    ? ("IMAGE · " + fullPreviewImg.implicitWidth + "×" + fullPreviewImg.implicitHeight)
+                                                    : "IMAGE"))
                                             : ("TEXT · " + root.previewFullText.length + " chars")
                                         color: root.cBlue
                                         font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 10
                                         font.weight: Font.Bold
+                                    }
+                                }
+
+                                // Live color swatch badge for hex colors
+                                Rectangle {
+                                    height: 22
+                                    implicitWidth: colorBadgeRow.implicitWidth + 14
+                                    radius: 6
+                                    visible: root.selectedColorHex !== ""
+                                    color: root.cSurface0
+                                    Row {
+                                        id: colorBadgeRow
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        Rectangle {
+                                            width: 12; height: 12; radius: 3
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: root.selectedColorHex !== "" ? root.selectedColorHex : "transparent"
+                                            border.width: 1; border.color: "#55ffffff"
+                                        }
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: root.selectedColorHex.toUpperCase()
+                                            color: root.cText
+                                            font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 10; font.weight: Font.Bold
+                                        }
                                     }
                                 }
 
@@ -493,6 +720,30 @@ ShellRoot {
                                 }
 
                                 Item { Layout.fillWidth: true }
+
+                                // Open URL / Open Image quick action
+                                Rectangle {
+                                    height: 22
+                                    implicitWidth: openBtnTxt.implicitWidth + 16
+                                    radius: 6
+                                    visible: root.selectedIsUrl || !!(root.selectedItem && root.selectedItem.type === "image")
+                                    color: openBtnMa.containsMouse ? root.cBlue : root.cSurface0
+                                    Text {
+                                        id: openBtnTxt; anchors.centerIn: parent
+                                        text: root.selectedIsUrl ? "Open URL ↗" : "Open Image ↗"
+                                        color: openBtnMa.containsMouse ? root.cCrust : root.cText
+                                        font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 10; font.weight: Font.Bold
+                                    }
+                                    MouseArea {
+                                        id: openBtnMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (root.selectedIsUrl)
+                                                Quickshell.execDetached(["xdg-open", root.previewFullText.trim()]);
+                                            else if (root.selectedItem && root.selectedItem.type === "image")
+                                                Quickshell.execDetached(["xdg-open", String(root.selectedItem.content)]);
+                                        }
+                                    }
+                                }
                             }
 
                             // Image Preview (full aspect fit)
@@ -511,24 +762,28 @@ ShellRoot {
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true
                                     source: (root.selectedItem && root.selectedItem.type === "image")
-                                        ? ("file://" + root.selectedItem.content)
+                                        ? root.fileUrl(root.selectedItem.content)
                                         : ""
                                 }
                             }
 
-                            // Full Text Preview (scrollable, preserves newlines)
+                            // Full Text Preview (PlainText so HTML/tags never vanish or misrender!)
                             Flickable {
+                                id: previewFlick
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 contentWidth: width
                                 contentHeight: fullPreviewText.implicitHeight
                                 clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 4 }
                                 visible: !!(root.selectedItem && root.selectedItem.type !== "image")
 
                                 TextEdit {
                                     id: fullPreviewText
-                                    width: parent.width
+                                    width: previewFlick.width
                                     text: root.previewFullText
+                                    textFormat: TextEdit.PlainText
                                     color: root.cText
                                     font.family: "JetBrainsMono Nerd Font Propo"
                                     font.pixelSize: 13
@@ -559,6 +814,7 @@ ShellRoot {
                                         id: copyBtnMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: root.copyAndClose(root.selectedItem)
                                     }
                                 }
@@ -579,6 +835,7 @@ ShellRoot {
                                         id: pinBtnMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: root.togglePin(root.selectedItem)
                                     }
                                 }
@@ -599,6 +856,7 @@ ShellRoot {
                                         id: delBtnMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: root.deleteItem(root.selectedItem)
                                     }
                                 }
@@ -610,7 +868,7 @@ ShellRoot {
                 // Footer hint
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: "Type to search · ↑/↓ navigate · Enter copy · Ctrl+P pin · Del delete · Esc clear/close"
+                    text: "↑/↓ navigate · Tab filter · PgUp/PgDn jump · Enter copy · Ctrl+P pin · Del/Shift+Del delete · Esc clear/close"
                     color: root.cSubtext
                     font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 11
                 }

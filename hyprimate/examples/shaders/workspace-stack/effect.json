@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "events": ["workspace"],
+  "workspace_capture": {"profile": "scene_stack", "timing": "configured", "live_boundary": 0.22},
+  "passes": [{
+    "name": "stack_witness",
+    "phase": "render",
+    "fragment": "stack.frag",
+    "inputs": {
+      "sw": "workspace.source.wallpaper",
+      "sb": "workspace.source.before_windows",
+      "sc": "workspace.source.after_windows",
+      "st": "workspace.source.after_shell",
+      "spw": "workspace.source.previous.wallpaper",
+      "spb": "workspace.source.previous.before_windows",
+      "spc": "workspace.source.previous.after_windows",
+      "spt": "workspace.source.previous.after_shell",
+      "dw": "workspace.destination.wallpaper",
+      "db": "workspace.destination.before_windows",
+      "dc": "workspace.destination.after_windows",
+      "dt": "workspace.destination.after_shell",
+      "dpw": "workspace.destination.previous.wallpaper",
+      "dpb": "workspace.destination.previous.before_windows",
+      "dpc": "workspace.destination.previous.after_windows",
+      "dpt": "workspace.destination.previous.after_shell"
+    },
+    "outputs": ["output"]
+  }]
+}

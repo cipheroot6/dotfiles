@@ -64,11 +64,25 @@ ShellRoot {
     property string activePanel: "" // "" | "mpris" | "weather" | "traffic" | "vpn" | "network" | "battery" | "phone" | "earbuds" | "mirror"
     property bool panelShown: false
     property real popupAnchorX: 140
-    // Native MPRIS (0 subprocess spawns)
+    property real rightPopupAnchorY: 600
+    function isRightPanel(name) {
+        return name === "phone" || name === "earbuds" || name === "mirror";
+    }
+    function runPhoneCmd(args, label) {
+        root.runCmd(
+            "dev=$(qdbus org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon.devices true true 2>/dev/null | head -n1); " +
+            "if [ -z \"$dev\" ]; then dev=$(kdeconnect-cli -a --id-only 2>/dev/null | head -n1); fi; " +
+            "if [ -n \"$dev\" ]; then kdeconnect-cli -d \"$dev\" " + args + (label ? " && notify-send -u low 'Phone' '" + label + "'" : "") + "; " +
+            "else notify-send -u low 'KDE Connect' 'No phone connected'; fi"
+        );
+    }
+    // Native MPRIS (0 subprocess spawns) — prefer local players over KDE Connect
     readonly property var activeMprisPlayer: {
         const list = Mpris.players.values || [];
         const real = list.filter(p => p && !(p.dbusName || "").includes("playerctld"));
-        return real.find(p => p.isPlaying) ?? real[0] ?? null;
+        const local = real.filter(p => !(p.dbusName || "").includes("kdeconnect."));
+        const remote = real.filter(p => (p.dbusName || "").includes("kdeconnect."));
+        return local.find(p => p.isPlaying) ?? remote.find(p => p.isPlaying) ?? local[0] ?? remote[0] ?? null;
     }
     readonly property string mprisStatus: activeMprisPlayer ? (activeMprisPlayer.isPlaying ? "Playing" : "Paused") : "Stopped"
     readonly property string mprisText: (activeMprisPlayer && activeMprisPlayer.isPlaying && activeMprisPlayer.trackTitle)
@@ -146,6 +160,9 @@ ShellRoot {
     property bool _callParsing: false
 
     // Native PipeWire privacy checks (mic / screencast) — 0 subprocess spawns!
+    PwObjectTracker {
+        objects: Pipewire.ready && Pipewire.nodes ? Pipewire.nodes.values : []
+    }
     readonly property bool pwMicActive: {
         if (!Pipewire.ready || !Pipewire.nodes) return false;
         const nodes = Pipewire.nodes.values || [];
@@ -168,11 +185,21 @@ ShellRoot {
             if (!n || !n.properties) continue;
             const p = n.properties;
             const mc = String(p["media.class"] || "");
-            if (mc !== "Stream/Input/Video" && mc !== "Video/Source") continue;
+            if (mc !== "Stream/Input/Video" && mc !== "Stream/Output/Video" && mc !== "Video/Source") continue;
             const role = String(p["media.role"] || "").toLowerCase();
             const nm = String(p["node.name"] || "").toLowerCase();
             const desc = String(p["node.description"] || "").toLowerCase();
-            if (role.includes("screen") || /xdpw|portal|screencast|hyprland|wlr|mutter/.test(nm) || /screencast|screen|wayland/.test(desc))
+            const app = String(p["application.name"] || "").toLowerCase();
+            const mname = String(p["media.name"] || "").toLowerCase();
+            const bin = String(p["application.process.binary"] || "").toLowerCase();
+            const hay = `${role} ${nm} ${desc} ${app} ${mname} ${bin}`;
+            if (mc === "Video/Source" && /v4l2|libcamera|webcam/.test(hay)) continue;
+            if (
+                role.includes("screen") ||
+                /xdph|xdpw|xdg-desktop-portal|portal|screencast|hyprland|wlr|mutter/.test(hay) ||
+                /screencast|screen|wayland/.test(desc) ||
+                /screencast|screen/.test(mname)
+            )
                 return true;
         }
         return false;
@@ -180,17 +207,22 @@ ShellRoot {
 
     property bool shellRecActive: false
     property bool shellMicActive: false
-    property bool recActive: false
-    property bool micActive: false
     property bool camActive: false
     property bool remoteActive: false
     property bool inputActive: false
     property bool clipActive: false
     property bool privacyPreview: false
     property int masterTick: 0
+    property double _lastKdeHealMs: 0
 
     readonly property bool showRec: privacyPreview ? true : (shellRecActive || pwRecActive)
     readonly property bool showMic: privacyPreview ? true : (shellMicActive || pwMicActive)
+
+    function refreshPrivacyChecks() {
+        if (!masterProc.running) masterProc.running = true;
+        if (!camCheckProc.running) camCheckProc.running = true;
+        if (!inputPrivacyProc.running) inputPrivacyProc.running = true;
+    }
 
     Timer {
         id: privacyPreviewTimer
@@ -198,7 +230,7 @@ ShellRoot {
         repeat: false
         onTriggered: {
             root.privacyPreview = false;
-            if (!masterProc.running) masterProc.running = true;
+            root.refreshPrivacyChecks();
         }
     }
 
@@ -206,8 +238,6 @@ ShellRoot {
         target: "privacy"
         function preview() {
             root.privacyPreview = true;
-            root.recActive = true;
-            root.micActive = true;
             root.camActive = true;
             root.remoteActive = true;
             root.inputActive = true;
@@ -217,7 +247,22 @@ ShellRoot {
         function clear() {
             privacyPreviewTimer.stop();
             root.privacyPreview = false;
-            if (!masterProc.running) masterProc.running = true;
+            root.refreshPrivacyChecks();
+        }
+        function status(): string {
+            return JSON.stringify({
+                rec: root.showRec,
+                shellRec: root.shellRecActive,
+                pwRec: root.pwRecActive,
+                mic: root.showMic,
+                shellMic: root.shellMicActive,
+                pwMic: root.pwMicActive,
+                cam: root.camActive,
+                remote: root.remoteActive,
+                input: root.inputActive,
+                clip: root.clipActive,
+                preview: root.privacyPreview
+            });
         }
     }
     property real cpuUsage: 0
@@ -263,6 +308,7 @@ ShellRoot {
     property bool railHovered: false
     property bool statsCardHovered: false
     property bool statsPanelOpen: false
+    property bool quickTermOpen: false
     property bool railsReady: false
 
     // Notification center state (synced from notifcenter-status.json)
@@ -594,10 +640,13 @@ ShellRoot {
             "printf '%s\\n' \"$out\"; " +
             "printf '%s\\n' \"$out\" > \"$sf.tmp\" && mv -f \"$sf.tmp\" \"$sf\"; " +
             "rec=0; mic=0; cam=0; rem=0; inp=0; clp=0; " +
-            "if pgrep -x 'wl-screenrec|wf-recorder|wayvnc' >/dev/null 2>&1 || pgrep -f '^(gpu-screen-recorder|ffmpeg .*(kmsgrab|x11grab)) ' >/dev/null 2>&1; then rec=1; fi; " +
+            "if pgrep -x 'wl-screenrec|wf-recorder|wayvnc|kooha|vokoscreenNG' >/dev/null 2>&1 || pgrep -f '(^|/)[g]pu-screen-recorder( |$)|(^|/)[s]implescreenrecorder( |$)|(^|/)[f]fmpeg .*(kmsgrab|x11grab|pipewire)' >/dev/null 2>&1; then rec=1; fi; " +
+            "if [ \"$rec\" = \"0\" ] && command -v pw-cli >/dev/null 2>&1; then " +
+            "  if pw-cli ls Node 2>/dev/null | awk '{l=tolower($0)} l~/^[[:space:]]*id [0-9]+,/{if(v&&s&&!c){f=1;exit} v=0;s=0;c=0} l~/media\\.class = \".*(stream\\/(input|output)\\/video|video\\/source)/{v=1} l~/media\\.role = \".*screen/{s=1} l~/(node\\.name|node\\.description|media\\.name|application\\.name) = \".*(xdph|xdpw|xdg-desktop-portal|screencast|hyprland-screencast|screen capture|screen share|wayland)/{s=1} l~/(node\\.name|node\\.description) = \".*(v4l2|libcamera|webcam)/{c=1} END{exit ((v&&s&&!c)||f)?0:1}'; then rec=1; fi; " +
+            "fi; " +
             "if grep -ql 'state: RUNNING' /proc/asound/card*/pcm*c/sub*/status 2>/dev/null; then mic=1; fi; " +
-            "if [ \"$(ss -tn state established '( sport = :22 )' 2>/dev/null | tail -n +2 | wc -l)\" -gt 0 ] || pgrep -x 'rustdesk|sunshine|wayvnc|x11vnc|teamviewer|anydesk' >/dev/null 2>&1; then rem=1; fi; " +
-            "if pgrep -af '^wl-paste .*--watch' 2>/dev/null | grep -vq 'echo clipboard-changed'; then clp=1; fi; " +
+            "if [ \"$(ss -tn state established '( sport = :22 )' 2>/dev/null | tail -n +2 | wc -l)\" -gt 0 ] || pgrep -x 'sshd-session|rustdesk|sunshine|wayvnc|x11vnc|teamviewer|anydesk|xrdp|krfb|vino-server|gnome-remote-de' >/dev/null 2>&1; then rem=1; fi; " +
+            "if pgrep -a -x wl-paste 2>/dev/null | awk '{$1=\"\"; sub(/^ +/, \"\"); if ($0 ~ /(^|[[:space:]])--watch([[:space:]]|$)/ && $0 !~ /^(\\/usr\\/bin\\/)?wl-paste --watch echo clipboard-changed$/) {f=1; exit}} END{exit f?0:1}'; then clp=1; fi; " +
             "echo \"priv $rec $mic $cam $rem $inp $clp\"; " +
             "ipc_chk=\"$HOME/.config/quickshell/dynamic_island/bin/input_prompt_check.sh\"; " +
             "if [ -x \"$ipc_chk\" ]; then \"$ipc_chk\"; fi"
@@ -686,11 +735,11 @@ ShellRoot {
                             root.prevPsysEnergyUj = energyUj;
                             root.prevPsysTimeMs = timeMs;
                         }
-                    } else if (p[0] === "bat") {
+                    } else if (p[0] === "bat" && p.length >= 4) {
                         const bw = Number(p[1]);
                         root.batteryWatts = isNaN(bw) ? -1 : bw;
-                        if (p.length >= 3) root.batteryPowerStatus = p[2];
-                        if (p.length >= 4) root.acPlugged = p[3] === "1";
+                        root.acPlugged = p[p.length - 1] === "1";
+                        root.batteryPowerStatus = p.slice(2, p.length - 1).join(" ");
                     } else if (p[0] === "neticon" && p.length >= 2) {
                         root.netIcon = p[1];
                     } else if (p[0] === "vpn") {
@@ -843,7 +892,11 @@ ShellRoot {
         command: ["sh", "-c",
             "inp=0; for pid in $(fuser /dev/input/event* 2>/dev/null | tr ' ' '\\n' | sort -u); do " +
             "comm=$(cat \"/proc/$pid/comm\" 2>/dev/null); " +
-            "case \"$comm\" in ''|Hyprland|sway|niri|Xwayland|systemd-logind|seatd|libinput) ;; *) inp=1; break ;; esac; " +
+            "exe=$(readlink -f \"/proc/$pid/exe\" 2>/dev/null); " +
+            "case \"$comm:$exe\" in " +
+            "  :|Hyprland:/usr/bin/Hyprland|sway:/usr/bin/sway|niri:/usr/bin/niri|Xwayland:/usr/bin/Xwayland|seatd:/usr/bin/seatd|systemd-logind:/usr/lib/systemd/systemd-logind|systemd-logind:) ;; " +
+            "  *) inp=1; break ;; " +
+            "esac; " +
             "done; echo \"$inp\""
         ]
         stdout: StdioCollector {
@@ -895,6 +948,21 @@ ShellRoot {
         interval: 500
         repeat: false
         onTriggered: if (!phoneMirrorProc.running) phoneMirrorProc.running = true
+    }
+
+    Process {
+        id: kdeconnectHealProc
+        command: [Quickshell.env("HOME") + "/.local/bin/kdeconnect-heal.sh"]
+    }
+
+    Timer {
+        id: kdeconnectHealDebounce
+        interval: 1500
+        repeat: false
+        onTriggered: {
+            root._lastKdeHealMs = Date.now();
+            if (!kdeconnectHealProc.running) kdeconnectHealProc.running = true;
+        }
     }
 
     Timer {
@@ -967,6 +1035,7 @@ ShellRoot {
                     phoneBatRefreshDebounce.restart();
                     phoneStorageRefreshDebounce.restart();
                     phoneMirrorRefreshDebounce.restart();
+                    kdeconnectHealDebounce.restart();
                     return;
                 }
                 if (!root._callParsing) return;
@@ -997,8 +1066,11 @@ ShellRoot {
             return;
         }
         closePanelTimer.stop();
-        if (name === "phone" || name === "earbuds") {
-            popupAnchorX = 10000;
+        if (isRightPanel(name)) {
+            if (anchorItem) {
+                const pt = anchorItem.mapToItem(null, 0, anchorItem.height / 2);
+                rightPopupAnchorY = pt.y;
+            }
         } else if (anchorItem) {
             const pt = anchorItem.mapToItem(null, anchorItem.width / 2, 0);
             popupAnchorX = pt.x;
@@ -1008,7 +1080,11 @@ ShellRoot {
         if (name === "battery") batDetailProc.running = true;
         if (name === "network" || name === "traffic") netDetailProc.running = true;
         if (name === "weather") weatherProc.running = true;
-        if (name === "phone") phoneBatProc.running = true;
+        if (name === "phone") {
+            if (!phoneBatProc.running) phoneBatProc.running = true;
+            if (!phoneStorageProc.running) phoneStorageProc.running = true;
+            if (!phoneMirrorProc.running) phoneMirrorProc.running = true;
+        }
         if (name === "mirror") {
             if (!phoneMirrorProc.running) phoneMirrorProc.running = true;
         }
@@ -1022,7 +1098,7 @@ ShellRoot {
         interval: 1000
         repeat: false
         onTriggered: {
-            if (!root.panelShown && !topMetaball.isVisible) root.activePanel = "";
+            if (!root.panelShown && !topMetaball.isVisible && !rightMetaball.isVisible) root.activePanel = "";
         }
     }
 
@@ -1234,9 +1310,15 @@ ShellRoot {
                 if (!netVpnRefreshProc.running) netVpnRefreshProc.running = true;
                 if (!camCheckProc.running) camCheckProc.running = true;
             }
-            if (t % 3 === 0 && !root.privacyPreview && !inputPrivacyProc.running) inputPrivacyProc.running = true;
+            if (t % 3 === 0 && !root.privacyPreview && !camCheckProc.running) camCheckProc.running = true;
+            if (t % 2 === 0 && !root.privacyPreview && !inputPrivacyProc.running) inputPrivacyProc.running = true;
             if ((t % 60 === 0 || (root.weatherText === "" && t % 6 === 0)) && !weatherProc.running)
                 weatherProc.running = true;
+            const nowMs = Date.now();
+            if (nowMs - root._lastKdeHealMs >= 10000 && !kdeconnectHealProc.running) {
+                root._lastKdeHealMs = nowMs;
+                kdeconnectHealProc.running = true;
+            }
         }
     }
 
@@ -1524,7 +1606,7 @@ ShellRoot {
     // ── Click-to-open detail panel overlay (SDF liquid mercury metaball morph) ──
     PanelWindow {
         id: popupWin
-        visible: root.activePanel !== "" || topMetaball.isVisible
+        visible: (root.activePanel !== "" && !root.isRightPanel(root.activePanel)) || topMetaball.isVisible
         anchors {
             top: true
             bottom: true
@@ -1572,7 +1654,7 @@ ShellRoot {
             anchors.fill: parent
             edge: 0
             gap: 8
-            open: root.panelShown && root.activePanel !== ""
+            open: root.panelShown && root.activePanel !== "" && !root.isRightPanel(root.activePanel)
             targetWidth: popupWin.activeCardWidth
             targetHeight: popupWin.activeCardHeight
             targetCenter: popupWin.activeCardX + popupWin.activeCardWidth / 2
@@ -1588,7 +1670,7 @@ ShellRoot {
             borderColor: root.cPillBorder
             accentColor: root.cAccent
             onIsVisibleChanged: {
-                if (!isVisible && !root.panelShown) {
+                if (!isVisible && !root.panelShown && !rightMetaball.isVisible) {
                     closePanelTimer.stop();
                     root.activePanel = "";
                 }
@@ -1644,6 +1726,7 @@ ShellRoot {
             active: root.activePanel === "battery" && root.panelShown
             externalSurface: true
             barFont: root.barFont
+            systemWatts: root.systemWatts
             x: topMetaball.contentX
             y: topMetaball.contentY + topMetaball.contentOffsetY
             transformOrigin: Item.Top
@@ -1660,7 +1743,7 @@ ShellRoot {
 
         Rectangle {
             id: panelCard
-            visible: root.activePanel !== "" && root.activePanel !== "mpris" && root.activePanel !== "weather" && root.activePanel !== "battery"
+            visible: root.activePanel !== "" && !root.isRightPanel(root.activePanel) && root.activePanel !== "mpris" && root.activePanel !== "weather" && root.activePanel !== "battery"
             readonly property real cardWidth: 280
             width: cardWidth
             implicitHeight: panelCol.implicitHeight + 28
@@ -1723,7 +1806,7 @@ ShellRoot {
                         Layout.fillWidth: true; height: 5; radius: 3; color: "#22ffffff"
                         Rectangle { width: parent.width * Math.max(0, Math.min(1, root.batCap / 100)); height: parent.height; radius: 3; color: root.cAccent }
                     }
-                    RowLayout { Layout.fillWidth: true; Text { text: "Power draw"; color: root.cMuted; font.pixelSize: 11; font.family: root.barFont } Item { Layout.fillWidth: true } Text { text: root.batWatts; color: root.cText; font.pixelSize: 11; font.weight: Font.DemiBold; font.family: root.barFont } }
+                    RowLayout { Layout.fillWidth: true; Text { text: "Power draw"; color: root.cMuted; font.pixelSize: 11; font.family: root.barFont } Item { Layout.fillWidth: true } Text { text: (root.acPlugged && (root.batteryPowerStatus === "Not charging" || root.batteryPowerStatus === "Full") && root.systemWatts >= 0) ? (root.systemWatts.toFixed(2) + " W") : root.batWatts; color: root.cText; font.pixelSize: 11; font.weight: Font.DemiBold; font.family: root.barFont } }
                     RowLayout { Layout.fillWidth: true; Text { text: "Estimate"; color: root.cMuted; font.pixelSize: 11; font.family: root.barFont } Item { Layout.fillWidth: true } Text { text: root.batTimeEst; color: root.cText; font.pixelSize: 11; font.weight: Font.DemiBold; font.family: root.barFont } }
                     RowLayout { Layout.fillWidth: true; Text { text: "Health"; color: root.cMuted; font.pixelSize: 11; font.family: root.barFont } Item { Layout.fillWidth: true } Text { text: root.batHealth; color: root.cText; font.pixelSize: 11; font.weight: Font.DemiBold; font.family: root.barFont } }
                     RowLayout { Layout.fillWidth: true; Text { text: "Cycles"; color: root.cMuted; font.pixelSize: 11; font.family: root.barFont } Item { Layout.fillWidth: true } Text { text: root.batCycles; color: root.cText; font.pixelSize: 11; font.weight: Font.DemiBold; font.family: root.barFont } }
@@ -1804,39 +1887,355 @@ ShellRoot {
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.runCmd("$HOME/.config/hypr/scripts/vpn.sh"); root.closePanel(); } }
                     }
                 }
+            }
+        }
+    }
 
-                // Phone battery details
-                ColumnLayout {
+    // ── Right-rail detail panel overlay (SDF liquid mercury metaball oozing left from rightRail) ──
+    PanelWindow {
+        id: rightPopupWin
+        visible: root.isRightPanel(root.activePanel) || rightMetaball.isVisible
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+        margins {
+            right: 32
+        }
+        color: "transparent"
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "quickshell:quickbar-right-popup"
+        WlrLayershell.exclusiveZone: -1
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        readonly property real activeCardWidth: rightPanelCard.cardWidth
+        readonly property real activeCardHeight: rightPanelCard.implicitHeight
+        readonly property real activeCardCenterY: {
+            const winH = rightPopupWin.height > 100 ? rightPopupWin.height : rightRail.height;
+            const minCY = 12 + activeCardHeight / 2;
+            const maxCY = Math.max(minCY, winH - 12 - activeCardHeight / 2);
+            return Math.max(minCY, Math.min(maxCY, root.rightPopupAnchorY));
+        }
+
+        // Click anywhere outside the card to collapse it
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.closePanel()
+        }
+
+        // Liquid Mercury / Metaball SDF backdrop oozing leftward from the 32px right rail
+        MetaballBridge {
+            id: rightMetaball
+            anchors.fill: parent
+            edge: 2
+            gap: 8
+            open: root.panelShown && root.isRightPanel(root.activePanel)
+            targetWidth: rightPopupWin.activeCardWidth
+            targetHeight: rightPopupWin.activeCardHeight
+            targetCenter: rightPopupWin.activeCardCenterY
+            anchorPos: {
+                const top = rightPopupWin.activeCardCenterY - rightPopupWin.activeCardHeight / 2;
+                const bot = rightPopupWin.activeCardCenterY + rightPopupWin.activeCardHeight / 2;
+                return Math.max(top + 28, Math.min(bot - 28, root.rightPopupAnchorY));
+            }
+            anchorHalfWidth: 34
+            cardRadius: 18
+            fillColor: "#c410121a"
+            borderColor: root.cPillBorder
+            accentColor: root.cAccent
+            onIsVisibleChanged: {
+                if (!isVisible && !root.panelShown && !topMetaball.isVisible) {
+                    closePanelTimer.stop();
+                    root.activePanel = "";
+                }
+            }
+        }
+
+        Rectangle {
+            id: rightPanelCard
+            visible: root.isRightPanel(root.activePanel) || rightMetaball.isVisible
+            readonly property real cardWidth: root.activePanel === "phone" ? 304 : 280
+            width: cardWidth
+            implicitHeight: rightPanelCol.implicitHeight + 28
+            x: rightMetaball.contentX + rightMetaball.contentOffsetX
+            y: rightMetaball.contentY
+            radius: 18
+            color: "transparent"
+            border.width: 0
+            transformOrigin: Item.Right
+            scale: rightMetaball.contentScale
+            opacity: rightMetaball.contentOpacity
+
+            // Absorb clicks inside the card so they don't dismiss it
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {}
+            }
+
+            ColumnLayout {
+                id: rightPanelCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 8
+
+                RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
-                    visible: root.activePanel === "phone"
+
                     Text {
-                        visible: root.phoneCallActive
                         Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        text: (root.phoneCallState === "ringing" ? "󰏲 Ringing: " : "󰏲 In call: ") + root.phoneCallCaller
-                        color: root.phoneCallState === "ringing" ? root.cDanger : root.cSuccess
-                        font.pixelSize: 11
+                        text: {
+                            const map = {
+                                "phone": "Phone",
+                                "earbuds": "Earbuds",
+                                "mirror": "Phone Mirror"
+                            };
+                            return map[root.activePanel] || "";
+                        }
+                        color: root.cAccent
+                        font.pixelSize: 13
                         font.weight: Font.Bold
                         font.family: root.barFont
                     }
-                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.phoneBatTooltip || root.phoneBatText || "Not connected"; color: root.cText; font.pixelSize: 11; font.family: root.barFont }
-                    RowLayout {
-                        Layout.fillWidth: true; spacing: 6
-                        Rectangle {
-                            Layout.fillWidth: true; height: 30; radius: 9; color: "#1affffff"; border.width: 1; border.color: root.cPillBorder
-                            Text { anchors.centerIn: parent; text: "Open KDE Connect"; color: root.cAccent; font.pixelSize: 10; font.family: root.barFont }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.runCmd("kdeconnect-app"); root.closePanel(); } }
+
+                    // Compact header refresh button for phone popup
+                    Rectangle {
+                        visible: root.activePanel === "phone"
+                        width: 24; height: 24; radius: 8
+                        color: phoneHdrRefreshMa.containsMouse ? "#28ffffff" : "#14ffffff"
+                        border.width: 1; border.color: root.cPillBorder
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Text { anchors.centerIn: parent; text: "󰑐"; color: root.cAccent; font.pixelSize: 12; font.family: root.barFont }
+                        MouseArea {
+                            id: phoneHdrRefreshMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.runCmd("kdeconnect-cli --refresh");
+                                if (!phoneBatProc.running) phoneBatProc.running = true;
+                                if (!phoneStorageProc.running) phoneStorageProc.running = true;
+                                if (!phoneMirrorProc.running) phoneMirrorProc.running = true;
+                            }
                         }
-                        Rectangle {
-                            width: 52; height: 30; radius: 9; color: "#1affffff"; border.width: 1; border.color: root.cPillBorder
-                            Text { anchors.centerIn: parent; text: "SMS"; color: root.cText; font.pixelSize: 10; font.family: root.barFont }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.runCmd("kdeconnect-sms"); root.closePanel(); } }
+                    }
+                }
+
+                Rectangle { Layout.fillWidth: true; height: 1; color: "#1effffff" }
+
+                // Phone battery & quick controls
+                ColumnLayout {
+                    id: phonePopupCol
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: root.activePanel === "phone"
+
+                    readonly property int pct: root.parsePhonePct(root.phoneBatText)
+                    readonly property bool isCharging: {
+                        const tip = String(root.phoneBatTooltip || "").toLowerCase();
+                        return tip.indexOf("charging") !== -1 && tip.indexOf("discharging") === -1;
+                    }
+                    readonly property string deviceName: {
+                        const m = String(root.phoneBatTooltip || "").match(/<b>([^<]+)<\/b>/);
+                        return m ? m[1] : "Phone";
+                    }
+                    readonly property color batColor: {
+                        if (pct >= 0 && !isCharging && pct <= 15) return root.cDanger;
+                        if (pct >= 0 && !isCharging && pct <= 20) return root.cWarn;
+                        if (isCharging) return root.cSuccess;
+                        return root.cAccent;
+                    }
+
+                    // Active call banner
+                    Rectangle {
+                        visible: root.phoneCallActive
+                        Layout.fillWidth: true
+                        implicitHeight: callText.implicitHeight + 12
+                        radius: 10
+                        color: root.phoneCallState === "ringing" ? "#2af38ba8" : "#22a6e3a1"
+                        border.width: 1
+                        border.color: root.phoneCallState === "ringing" ? root.cDanger : root.cSuccess
+
+                        Text {
+                            id: callText
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            wrapMode: Text.WordWrap
+                            text: (root.phoneCallState === "ringing" ? "󰏲 Ringing: " : "󰏲 In call: ") + root.phoneCallCaller
+                            color: root.phoneCallState === "ringing" ? root.cDanger : root.cSuccess
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            font.family: root.barFont
                         }
+                    }
+
+                    // Battery summary + progress bar
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 5
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                text: (phonePopupCol.isCharging ? "󰚥  " : "  ") + phonePopupCol.deviceName
+                                color: root.cText
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                font.family: root.barFont
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: phonePopupCol.pct >= 0
+                                    ? (phonePopupCol.pct + "%" + (phonePopupCol.isCharging ? "  Charging" : ""))
+                                    : "Disconnected"
+                                color: phonePopupCol.pct >= 0 ? phonePopupCol.batColor : root.cMuted
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                font.family: root.barFont
+                            }
+                        }
+
                         Rectangle {
-                            width: 68; height: 30; radius: 9; color: "#1affffff"; border.width: 1; border.color: root.cPillBorder
-                            Text { anchors.centerIn: parent; text: "Refresh"; color: root.cText; font.pixelSize: 10; font.family: root.barFont }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.runCmd("kdeconnect-cli --refresh") }
+                            visible: phonePopupCol.pct >= 0
+                            Layout.fillWidth: true
+                            height: 5
+                            radius: 3
+                            color: "#22ffffff"
+
+                            Rectangle {
+                                width: parent.width * Math.max(0, Math.min(1, phonePopupCol.pct / 100))
+                                height: parent.height
+                                radius: 3
+                                color: phonePopupCol.batColor
+                                Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                            }
+                        }
+                    }
+
+                    // 2x4 Quick Actions Grid
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 6
+                        rowSpacing: 6
+
+                        Repeater {
+                            model: [
+                                { icon: "󰂞", label: "Find Phone",   action: "ring",      active: false },
+                                { icon: "󰀨", label: "Send Ping",    action: "ping",      active: false },
+                                { icon: "󰅌", label: "Send Clip",    action: "clip",      active: false },
+                                { icon: "󰂚", label: "Notifs",       action: "notifs",    active: false },
+                                { icon: "󰭹", label: "Messages",     action: "sms",       active: false },
+                                { icon: "󰉋", label: root.phoneStorageMounted ? "Open Files" : "Mount Files", action: "storage", active: root.phoneStorageMounted },
+                                { icon: "󰄜", label: "Mirror",       action: "mirror",    active: String(root.phoneMirrorTooltip || "").toLowerCase().indexOf("active") !== -1 && String(root.phoneMirrorTooltip || "").toLowerCase().indexOf("inactive") === -1 },
+                                { icon: "󰒓", label: "KDE Connect",  action: "app",       active: false }
+                            ]
+                            delegate: Rectangle {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                height: 34
+                                radius: 10
+                                color: modelData.active
+                                    ? (actionMa.containsMouse ? "#38a6e3a1" : "#24a6e3a1")
+                                    : (actionMa.containsMouse ? "#28ffffff" : "#16ffffff")
+                                border.width: 1
+                                border.color: modelData.active ? root.cSuccess : root.cPillBorder
+                                Behavior on color { ColorAnimation { duration: 120 } }
+
+                                RowLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    Text {
+                                        text: modelData.icon
+                                        color: modelData.active ? root.cSuccess : root.cAccent
+                                        font.pixelSize: 13
+                                        font.family: root.barFont
+                                    }
+                                    Text {
+                                        text: modelData.label
+                                        color: modelData.active ? root.cSuccess : root.cText
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                        font.family: root.barFont
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: actionMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        switch (modelData.action) {
+                                            case "ring":
+                                                root.runPhoneCmd("--ring", "Ringing phone...");
+                                                break;
+                                            case "ping":
+                                                root.runPhoneCmd("--ping", "Ping sent");
+                                                break;
+                                            case "clip":
+                                                root.runPhoneCmd("--send-clipboard", "Clipboard sent to phone");
+                                                break;
+                                            case "notifs":
+                                                root.runCmd("dev=$(qdbus org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon.devices true true 2>/dev/null | head -n1); if [ -n \"$dev\" ]; then out=$(kdeconnect-cli -d \"$dev\" --list-notifications 2>/dev/null | head -n 8); notify-send -u low 'Phone Notifications' \"${out:-No active notifications}\"; else notify-send -u low 'KDE Connect' 'No phone connected'; fi");
+                                                root.closePanel();
+                                                break;
+                                            case "sms":
+                                                root.runCmd("dev=$(qdbus org.kde.kdeconnect /modules/kdeconnect org.kde.kdeconnect.daemon.devices true true 2>/dev/null | head -n1); if [ -n \"$dev\" ]; then qdbus org.kde.kdeconnect \"/modules/kdeconnect/devices/$dev/sms\" org.kde.kdeconnect.device.sms.launchApp >/dev/null 2>&1 || kdeconnect-sms --device \"$dev\"; else kdeconnect-sms; fi");
+                                                root.closePanel();
+                                                break;
+                                            case "storage":
+                                                if (!phoneStorageOpenProc.running) phoneStorageOpenProc.running = true;
+                                                root.closePanel();
+                                                break;
+                                            case "mirror":
+                                                root.runCmd(root.wbDir + "/mirror.sh --toggle");
+                                                root.closePanel();
+                                                break;
+                                            case "app":
+                                                root.runCmd("kdeconnect-app");
+                                                root.closePanel();
+                                                break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Contextual unmount button when phone storage is mounted
+                    Rectangle {
+                        visible: root.phoneStorageMounted
+                        Layout.fillWidth: true
+                        height: 28
+                        radius: 9
+                        color: unmountMa.containsMouse ? "#30f38ba8" : "#18f38ba8"
+                        border.width: 1
+                        border.color: root.cDanger
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰆴  Unmount Phone Storage"
+                            color: root.cDanger
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                            font.family: root.barFont
+                        }
+
+                        MouseArea {
+                            id: unmountMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (!phoneStorageUnmountProc.running) phoneStorageUnmountProc.running = true;
+                            }
                         }
                     }
                 }
@@ -1955,7 +2354,7 @@ ShellRoot {
                         root.updateStatsHover();
                     }
                     onClicked: {
-                        root.runCmd("pidof hyprlock || hyprlock");
+                        root.runCmd("$HOME/.config/quickshell/lockscreen/lock.sh");
                     }
                 }
             }
@@ -2048,6 +2447,42 @@ ShellRoot {
                     if (drop.hasUrls || drop.hasText || drop.hasHtml || (drop.source && drop.source.ehItemId)) {
                         drop.acceptProposedAction();
                         eventHorizon.handleDrop(drop, drop.x, eventHorizon.vortexH - 40 - railEhDrop.height + drop.y);
+                    }
+                }
+            }
+
+            // Quick-access terminal trigger (above Event Horizon orb)
+            Item {
+                id: quickTermBtn
+                anchors.bottom: eventHorizonOrb.top
+                anchors.bottomMargin: 10
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 24
+                height: 24
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 6
+                    color: (root.quickTermOpen || quickTermMa.containsMouse) ? "#24ffffff" : "transparent"
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "󰆍"
+                    color: (root.quickTermOpen || quickTermMa.containsMouse) ? root.cAccent : root.cText
+                    font.pixelSize: root.barIconSize
+                    font.family: root.barFont
+                }
+
+                MouseArea {
+                    id: quickTermMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.statsPanelOpen = false;
+                        root.runCmd(Quickshell.env("HOME") + "/.config/quickshell/quickbar/scripts/toggle-quickterm.sh");
                     }
                 }
             }
@@ -2218,8 +2653,15 @@ ShellRoot {
                     MouseArea {
                         anchors.fill: parent
                         anchors.margins: -4
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.runCmd("pkill -SIGINT -f '^gpu-screen-recorder '; pkill -INT -x wl-screenrec; pkill -INT -x wf-recorder")
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                root.runCmd("$HOME/.config/quickshell/screenshot/record.sh pause");
+                            } else {
+                                root.runCmd("if pgrep -f '^gpu-screen-recorder ' >/dev/null 2>&1; then $HOME/.config/quickshell/screenshot/record.sh stop; else pkill -INT -x wl-screenrec; pkill -INT -x wf-recorder; pkill -INT -x kooha; pkill -INT -f '(^|/)[s]implescreenrecorder( |$)'; fi");
+                            }
+                        }
                     }
                 }
 

@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "events": ["open", "close", "workspace"],
+  "textures": {
+    "panels": {"format": "rgba8", "lifetime": "transient"}
+  },
+  "meshes": {
+    "quads": {"primitive": "triangles", "count": 12}
+  },
+  "passes": [
+    {"name": "draw_panels", "vertex": "panels.vert", "fragment": "panels.frag",
+     "mesh": "quads", "outputs": ["panels"], "depth_test": "less"},
+    {"name": "composite", "fragment": "present.frag", "inputs": {"panelsImage": "panels"},
+     "outputs": ["output"]}
+  ]
+}

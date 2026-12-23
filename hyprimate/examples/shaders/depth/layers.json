@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "events": ["open"],
+  "textures": {"scene": {"format": "rgba8", "lifetime": "transient"}},
+  "passes": [
+    {"name": "body", "fragment": "layer-body.frag", "outputs": ["scene"],
+     "depth_test": "less_equal", "depth_attachment": {"name": "scene_depth"}},
+    {"name": "transparent_layer", "fragment": "layer-strip.frag", "outputs": ["scene"],
+     "clear": false, "blend": "premultiplied", "depth_test": "less_equal",
+     "depth_attachment": {"name": "scene_depth", "load": "load", "write": false}},
+    {"name": "foreground", "fragment": "layer-front.frag", "outputs": ["scene"],
+     "clear": false, "depth_test": "less_equal",
+     "depth_attachment": {"name": "scene_depth", "load": "load"}},
+    {"name": "present", "fragment": "layer-present.frag", "inputs": {"sceneColor": "scene"},
+     "outputs": ["output"]}
+  ]
+}

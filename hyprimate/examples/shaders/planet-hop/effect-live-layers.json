@@ -1,0 +1,51 @@
+{
+  "version": 2,
+  "events": ["workspace"],
+  "workspace_capture": {"profile": "scene_stack", "timing": "configured", "live_boundary": 0.22, "live_layers": true},
+  "helpers": ["planet-geometry.glsl", "capture.glsl"],
+  "parameters": {
+    "overlay_world": {"type": "bool", "default": false},
+    "window_fade": {"type": "bool", "default": false},
+    "stars_enabled": {"type": "bool", "default": true},
+    "star_density": {"type": "float", "default": 0.5, "min": 0, "max": 1},
+    "star_parallax": {"type": "float", "default": 1, "min": 0, "max": 2},
+    "atmosphere_enabled": {"type": "bool", "default": true},
+    "atmosphere_intensity": {"type": "float", "default": 0.3, "min": 0, "max": 1},
+    "atmosphere_thickness": {"type": "float", "default": 0.035, "min": 0, "max": 1},
+    "lighting_enabled": {"type": "bool", "default": true},
+    "light_direction": {"type": "vec3", "default": [-0.6, -0.3, 1.0], "min": -1, "max": 1},
+    "night_brightness": {"type": "float", "default": 0.45, "min": 0, "max": 1},
+    "indirect_brightness": {"type": "float", "default": 0.18, "min": 0, "max": 1},
+    "clouds_enabled": {"type": "bool", "default": true},
+    "cloud_coverage": {"type": "float", "default": 0.45, "min": 0, "max": 1},
+    "cloud_opacity": {"type": "float", "default": 0.18, "min": 0, "max": 1},
+    "cloud_speed": {"type": "float", "default": 0.025, "min": 0, "max": 1},
+    "depth_enabled": {"type": "bool", "default": true},
+    "depth_strength": {"type": "float", "default": 0.018, "min": 0, "max": 0.5},
+    "sampling_quality": {"type": "int", "default": 2, "min": 0, "max": 2},
+    "elevation": {"type": "float", "default": 0.2, "min": 0, "max": 1},
+    "fade": {"type": "float", "default": 0.2, "min": 0, "max": 1},
+    "planet_coverage": {"type": "float", "default": 0.7, "min": 0.1, "max": 1},
+    "rotation_enabled": {"type": "bool", "default": true},
+    "rotation_limit": {"type": "float", "default": 0.35, "min": 0, "max": 3.14},
+    "depth_png": {"type": "bool", "default": false}
+  },
+  "textures": {
+    "frame": {"format": "rgba32f", "width": 4, "height": 1, "lifetime": "transient", "filter": "nearest"},
+    "scene": {"format": "rgba8", "lifetime": "transient"},
+    "depth_image": {"path": "depth.png", "filter": "linear"}
+  },
+  "meshes": {
+    "worlds": {"primitive": "triangles", "count": 8450, "instances": 2,
+      "indices": {"path": "worlds-indices.u32le"}},
+    "foreground": {"primitive": "triangles", "count": 4225, "instances": 6,
+      "indices": {"path": "foreground-indices.u32le"}}
+  },
+  "passes": [
+    {"name": "scene_parameters", "phase": "render", "fragment": "scene.frag", "outputs": ["frame"]},
+    {"name": "night_sky", "phase": "render", "fragment": "sky.frag", "outputs": ["scene"], "clear": true},
+    {"name": "opaque_worlds", "phase": "render", "vertex": "planet-opaque.vert", "fragment": "planet.frag", "mesh": "worlds", "outputs": ["scene"], "clear": false, "depth_test": "less_equal", "depth_attachment": {"name": "scene"}, "inputs": {"depth_image": "depth_image", "frame": "frame", "sw": "workspace.source.wallpaper", "spw": "workspace.source.previous.wallpaper", "dw": "workspace.destination.wallpaper", "dpw": "workspace.destination.previous.wallpaper"}},
+    {"name": "foreground_layers", "phase": "render", "vertex": "planet-foreground.vert", "fragment": "foreground.frag", "mesh": "foreground", "outputs": ["scene"], "clear": false, "blend": "premultiplied", "depth_test": "less_equal", "depth_attachment": {"name": "scene", "load": "load", "write": false}, "inputs": {"depth_image": "depth_image", "frame": "frame", "sw": "workspace.source.wallpaper", "sb": "workspace.source.before_windows", "sc": "workspace.source.after_windows", "st": "workspace.source.after_shell", "spw": "workspace.source.previous.wallpaper", "spb": "workspace.source.previous.before_windows", "spc": "workspace.source.previous.after_windows", "spt": "workspace.source.previous.after_shell", "dw": "workspace.destination.wallpaper", "db": "workspace.destination.before_windows", "dc": "workspace.destination.after_windows", "dt": "workspace.destination.after_shell", "dpw": "workspace.destination.previous.wallpaper", "dpb": "workspace.destination.previous.before_windows", "dpc": "workspace.destination.previous.after_windows", "dpt": "workspace.destination.previous.after_shell"}},
+    {"name": "present", "phase": "render", "fragment": "present.frag", "inputs": {"sceneColor": "scene", "st": "workspace.source.after_shell", "dt": "workspace.destination.after_shell"}, "outputs": ["output"]}
+  ]
+}
