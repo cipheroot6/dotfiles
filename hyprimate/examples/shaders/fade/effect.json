@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "events": [
+    "open",
+    "close"
+  ],
+  "blur_mask": true,
+  "parameters": {
+    "tint": {
+      "type": "vec3",
+      "default": [
+        1,
+        1,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    }
+  },
+  "fragment": "fade.frag"
+}

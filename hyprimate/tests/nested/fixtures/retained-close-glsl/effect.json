@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "events": ["close"],
+  "event_capabilities": {"version": 1, "close": {"required": ["retained_close_recenter"], "optional": []}},
+  "fragment": "source.frag"
+}

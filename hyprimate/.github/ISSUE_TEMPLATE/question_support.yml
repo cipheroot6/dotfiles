@@ -1,0 +1,19 @@
+name: Question / Support Request
+description: Ask for help configuring or using Hyprimate.
+title: "[Question]: "
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you need help with?
+    validations:
+      required: true
+  - type: textarea
+    id: attempted
+    attributes:
+      label: What have you tried?
+  - type: textarea
+    id: context
+    attributes:
+      label: Relevant configuration and environment
+      description: Remove personal information before sharing.

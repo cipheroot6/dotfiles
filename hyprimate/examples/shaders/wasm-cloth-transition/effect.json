@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "blur_mask": true,
+  "events": ["open", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "parameters": {
+    "flutter": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "shading": {"type": "float", "default": 0.7, "min": 0.0, "max": 1.0},
+    "shine": {"type": "float", "default": 0.0, "min": 0.0, "max": 1.0},
+    "variation": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0}
+  },
+  "window_lifecycle": {
+    "mapped_blur": true,
+    "blur_source": "shape",
+    "version": 1,
+    "drive_body": true,
+    "settle_open_fade": true,
+    "edge_frame": {
+      "open": {"bounds": "screen", "fallback": "bottom"},
+      "close": {"bounds": "screen", "fallback": "bottom", "side": "auto"}
+    },
+    "worker": {"version": 3, "continue_open_to_close": true, "obstacles": true, "fuel_per_quantum": 128000000},
+    "handoff_bytes": 78008,
+    "presentation_checkpoints": 8
+  },
+  "buffers": {"vertices": {"bytes": 129960}, "material": {"bytes": 16}},
+  "meshes": {
+    "cloth": {"primitive": "triangles", "count": 6498,
+      "index_stream": {"format": "u16", "capacity": 18816},
+      "attributes": [
+        {"location": 0, "buffer": "vertices", "components": 2, "stride": 20, "offset": 0},
+        {"location": 1, "buffer": "vertices", "components": 3, "stride": 20, "offset": 8}
+      ]}
+  },
+  "passes": [
+    {"name": "simulate", "phase": "update", "cpu": "simulate", "outputs": ["vertices", "mesh.cloth.indices", "material"]},
+    {"name": "present", "mesh": "cloth", "vertex": "cloth.vert", "fragment": "cloth.frag", "blocks": {"ClothMaterial": "material"}, "outputs": ["output"]}
+  ]
+}

@@ -728,6 +728,163 @@ ShellRoot {
                                 }
                             }
                         }
+
+                        SectionCard {
+                            title: "Screen Recording"
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Frame rate"
+                                    description: "Target FPS for gpu-screen-recorder"
+                                }
+                                SegmentPicker {
+                                    options: [
+                                        { label: "30", value: 30 },
+                                        { label: "60", value: 60 },
+                                        { label: "120", value: 120 }
+                                    ]
+                                    currentValue: Theme.recordFps
+                                    onSelected: v => Theme.setSetting("recordFps", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Quality"
+                                    description: "Encoding bitrate preset"
+                                }
+                                SegmentPicker {
+                                    options: [
+                                        { label: "Medium", value: "medium" },
+                                        { label: "High", value: "high" },
+                                        { label: "Very High", value: "very_high" },
+                                        { label: "Ultra", value: "ultra" }
+                                    ]
+                                    currentValue: Theme.recordQuality
+                                    onSelected: v => Theme.setSetting("recordQuality", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Codec"
+                                    description: "Hardware video encoder"
+                                }
+                                SegmentPicker {
+                                    options: [
+                                        { label: "H.264", value: "h264" },
+                                        { label: "HEVC", value: "hevc" },
+                                        { label: "AV1", value: "av1" }
+                                    ]
+                                    currentValue: Theme.recordCodec
+                                    onSelected: v => Theme.setSetting("recordCodec", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Container"
+                                    description: "Output file format"
+                                }
+                                SegmentPicker {
+                                    options: [
+                                        { label: "MP4", value: "mp4" },
+                                        { label: "MKV", value: "mkv" },
+                                        { label: "GIF", value: "gif" }
+                                    ]
+                                    currentValue: Theme.recordContainer
+                                    onSelected: v => Theme.setSetting("recordContainer", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Audio"
+                                    description: "Default audio source for recordings"
+                                }
+                                SegmentPicker {
+                                    options: [
+                                        { label: "Mute", value: "none" },
+                                        { label: "System", value: "output" },
+                                        { label: "Mic", value: "input" },
+                                        { label: "Both", value: "both" }
+                                    ]
+                                    currentValue: Theme.recordAudio
+                                    onSelected: v => Theme.setSetting("recordAudio", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Countdown"
+                                    description: "Delay before recording starts (recorder only)"
+                                }
+                                SegmentPicker {
+                                    options: [
+                                        { label: "0s", value: 0 },
+                                        { label: "3s", value: 3 },
+                                        { label: "5s", value: 5 },
+                                        { label: "10s", value: 10 }
+                                    ]
+                                    currentValue: Theme.recordCountdown
+                                    onSelected: v => Theme.setSetting("recordCountdown", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Show cursor"
+                                    description: "Include mouse cursor in recordings"
+                                }
+                                TogglePill {
+                                    checked: Theme.recordCursor
+                                    onToggled: v => Theme.setSetting("recordCursor", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Recording frame outline"
+                                    description: "Show a click-through border around the recorded area"
+                                }
+                                TogglePill {
+                                    checked: Theme.recordShowOutline
+                                    onToggled: v => Theme.setSetting("recordShowOutline", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Copy file to clipboard"
+                                    description: "Copy recording URI to clipboard when finished"
+                                }
+                                TogglePill {
+                                    checked: Theme.recordCopyClipboard
+                                    onToggled: v => Theme.setSetting("recordCopyClipboard", v)
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                SettingLabel {
+                                    title: "Instant Replay buffer"
+                                    description: "Record into a rolling buffer and save on demand"
+                                }
+                                TogglePill {
+                                    checked: Theme.replayEnabled
+                                    onToggled: v => Theme.setSetting("replayEnabled", v)
+                                }
+                            }
+                        }
                     }
                 }
             }

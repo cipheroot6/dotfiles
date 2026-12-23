@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "events": ["open"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "parameters": {
+    "expanded_canvas": {"type": "bool", "default": false},
+    "instance_count": {"type": "int", "default": 0, "min": 0, "max": 161}
+  },
+  "textures": {
+    "film": {"path": "film.rgba16f", "raw": {"width": 512, "height": 32, "format": "rgba16f"}, "filter": "linear"},
+    "layer": {"format": "rgba8", "lifetime": "transient"}
+  },
+  "buffers": {"instances": {"bytes": 10304}},
+  "meshes": {
+    "bubbles": {"primitive": "triangles", "count": 3, "instances": 161, "draw_instances": "instance_count", "attributes": [
+      {"location": 0, "buffer": "instances", "components": 4, "stride": 64, "divisor": 1},
+      {"location": 1, "buffer": "instances", "components": 4, "stride": 64, "offset": 16, "divisor": 1},
+      {"location": 2, "buffer": "instances", "components": 4, "stride": 64, "offset": 32, "divisor": 1},
+      {"location": 3, "buffer": "instances", "components": 4, "stride": 64, "offset": 48, "divisor": 1}
+    ]}
+  },
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "step", "phase": "update", "cpu": "step", "outputs": ["instances"], "parameters": ["instance_count"]},
+    {"name": "formation", "phase": "render", "vertex": "microbubble.vert", "fragment": "microbubble.frag", "inputs": {"filmLut": "film"}, "mesh": "bubbles", "blend": "destination_over", "outputs": ["layer"]},
+    {"name": "copy", "phase": "render", "fragment": "copy.frag", "inputs": {"layer": "layer"}, "outputs": ["output"]}
+  ]
+}

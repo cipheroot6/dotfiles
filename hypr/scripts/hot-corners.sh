@@ -33,7 +33,7 @@ for m in mons:
 refresh_monitors
 
 while true; do
-    if pgrep -x hyprlock >/dev/null 2>&1; then
+    if pgrep -f "quickshell.*lockscreen/shell\.qml" >/dev/null 2>&1 || pgrep -x hyprlock >/dev/null 2>&1; then
         prev_corner=""
         sleep 0.5
         continue

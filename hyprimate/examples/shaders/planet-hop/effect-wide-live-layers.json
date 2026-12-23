@@ -1,0 +1,42 @@
+{
+  "version": 2,
+  "events": ["workspace"],
+  "workspace_capture": {"profile": "scene_stack", "timing": "configured", "live_boundary": 0.22, "live_layers": true, "scene": "planet_hop"},
+  "helpers": ["wide-geometry.glsl", "capture.glsl"],
+  "parameters": {
+    "stars_enabled": {"type": "bool", "default": true},
+    "star_density": {"type": "float", "default": 0.5, "min": 0, "max": 1},
+    "star_parallax": {"type": "float", "default": 1, "min": 0, "max": 2},
+    "atmosphere_enabled": {"type": "bool", "default": true},
+    "atmosphere_intensity": {"type": "float", "default": 0.3, "min": 0, "max": 1},
+    "atmosphere_thickness": {"type": "float", "default": 0.035, "min": 0, "max": 1},
+    "lighting_enabled": {"type": "bool", "default": true},
+    "light_direction": {"type": "vec3", "default": [-0.6, -0.3, 1.0], "min": -1, "max": 1},
+    "night_brightness": {"type": "float", "default": 0.45, "min": 0, "max": 1},
+    "indirect_brightness": {"type": "float", "default": 0.18, "min": 0, "max": 1},
+    "clouds_enabled": {"type": "bool", "default": true},
+    "cloud_coverage": {"type": "float", "default": 0.45, "min": 0, "max": 1},
+    "cloud_opacity": {"type": "float", "default": 0.18, "min": 0, "max": 1},
+    "cloud_speed": {"type": "float", "default": 0.025, "min": 0, "max": 1},
+    "depth_enabled": {"type": "bool", "default": true},
+    "depth_strength": {"type": "float", "default": 0.018, "min": 0, "max": 0.5},
+    "sampling_quality": {"type": "int", "default": 2, "min": 0, "max": 2},
+    "depth_png": {"type": "bool", "default": false}
+  },
+  "textures": {
+    "scene": {"format": "rgba16f", "lifetime": "transient"},
+    "depth_image": {"path": "depth.png", "filter": "linear"}
+  },
+  "meshes": {
+    "worlds": {"primitive": "triangles", "count": 8450, "instances": 2, "indices": {"path": "worlds-indices.u32le"}},
+    "preview": {"primitive": "triangles", "count": 8450, "indices": {"path": "worlds-indices.u32le"}},
+    "foreground": {"primitive": "triangles", "count": 4225, "indices": {"path": "foreground-indices.u32le"}}
+  },
+  "passes": [
+    {"name": "night_sky", "phase": "render", "fragment": "wide-sky.frag", "outputs": ["scene"], "clear": true},
+    {"name": "inventory", "phase": "render", "workspace_items": "previews", "vertex": "wide-preview.vert", "fragment": "wide-preview.frag", "mesh": "preview", "outputs": ["scene"], "clear": false, "depth_test": "less_equal", "depth_attachment": {"name": "scene"}, "inputs": {"depth_image": "depth_image", "image": "workspace.item.image", "oldImage": "workspace.item.previous.image"}},
+    {"name": "opaque_worlds", "phase": "render", "vertex": "wide-opaque.vert", "fragment": "wide-planet.frag", "mesh": "worlds", "outputs": ["scene"], "clear": false, "depth_test": "less_equal", "depth_attachment": {"name": "scene", "load": "load"}, "inputs": {"depth_image": "depth_image", "sw": "workspace.source.wallpaper", "spw": "workspace.source.previous.wallpaper", "dw": "workspace.destination.wallpaper", "dpw": "workspace.destination.previous.wallpaper"}},
+    {"name": "foreground_layers", "phase": "render", "workspace_items": "foreground", "vertex": "wide-foreground.vert", "fragment": "wide-foreground.frag", "mesh": "foreground", "outputs": ["scene"], "clear": false, "blend": "premultiplied", "depth_test": "less_equal", "depth_attachment": {"name": "scene", "load": "load", "write": false}, "inputs": {"depth_image": "depth_image", "image": "workspace.item.image", "backdrop": "workspace.item.backdrop", "oldImage": "workspace.item.previous.image", "oldBackdrop": "workspace.item.previous.backdrop"}},
+    {"name": "present", "phase": "render", "fragment": "present.frag", "inputs": {"sceneColor": "scene", "st": "workspace.source.after_shell", "dt": "workspace.destination.after_shell"}, "outputs": ["output"]}
+  ]
+}

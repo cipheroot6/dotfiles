@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.25)
+project(post_wallpaper_lease_fixture LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(HYPRLAND REQUIRED IMPORTED_TARGET hyprland)
+pkg_check_modules(GL REQUIRED IMPORTED_TARGET egl glesv2)
+pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+pkg_get_variable(WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+set(LAYER_SHELL_XML "" CACHE FILEPATH "wlr-layer-shell-unstable-v1.xml from the pinned Hyprland source")
+if(NOT EXISTS "${LAYER_SHELL_XML}")
+    message(FATAL_ERROR "Pass -DLAYER_SHELL_XML=/path/to/pinned/Hyprland/protocols/wlr-layer-shell-unstable-v1.xml")
+endif()
+
+add_library(post-wallpaper-probe MODULE adapter.cpp)
+set_target_properties(post-wallpaper-probe PROPERTIES PREFIX "")
+target_link_libraries(post-wallpaper-probe PRIVATE PkgConfig::HYPRLAND PkgConfig::GL)
+
+# The layer shell XML references xdg_popup, so link the scanner's xdg-shell interfaces too.
+set(PROTOCOL_SOURCES)
+foreach(PROTOCOL layer-shell xdg-shell)
+    if(PROTOCOL STREQUAL "layer-shell")
+        set(XML "${LAYER_SHELL_XML}")
+    else()
+        set(XML "${WAYLAND_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml")
+    endif()
+    set(HEADER "${CMAKE_CURRENT_BINARY_DIR}/${PROTOCOL}-client-protocol.h")
+    set(CODE "${CMAKE_CURRENT_BINARY_DIR}/${PROTOCOL}-protocol.c")
+    add_custom_command(OUTPUT "${HEADER}" "${CODE}"
+        COMMAND "${WAYLAND_SCANNER}" client-header "${XML}" "${HEADER}"
+        COMMAND "${WAYLAND_SCANNER}" private-code "${XML}" "${CODE}"
+        DEPENDS "${XML}" VERBATIM)
+    list(APPEND PROTOCOL_SOURCES "${HEADER}" "${CODE}")
+endforeach()
+add_executable(post-wallpaper-layer-client layer_client.c ${PROTOCOL_SOURCES})
+target_include_directories(post-wallpaper-layer-client PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(post-wallpaper-layer-client PRIVATE PkgConfig::WAYLAND)

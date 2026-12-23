@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "events": ["open"],
+  "wasm": {"path": "witness.wasm", "abi": 1},
+  "window_lifecycle": {"version": 1, "settle_open_fade": true},
+  "buffers": {"marker_vertices": {"bytes": 48}},
+  "meshes": {"marker": {"primitive": "triangles", "count": 6, "attributes": [
+    {"location": 0, "buffer": "marker_vertices", "components": 2, "stride": 8}
+  ]}},
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project"},
+    {"name": "foreground", "fragment": "foreground.frag", "outputs": ["output"]},
+    {"name": "marker_begin", "phase": "initialize", "cpu": "marker_begin"},
+    {"name": "marker_update", "phase": "update", "cpu": "marker_update", "outputs": ["marker_vertices"]},
+    {"name": "marker_draw", "vertex": "marker.vert", "fragment": "marker.frag", "mesh": "marker", "outputs": ["output"]}
+  ],
+  "continuations": [{
+    "version": 1, "id": "witness", "ingress": "accepted_owner_draw", "diagnostic_only": false,
+    "stride": 8, "packet_records": 1, "packet_bytes": 8, "tick_records": 16, "tick_bytes": 128,
+    "begin": "marker_begin", "end": "marker_draw", "max_draws": 1,
+    "slices": [{"placement": "under_owner", "begin": "marker_draw", "end": "marker_draw"}],
+    "lanes": [{"offset": 0, "type": "f32"}, {"offset": 4, "type": "f32"}]
+  }]
+}

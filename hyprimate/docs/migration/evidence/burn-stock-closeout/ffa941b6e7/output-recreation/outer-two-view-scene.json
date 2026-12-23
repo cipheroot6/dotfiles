@@ -1,0 +1,26 @@
+{
+  "hypr_pid": 1220927,
+  "kwin_pid": 1220309,
+  "windows": [
+    {
+      "height": 960,
+      "hidden": false,
+      "minimized": false,
+      "normal": true,
+      "pid": 1220927,
+      "width": 1280,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "height": 480,
+      "hidden": false,
+      "minimized": false,
+      "normal": true,
+      "pid": 1220927,
+      "width": 640,
+      "x": 640,
+      "y": 360
+    }
+  ]
+}

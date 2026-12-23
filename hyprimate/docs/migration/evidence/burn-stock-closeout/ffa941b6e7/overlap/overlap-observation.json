@@ -1,0 +1,253 @@
+{
+  "close_blur_receipts": [
+    "DEBUG ]: [CAnimationCloseRenderer::draw_item] [hyprimate] shader close blur queued: native_unwarped"
+  ],
+  "device": {
+    "hardware": true,
+    "lines": [
+      "DEBUG from aquamarine ]: zwp_linux_dmabuf_v1: Got node /dev/dri/renderD129",
+      "DEBUG ]: [Render::GL::CHyprOpenGLImpl::eglDeviceFromDRMFD] eglDeviceFromDRMFD: Using device /dev/dri/card2",
+      "DEBUG ]: [Render::GL::CHyprOpenGLImpl::CHyprOpenGLImpl] Vendor: NVIDIA Corporation",
+      "DEBUG ]: [Render::GL::CHyprOpenGLImpl::CHyprOpenGLImpl] Renderer: NVIDIA GeForce RTX 5060 Ti/PCIe/SSE2"
+    ],
+    "owned_drm_fds": [
+      {
+        "device": "/dev/dri/renderD129",
+        "fd": "16"
+      },
+      {
+        "device": "/dev/dri/renderD129",
+        "fd": "17"
+      },
+      {
+        "device": "/dev/dri/renderD129",
+        "fd": "31"
+      },
+      {
+        "device": "/dev/dri/renderD129",
+        "fd": "43"
+      },
+      {
+        "device": "/dev/dri/renderD129",
+        "fd": "57"
+      }
+    ],
+    "pci_device": "0000:0a:00.0",
+    "requested_node": "/dev/dri/renderD129"
+  },
+  "evidence_backend": "nested-wayland",
+  "limitations": "The identity-free overlap receipt is attributed only by its immediately adjacent retained denial and the sole staged owner in this isolated close interval.",
+  "mapping_receipts": [
+    "[hyprimate] native fadeout tracked owner=1 fadeout=1 address=0x56397ac32450 owner_address=0x56397acb09a0"
+  ],
+  "monitors": [
+    {
+      "activeWorkspace": {
+        "address": "1",
+        "id": 1,
+        "name": "1",
+        "type": "normal"
+      },
+      "activelyTearing": false,
+      "availableModes": [
+        "1280x720@60.00Hz"
+      ],
+      "colorManagementPreset": "srgb",
+      "currentFormat": "XRGB8888",
+      "description": "",
+      "directScanoutBlockedBy": [
+        "USER",
+        "CANDIDATE"
+      ],
+      "directScanoutTo": "0",
+      "disabled": false,
+      "dpmsStatus": true,
+      "focused": true,
+      "hardwareCursorsInUse": false,
+      "hardwareDetails": {
+        "backend": "wayland",
+        "bt2020": false,
+        "chroma": false,
+        "hdr": false,
+        "vrrCapable": false
+      },
+      "height": 960,
+      "id": 0,
+      "make": "",
+      "mirrorOf": "none",
+      "model": "",
+      "name": "WAYLAND-1",
+      "physicalHeight": 0,
+      "physicalWidth": 0,
+      "refreshRate": 60.0,
+      "reserved": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "scale": 1,
+      "sdrBrightness": 1,
+      "sdrMaxLuminance": 80,
+      "sdrMinLuminance": 0.2,
+      "sdrSaturation": 1,
+      "serial": "",
+      "solitary": "0",
+      "solitaryBlockedBy": [
+        "NOTIFICATION",
+        "WINDOWED",
+        "CANDIDATE"
+      ],
+      "specialWorkspace": {
+        "address": "",
+        "name": "",
+        "type": ""
+      },
+      "tearingBlockedBy": [
+        "NOT_TORN",
+        "USER",
+        "SUPPORT",
+        "CANDIDATE"
+      ],
+      "transform": 0,
+      "vrr": false,
+      "width": 1280,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "activeWorkspace": {
+        "address": "2",
+        "id": 2,
+        "name": "2",
+        "type": "normal"
+      },
+      "activelyTearing": false,
+      "availableModes": [
+        "1920x1080@60.00Hz"
+      ],
+      "colorManagementPreset": "srgb",
+      "currentFormat": "XRGB8888",
+      "description": "",
+      "directScanoutBlockedBy": [
+        "USER",
+        "CANDIDATE"
+      ],
+      "directScanoutTo": "0",
+      "disabled": false,
+      "dpmsStatus": true,
+      "focused": false,
+      "hardwareCursorsInUse": false,
+      "hardwareDetails": {
+        "backend": "headless",
+        "bt2020": false,
+        "chroma": false,
+        "hdr": false,
+        "vrrCapable": false
+      },
+      "height": 480,
+      "id": 1,
+      "make": "",
+      "mirrorOf": "none",
+      "model": "",
+      "name": "BURN-OVERLAP",
+      "physicalHeight": 0,
+      "physicalWidth": 0,
+      "refreshRate": 60.0,
+      "reserved": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "scale": 1,
+      "sdrBrightness": 1,
+      "sdrMaxLuminance": 80,
+      "sdrMinLuminance": 0.2,
+      "sdrSaturation": 1,
+      "serial": "",
+      "solitary": "0",
+      "solitaryBlockedBy": [
+        "NOTIFICATION",
+        "WINDOWED",
+        "CANDIDATE"
+      ],
+      "specialWorkspace": {
+        "address": "",
+        "name": "",
+        "type": ""
+      },
+      "tearingBlockedBy": [
+        "NOT_TORN",
+        "USER",
+        "ZOOM",
+        "SUPPORT",
+        "CANDIDATE"
+      ],
+      "transform": 0,
+      "vrr": false,
+      "width": 640,
+      "x": 320,
+      "y": 240
+    }
+  ],
+  "no_blur": "false",
+  "no_screen_share": "false",
+  "overlap_denial": "[hyprimate] scoped observation denied reason=overlap",
+  "owner": {
+    "acceptsInput": true,
+    "address": "0x56397acb09a0",
+    "allowedOverFullscreen": true,
+    "at": [
+      400,
+      300
+    ],
+    "class": "paper_scene.py",
+    "contentType": "none",
+    "floating": true,
+    "focusHistoryID": 0,
+    "fullscreen": 0,
+    "fullscreenClient": 0,
+    "fullscreenHandler": "default",
+    "grouped": [],
+    "hidden": false,
+    "inhibitingIdle": false,
+    "initialClass": "paper_scene.py",
+    "initialTitle": "PaperEvidence-burn-overlap",
+    "mapped": true,
+    "monitor": 0,
+    "pid": 699206,
+    "pinFullscreened": false,
+    "pinned": false,
+    "size": [
+      440,
+      300
+    ],
+    "stableId": "18000002",
+    "swallowing": "0x0",
+    "tags": [],
+    "tearingHint": false,
+    "title": "PaperEvidence-burn-overlap",
+    "visible": true,
+    "workspace": {
+      "address": "1",
+      "id": 1,
+      "name": "1",
+      "type": "normal"
+    },
+    "xdgDescription": "",
+    "xdgTag": "",
+    "xwayland": false
+  },
+  "owner_box": [
+    400,
+    300,
+    440,
+    300
+  ],
+  "owner_id": "1",
+  "profile": "overlap-profile.json",
+  "retained_denial": "[hyprimate] retained observation denied reason=box owner=1 revision=1",
+  "staged": "[hyprimate] continuation staged owner=1 revision=1 generation=1 declaration=1 records=1",
+  "status": "observed"
+}

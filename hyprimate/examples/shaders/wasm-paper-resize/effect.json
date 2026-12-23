@@ -1,0 +1,241 @@
+{
+  "version": 2,
+  "blur_mask": true,
+  "events": [
+    "resize"
+  ],
+  "wasm": {
+    "path": "simulation.wasm",
+    "abi": 1
+  },
+  "helpers": [
+    "paper-common.glsl"
+  ],
+  "parameters": {
+    "flutter_air_resistance": {
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    "flutter_frequency": {
+      "type": "float",
+      "default": 1.2,
+      "min": 0.1,
+      "max": 4
+    },
+    "flutter_intensity": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    "flutter_lift": {
+      "type": "float",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
+    },
+    "flutter_torsion": {
+      "type": "float",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    "glide_corner_lift": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1
+    },
+    "glide_edge_curl": {
+      "type": "float",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
+    },
+    "glide_friction": {
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    "glide_shadow_separation": {
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 1
+    },
+    "inertia": {
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    "move_style": {
+      "type": "int",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    "resize_crease_density": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    "resize_curl_intensity": {
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    "resize_fold_intensity": {
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    "settle_damping": {
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1
+    },
+    "shading": {
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    "stiffness": {
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 1
+    }
+  },
+  "window_lifecycle": {
+    "mapped_blur": true,
+    "blur_source": "shape",
+    "version": 1,
+    "drive_body": false,
+    "handoff_bytes": 15304,
+    "presentation_checkpoints": 8,
+    "worker": {"version": 3}
+  },
+  "buffers": {
+    "positions": {
+      "bytes": 15000
+    },
+    "material": {
+      "bytes": 96
+    }
+  },
+  "meshes": {
+    "sheet": {
+      "primitive": "triangles",
+      "count": 3456,
+      "indices": {
+        "path": "surface-indices.u32le"
+      },
+      "attributes": [
+        {
+          "location": 0,
+          "buffer": "positions",
+          "components": 3,
+          "stride": 24,
+          "offset": 0
+        },
+        {
+          "location": 1,
+          "buffer": "positions",
+          "components": 3,
+          "stride": 24,
+          "offset": 12
+        }
+      ]
+    }
+  },
+  "textures": {
+    "light_depth_packed": {
+      "format": "rgba8",
+      "lifetime": "transient",
+      "filter": "nearest",
+      "padding": [64, 64]
+    },
+    "sheet_color": {
+      "format": "rgba8",
+      "lifetime": "transient",
+      "filter": "nearest",
+      "padding": [64, 64]
+    }
+  },
+  "passes": [
+    {
+      "name": "simulate",
+      "phase": "update",
+      "cpu": "simulate",
+      "outputs": ["positions", "material"]
+    },
+    {
+      "name": "shadow_depth",
+      "mesh": "sheet",
+      "vertex": "shadow-depth.vert",
+      "fragment": "shadow-depth.frag",
+      "blocks": {
+        "PaperMaterial": "material"
+      },
+      "outputs": [
+        "light_depth_packed"
+      ],
+      "depth_test": "less",
+      "depth_attachment": {
+        "name": "light_depth"
+      }
+    },
+    {
+      "name": "desktop_shadow",
+      "mesh": "sheet",
+      "vertex": "desktop-shadow.vert",
+      "fragment": "desktop-shadow.frag",
+      "blocks": {
+        "PaperMaterial": "material"
+      },
+      "outputs": [
+        "sheet_color"
+      ],
+      "blend": "maximum"
+    },
+    {
+      "name": "sheet",
+      "mesh": "sheet",
+      "vertex": "paper.vert",
+      "fragment": "paper.frag",
+      "blocks": {
+        "PaperMaterial": "material"
+      },
+      "inputs": {
+        "lightDepthPacked": "light_depth_packed"
+      },
+      "outputs": [
+        "sheet_color"
+      ],
+      "clear": false,
+      "depth_test": "less",
+      "depth_attachment": {
+        "name": "sheet_depth"
+      }
+    },
+    {
+      "name": "present",
+      "fragment": "present.frag",
+      "inputs": {
+        "sheetColor": "sheet_color"
+      },
+      "outputs": [
+        "output"
+      ]
+    }
+  ]
+}

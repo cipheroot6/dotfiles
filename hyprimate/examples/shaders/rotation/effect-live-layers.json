@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "events": ["workspace"],
+  "workspace_capture": {
+    "profile": "scene_stack",
+    "timing": "configured",
+    "live_boundary": 1,
+    "live_layers": true
+  },
+  "parameters": {
+    "gap_fill_style": {"type": "int", "default": 3, "min": 0, "max": 3},
+    "gap_fill_color": {"type": "vec4", "default": [0, 0, 0, 1], "min": 0, "max": 1},
+    "gap_fill_blur": {"type": "float", "default": 0, "min": 0, "max": 64}
+  },
+  "passes": [{
+    "name": "rotation",
+    "phase": "render",
+    "vertex": "rotation.vert",
+    "fragment": "rotation.frag",
+    "inputs": {
+      "sourceWall": "workspace.source.wallpaper",
+      "sourceBottom": "workspace.source.before_windows",
+      "sourceWindows": "workspace.source.after_windows",
+      "sourceImage": "workspace.source.after_shell",
+      "destinationWall": "workspace.destination.wallpaper",
+      "destinationBottom": "workspace.destination.before_windows",
+      "destinationWindows": "workspace.destination.after_windows",
+      "destinationImage": "workspace.destination.after_shell"
+    },
+    "outputs": ["output"],
+    "clear": false
+  }]
+}

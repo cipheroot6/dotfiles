@@ -5,13 +5,13 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import "."
 
-// Entry point for standalone screenshot overlay:
+// Entry point for unified capture overlay (screenshot + screen recording):
 //   quickshell -p "$HOME/.config/quickshell/screenshot/shell.qml"
 //
-// Starts immediately in the configured mode (default: region), captures all
-// monitors with `grim -l 0`, shows the overlay, and quits cleanly when finished
-// or cancelled. Optional mode override via LYNE_SS_MODE=region|window|screen|color
-// and action override via LYNE_SS_ACTION=save|copy|edit.
+// Optional overrides:
+//   LYNE_CAPTURE_TYPE=screenshot|record
+//   LYNE_SS_MODE=region|window|screen|color
+//   LYNE_SS_ACTION=save|copy|edit
 ShellRoot {
     id: root
 
@@ -22,8 +22,9 @@ ShellRoot {
     }
 
     Component.onCompleted: {
+        const captureType = Quickshell.env("LYNE_CAPTURE_TYPE");
         const mode = Quickshell.env("LYNE_SS_MODE");
         const action = Quickshell.env("LYNE_SS_ACTION");
-        manager.startCapture(mode || Theme.screenshotMode, action || Theme.screenshotAction);
+        manager.startCapture(mode || Theme.screenshotMode, action || Theme.screenshotAction, captureType || Theme.captureType);
     }
 }

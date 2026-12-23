@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "events": ["open", "move", "resize", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "blur_mask": true,
+  "window_lifecycle": {"version": 1, "mapped_blur": true, "drive_body": true, "settle_open_fade": true, "blur_source": "shape", "output_layout": true, "partial_close_source": true},
+  "parameters": {
+    "count": {"type": "int", "default": 0, "min": 0, "max": 512},
+    "geometry": {"type": "vec4", "default": [0, 0, 0, 0]},
+    "identity": {"type": "int", "default": 0, "min": 0, "max": 1},
+    "mesh_count": {"type": "int", "default": 0, "min": 0, "max": 33456},
+    "transport": {"type": "int", "default": 1, "min": 0, "max": 3},
+    "worker_size": {"type": "float", "default": 1, "min": 0, "max": 2}
+  },
+  "textures": {"atlas": {"path": "atlas.png", "filter": "linear"}},
+  "buffers": {"mesh": {"bytes": 669120}, "quads": {"bytes": 40960}},
+  "meshes": {
+    "print": {"primitive": "triangles", "count": 33456, "draw_count": "mesh_count", "attributes": [
+      {"location": 0, "buffer": "mesh", "components": 3, "stride": 20, "offset": 0},
+      {"location": 1, "buffer": "mesh", "components": 2, "stride": 20, "offset": 12}
+    ]},
+    "effects": {"primitive": "triangle_strip", "count": 4, "instances": 512, "draw_instances": "count", "attributes": [
+      {"location": 0, "buffer": "quads", "components": 4, "stride": 80, "offset": 0, "divisor": 1},
+      {"location": 1, "buffer": "quads", "components": 4, "stride": 80, "offset": 16, "divisor": 1},
+      {"location": 2, "buffer": "quads", "components": 4, "stride": 80, "offset": 32, "divisor": 1},
+      {"location": 3, "buffer": "quads", "components": 4, "stride": 80, "offset": 48, "divisor": 1},
+      {"location": 4, "buffer": "quads", "components": 4, "stride": 80, "offset": 64, "divisor": 1}
+    ]}
+  },
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project", "outputs": ["mesh", "quads"], "parameters": ["count", "geometry", "identity", "mesh_count"]},
+    {"name": "print", "vertex": "close.vert", "fragment": "construction.frag", "mesh": "print", "inputs": {"atlas": "atlas"}, "outputs": ["output"], "blend": "premultiplied"},
+    {"name": "effects", "vertex": "construction.vert", "fragment": "construction.frag", "mesh": "effects", "inputs": {"atlas": "atlas"}, "outputs": ["output"], "clear": false, "blend": "premultiplied"}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "events": ["open"],
+  "textures": {
+    "layer": {"format": "rgba8", "lifetime": "transient"}
+  },
+  "passes": [
+    {"name": "seed", "fragment": "seed.frag", "outputs": ["layer"]},
+    {"name": "accumulate", "fragment": "accumulate.frag", "blend": "additive", "clear": false, "outputs": ["layer"]},
+    {"name": "clip", "fragment": "clip.frag", "blend": "destination_in", "clear": false, "outputs": ["layer"]},
+    {"name": "paint_mask", "fragment": "tint.frag", "blend": "source_in", "clear": false, "outputs": ["layer"]},
+    {"name": "underlay", "fragment": "backdrop.frag", "blend": "destination_over", "clear": false, "outputs": ["layer"]},
+    {"name": "present", "fragment": "present.frag", "inputs": {"paint": "layer"}, "outputs": ["output"]}
+  ]
+}

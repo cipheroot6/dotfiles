@@ -31,15 +31,23 @@ Item {
     width: implicitWidth
     height: implicitHeight
 
-    // Active MPRIS player selection
+    // Active MPRIS player selection — prefer local players over KDE Connect
     readonly property var targetPlayer: {
         const list = Mpris.players.values;
         if (!list || list.length === 0) return null;
+        const real = [];
         for (let i = 0; i < list.length; i++) {
-            if (list[i] && list[i].playbackState === MprisPlaybackState.Playing)
-                return list[i];
+            const p = list[i];
+            if (p && !(p.dbusName || "").includes("playerctld"))
+                real.push(p);
         }
-        return list[0];
+        const local = real.filter(p => !(p.dbusName || "").includes("kdeconnect."));
+        const remote = real.filter(p => (p.dbusName || "").includes("kdeconnect."));
+        return local.find(p => p.playbackState === MprisPlaybackState.Playing)
+            ?? remote.find(p => p.playbackState === MprisPlaybackState.Playing)
+            ?? local[0]
+            ?? remote[0]
+            ?? null;
     }
 
     readonly property bool hasPlayer: targetPlayer !== null

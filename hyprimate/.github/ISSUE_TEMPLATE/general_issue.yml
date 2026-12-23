@@ -1,0 +1,19 @@
+name: General Issue
+description: Raise an issue that does not fit another category.
+title: "[Issue]: "
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details and relevant context
+      description: Include steps, examples, or references where useful.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What outcome are you looking for?

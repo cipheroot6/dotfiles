@@ -34,6 +34,7 @@ Item {
     property string remaining: "N/A"
     property string voltage: "—"
     property string wattage: "0.0W"
+    property real systemWatts: -1
     property string health: "—"
     property string tempText: "—"
 
@@ -368,7 +369,7 @@ Item {
                         Layout.alignment: Qt.AlignVCenter
                         spacing: 4
                         Text { text: "Wattage:"; color: root.cMuted; font.family: root.barFont; font.pixelSize: 10 }
-                        Text { text: root.wattage; color: root.cAccent; font.family: root.barFont; font.pixelSize: 11; font.bold: true }
+                        Text { text: (root.acOnline && (root.statusText === "Not charging" || root.statusText === "Full") && root.systemWatts >= 0) ? (root.systemWatts.toFixed(1) + "W") : root.wattage; color: root.cAccent; font.family: root.barFont; font.pixelSize: 11; font.bold: true }
                     }
 
                     Item { Layout.fillWidth: true }

@@ -1,0 +1,9 @@
+{
+  "kwin_owned_fds": [
+    "35",
+    "47",
+    "63"
+  ],
+  "kwin_pid": 1220309,
+  "node": "/dev/dri/renderD129"
+}

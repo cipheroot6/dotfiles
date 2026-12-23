@@ -1,0 +1,27 @@
+# Generated build trees
+/build/
+**/build/
+/cmake-build-*/
+/build-wasm/
+
+# Generated benchmark and profiler output
+/.benchmarks/
+
+
+# Captured demo and test videos
+*.mp4
+*.mkv
+*.webm
+*.mov
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+/.pytest_cache/
+
+# AI
+/.hermes/
+/.claude/
+/.project-manager/
+/graft/
+/local:

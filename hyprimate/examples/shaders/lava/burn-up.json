@@ -1,0 +1,190 @@
+{
+  "version": 2,
+  "events": [
+    "workspace"
+  ],
+  "workspace_capture": {
+    "profile": "window_coverage",
+    "timing": "native"
+  },
+  "helpers": [
+    "material.glsl"
+  ],
+  "parameters": {
+    "variant": {
+      "type": "int",
+      "default": 3,
+      "min": 0,
+      "max": 3
+    },
+    "viscosity": {
+      "type": "float",
+      "default": 0.72,
+      "min": 0,
+      "max": 1
+    },
+    "cooling_rate": {
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1
+    },
+    "crust_amount": {
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1
+    },
+    "glow_intensity": {
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    "detail_preservation": {
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 1
+    },
+    "trail_smear": {
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1
+    },
+    "edge_drip": {
+      "type": "float",
+      "default": 0.15,
+      "min": 0,
+      "max": 1
+    },
+    "ash_amount": {
+      "type": "float",
+      "default": 0.08,
+      "min": 0,
+      "max": 1
+    },
+    "cooling_flow_leading_bulge": {
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    "cooling_flow_trailing_stretch": {
+      "type": "float",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    "cooling_flow_molten_turbulence": {
+      "type": "float",
+      "default": 0.3,
+      "min": 0,
+      "max": 1
+    },
+    "basalt_flow_crust_thickness": {
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 1
+    },
+    "basalt_flow_fissure_width": {
+      "type": "float",
+      "default": 0.28,
+      "min": 0,
+      "max": 1
+    },
+    "basalt_flow_ember_visibility": {
+      "type": "float",
+      "default": 0.12,
+      "min": 0,
+      "max": 1
+    },
+    "basalt_flow_mass_density": {
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1
+    },
+    "pahoehoe_rope_strength": {
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    "pahoehoe_fold_scale": {
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    "pahoehoe_ripple_speed": {
+      "type": "float",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    "pahoehoe_surface_roll": {
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    "crust_plates_plate_size": {
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    "crust_plates_plate_rigidity": {
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    "crust_plates_seam_glow": {
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    "crust_plates_plate_drift": {
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1
+    },
+    "crust_plates_plate_compression": {
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1
+    },
+    "crust_plates_submelt_visibility": {
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    }
+  },
+  "passes": [
+    {
+      "name": "lava",
+      "phase": "render",
+      "fragment": "lava-burn-up.frag",
+      "inputs": {
+        "sourceImage": "workspace.source.after_shell",
+        "sourceBottom": "workspace.source.before_windows",
+        "sourceWindows": "workspace.source.after_windows",
+        "destinationImage": "workspace.destination.after_shell",
+        "destinationBottom": "workspace.destination.before_windows",
+        "destinationWindows": "workspace.destination.after_windows"
+      },
+      "outputs": [
+        "output"
+      ],
+      "clear": false
+    }
+  ]
+}

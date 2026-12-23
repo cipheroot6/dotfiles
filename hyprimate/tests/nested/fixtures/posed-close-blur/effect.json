@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "events": ["close"],
+  "blur_mask": true,
+  "event_capabilities": {"version": 1, "close": {"required": ["posed_close_blur"]}},
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "window_lifecycle": {"version": 1},
+  "passes": [
+    {"name": "initialize", "phase": "initialize", "cpu": "initialize"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project"},
+    {"name": "paint", "fragment": "paint.frag", "outputs": ["output"]}
+  ]
+}

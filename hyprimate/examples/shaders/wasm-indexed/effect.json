@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "events": ["open"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "meshes": {
+    "triangles": {"primitive": "triangles", "count": 6,
+                  "index_stream": {"format": "u16", "capacity": 3}}
+  },
+  "passes": [
+    {"name": "indices", "phase": "update", "cpu": "update",
+     "outputs": ["mesh.triangles.indices"]},
+    {"name": "material", "mesh": "triangles", "vertex": "geometry.vert",
+     "fragment": "material.frag", "outputs": ["output"]}
+  ]
+}

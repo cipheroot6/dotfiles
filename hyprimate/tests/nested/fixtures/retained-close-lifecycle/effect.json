@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "events": ["close"],
+  "event_capabilities": {"version": 1, "close": {"required": ["retained_close_recenter"]}},
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "window_lifecycle": {"version": 1},
+  "passes": [
+    {"name": "initialize", "phase": "initialize", "cpu": "initialize"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project"},
+    {"name": "copy", "fragment": "copy.frag", "outputs": ["output"]}
+  ]
+}

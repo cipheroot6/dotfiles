@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "events": ["open", "close"],
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "parameters": {
+    "visibleIndices": {"type": "int", "default": 6, "min": 0, "max": 6},
+    "visibleInstances": {"type": "int", "default": 0, "min": 0, "max": 3}
+  },
+  "buffers": {"offsets": {"bytes": 24}},
+  "meshes": {
+    "cards": {"count": 4, "instances": 3, "indices": [0, 1, 2, 2, 1, 3],
+      "draw_count": "visibleIndices", "draw_instances": "visibleInstances",
+      "attributes": [{"location": 0, "buffer": "offsets", "components": 2, "divisor": 1}]}
+  },
+  "passes": [
+    {"name": "position_cards", "phase": "initialize", "cpu": "initialize", "outputs": ["offsets"]},
+    {"name": "reveal_cards", "phase": "update", "cpu": "update", "outputs": ["offsets"],
+      "parameters": ["visibleIndices", "visibleInstances"]},
+    {"name": "source", "fragment": "source.frag", "outputs": ["output"]},
+    {"name": "cards", "vertex": "cards.vert", "fragment": "cards.frag", "mesh": "cards",
+      "outputs": ["output"], "clear": false, "blend": "premultiplied"}
+  ]
+}

@@ -1,4 +1,5 @@
 {
+  "captureType": "record",
   "mode": "region",
   "action": "save",
   "folder": "",
@@ -10,5 +11,19 @@
   "dim": 60,
   "guides": true,
   "hints": true,
-  "animations": true
+  "animations": true,
+  "recordFolder": "",
+  "recordFilename": "Recording_%Y-%m-%d_%H-%M-%S",
+  "recordFps": 60,
+  "recordQuality": "very_high",
+  "recordCodec": "h264",
+  "recordContainer": "mp4",
+  "recordAudio": "output",
+  "recordCursor": true,
+  "recordCountdown": 0,
+  "recordCopyClipboard": true,
+  "recordShowOutline": true,
+  "recordAspectRatio": "free",
+  "replayEnabled": false,
+  "replaySeconds": 30
 }

@@ -1,0 +1,116 @@
+diff --git a/src/render/ElementRenderer.cpp b/src/render/ElementRenderer.cpp
+index e6ffe0fc1..82aa99166 100644
+--- a/src/render/ElementRenderer.cpp
++++ b/src/render/ElementRenderer.cpp
+@@ -1,5 +1,6 @@
+ #include "ElementRenderer.hpp"
+ #include "SceneResources.hpp"
++#include "PrivateCaptureTiming.hpp"
+ #include "Renderer.hpp"
+ #include "../layout/LayoutManager.hpp"
+ #include "../desktop/view/window/Window.hpp"
+@@ -743,6 +744,7 @@ void IElementRenderer::drawTransformedWindow(CRenderContext& ctx, WP<CTransforme
+         renderData.fbSize          = SOURCECANVAS.size();
+         g_pHyprRenderer->setProjectionType(ctx, RPT_EXPORT);
+ 
++        PrivateCaptureTiming::Scope privateTiming("transformed-source", !ctx.m_renderingSnapshot && !ctx.m_renderingCapture);
+         g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
+ 
+         renderData.renderModif = {};
+@@ -750,6 +752,7 @@ void IElementRenderer::drawTransformedWindow(CRenderContext& ctx, WP<CTransforme
+         renderData.noSimplify                 = true;
+         renderData.renderingTransformedSource = true;
+         element->m_data.pass->render(ctx, CANVASDAMAGE);
++        privateTiming.complete();
+ 
+         renderData.renderModif = {};
+         last                   = transformWindowFB({.framebuffer = fb, .box = SOURCECANVAS});
+diff --git a/src/render/Renderer.cpp b/src/render/Renderer.cpp
+index a748a5457..2d8b2df63 100644
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -61,6 +61,7 @@
+ #include "ElementRenderer.hpp"
+ #include "Framebuffer.hpp"
+ #include "OpenGL.hpp"
++#include "PrivateCaptureTiming.hpp"
+ #include "Texture.hpp"
+ #include "./pass/PreBlurElement.hpp"
+ #include "../protocols/types/SurfaceState.hpp"
+@@ -3387,6 +3388,10 @@ SP<IFramebuffer> IHyprRenderer::makeSnapshotFB(PHLWINDOW pWindow, eSceneMode mod
+         return nullptr; // ignore, window is not being rendered
+ 
+     LOG(Log::DEBUG, "renderer: making a snapshot of {:x}", rc<uintptr_t>(pWindow.get()));
++    if (PrivateCaptureTiming::enabled())
++        Render::GL::g_pHyprOpenGL->makeEGLCurrent();
++    PrivateCaptureTiming::Scope privateTiming(WORKSPACE ? "workspace-window-snapshot" : "window-snapshot", true);
++
+ 
+     // we need to "damage" the entire monitor
+     // so that we render the entire window
+@@ -3428,6 +3433,7 @@ SP<IFramebuffer> IHyprRenderer::makeSnapshotFB(PHLWINDOW pWindow, eSceneMode mod
+ 
+     finishing = true;
+     endRender();
++    privateTiming.complete();
+ 
+     LOG(Log::DEBUG, "renderer: made a snapshot of {:x}", rc<uintptr_t>(pWindow.get()));
+ 
+diff --git a/src/render/PrivateCaptureTiming.hpp b/src/render/PrivateCaptureTiming.hpp
+new file mode 100644
+index 000000000..d27d60d1c
+--- /dev/null
++++ b/src/render/PrivateCaptureTiming.hpp
+@@ -0,0 +1,52 @@
++#pragma once
++
++// Opt-in, private synthetic-scene measurement. glFinish serializes the GPU;
++// these observations must never be mixed with ordinary performance results.
++#include <GLES2/gl2.h>
++#include <time.h>
++#include <cstdio>
++#include <cstdlib>
++
++namespace PrivateCaptureTiming {
++    inline thread_local bool inScope = false;
++    inline bool enabled() {
++        static const bool value = std::getenv("HYPRLAND_PRIVATE_CAPTURE_TIMING") != nullptr;
++        return value;
++    }
++    inline long long now() {
++        timespec t{};
++        clock_gettime(CLOCK_MONOTONIC, &t);
++        return static_cast<long long>(t.tv_sec) * 1000000000LL + t.tv_nsec;
++    }
++    class Scope {
++      public:
++        Scope(const char* kind, bool active) : m_kind(kind), m_active(active && enabled() && !inScope) {
++            if (m_active) {
++                inScope = true;
++                glFinish(); // Exclude earlier commands; deliberately perturbs scheduling.
++                m_start = now();
++            }
++        }
++        ~Scope() {
++            if (m_active)
++                inScope = false;
++        }
++        void complete() {
++            if (!m_active)
++                return;
++            const auto submit = now();
++            glFinish();
++            const auto complete = now();
++            // CPU interval is submission-side wall time; the completed interval
++            // is a serialized wall-time upper bound, not GPU execution time.
++            std::fprintf(stderr, "[hyprland] private-capture-timing kind=%s start_ns=%lld submit_ns=%lld complete_ns=%lld\n",
++                         m_kind, m_start, submit, complete);
++            m_active = false;
++            inScope = false;
++        }
++      private:
++        const char* m_kind;
++        bool m_active;
++        long long m_start = 0;
++    };
++}

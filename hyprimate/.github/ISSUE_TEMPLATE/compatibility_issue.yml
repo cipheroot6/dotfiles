@@ -1,0 +1,26 @@
+name: Compatibility Issue
+description: Report an installation, build, or runtime compatibility problem.
+title: "[Compatibility]: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is incompatible or failing?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Distribution, Hyprland version, and install method
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce and error output
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workarounds tried

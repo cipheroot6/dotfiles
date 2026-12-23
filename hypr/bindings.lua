@@ -41,7 +41,7 @@ hl.bind("CTRL + ALT + M",             hl.dsp.exec_cmd("pactl set-sink-mute @DEFA
 hl.bind("CTRL + SPACE",               hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 hl.bind("SUPER + Z",                  hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 
--- 3-finger touchpad gestures (music & volume)
+-- 3-finger touchpad gestures (music, volume & Super+Shift workspace swipe)
 hl.gesture({
     fingers = 3,
     direction = "right",
@@ -82,6 +82,12 @@ hl.gesture({
             vol_acc = 0
         end,
     },
+})
+hl.gesture({
+    fingers = 3,
+    direction = "vertical",
+    mods = "SUPER SHIFT",
+    action = "workspace",
 })
 hl.bind("mouse:274", hl.dsp.exec_cmd("playerctl play-pause"), {
     locked = true,
@@ -240,6 +246,8 @@ hl.bind("SUPER + SHIFT + down",       hl.dsp.window.move({ direction = "down" })
 hl.bind("SUPER + mouse:272",          hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + mouse_down",         hl.dsp.focus({ workspace = "e+1" }))
 hl.bind("SUPER + mouse_up",           hl.dsp.focus({ workspace = "e-1" }))
+hl.bind("SUPER + SHIFT + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
+hl.bind("SUPER + SHIFT + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 
 -- Reload config / toggle bars & dynamic island
 hl.bind("SUPER + R",                  hl.dsp.exec_cmd(island_toggle), { description = "Toggle dynamic island" })
@@ -258,6 +266,7 @@ hl.bind("SUPER + V",                  hl.dsp.send_shortcut({ mods = "SHIFT", key
 hl.bind("Print",                      hl.dsp.exec_cmd('geom=$(slurp) && grim -g "$geom" - | wl-copy && ' .. notify_cmd("Screenshot", "Screenshot copied", "Copied to clipboard")), { description = "Screenshot region to clipboard" })
 hl.bind("SUPER + Print",              hl.dsp.exec_cmd('mkdir -p "$HOME/Pictures/screenshots" && grim "$HOME/Pictures/screenshots/Screenshot-$(date +%Y%m%d-%H%M%S).png" && ' .. notify_cmd("Screenshot", "Screenshot saved", "Saved in ~/Pictures/screenshots")), { description = "Screenshot fullscreen to file" })
 hl.bind("SUPER + SHIFT + Print",      hl.dsp.exec_cmd("flameshot gui"), { description = "Screenshot with Flameshot" })
+hl.bind("SHIFT + Print",              hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/toggle-record.sh"), { description = "Unified capture / screen recording" })
 hl.bind("SUPER + CTRL + Print",       hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/toggle-record.sh"), { description = "Toggle screen recording" })
 
 -- Dynamic Island overview

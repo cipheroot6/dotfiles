@@ -19,4 +19,7 @@ hl.config({
         hide_on_key_press = true,
         inactive_timeout  = 5,
     },
+    gestures = {
+        workspace_swipe_use_r = true,
+    },
 })

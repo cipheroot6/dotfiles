@@ -1,0 +1,70 @@
+{
+  "version": 2,
+  "events": ["open", "move", "resize", "close"],
+  "blur_mask": true,
+  "wasm": {"path": "simulation.wasm", "abi": 1},
+  "window_lifecycle": {
+    "version": 1,
+    "drive_body": true,
+    "motion_trigger": "translation",
+    "close_placement": "fixed",
+    "close_blur": "native_unwarped",
+    "mapped_blur": true,
+    "blur_source": "shape",
+    "edge_frame": {
+      "open": {"bounds": "screen", "fallback": "bottom"},
+      "close": {"bounds": "screen", "fallback": "bottom", "side": "auto"}
+    }
+  },
+  "parameters": {
+    "close_color": {"type": "vec4", "default": [0.0, 0.0, 0.0, 1.0]},
+    "close_elasticity": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "close_momentum": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "close_splash": {"type": "bool", "default": true},
+    "close_strength": {"type": "float", "default": 0.65, "min": 0.0, "max": 1.5},
+    "emerge_drag": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "meniscus_color": {"type": "vec4", "default": [0.0, 0.0, 0.0, 1.0]},
+    "meniscus_count": {"type": "int", "default": 0, "min": 0, "max": 576},
+    "movement_elasticity": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "movement_momentum": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "movement_strength": {"type": "float", "default": 0.65, "min": 0.0, "max": 1.5},
+    "movement_variation": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "movement_viscosity": {"type": "float", "default": 0.75, "min": 0.0, "max": 1.0},
+    "natural_timing": {"type": "bool", "default": true},
+    "open_color": {"type": "vec4", "default": [0.0, 0.0, 0.0, 1.0]},
+    "open_elasticity": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "open_momentum": {"type": "float", "default": 0.5, "min": 0.0, "max": 1.0},
+    "open_strength": {"type": "float", "default": 0.65, "min": 0.0, "max": 1.5},
+    "surface_count": {"type": "int", "default": 0, "min": 0, "max": 6144}
+  },
+  "buffers": {
+    "meniscus_vertices": {"bytes": 9216},
+    "surface_vertices": {"bytes": 17424}
+  },
+  "meshes": {
+    "meniscus": {
+      "primitive": "triangles",
+      "count": 576,
+      "draw_count": "meniscus_count",
+      "attributes": [{"location": 0, "buffer": "meniscus_vertices", "components": 4}]
+    },
+    "surface": {
+      "primitive": "triangles",
+      "count": 1089,
+      "indices": {"path": "surface-indices.u32le"},
+      "draw_count": "surface_count",
+      "attributes": [{"location": 0, "buffer": "surface_vertices", "components": 4}]
+    }
+  },
+  "passes": [
+    {"name": "begin", "phase": "initialize", "cpu": "begin"},
+    {"name": "observe", "phase": "update", "cpu": "observe"},
+    {"name": "project", "phase": "update", "cpu": "project",
+     "outputs": ["surface_vertices", "meniscus_vertices"],
+     "parameters": ["surface_count", "meniscus_count", "meniscus_color"]},
+    {"name": "meniscus", "vertex": "liquid.vert", "fragment": "meniscus.frag",
+     "mesh": "meniscus", "outputs": ["output"], "blend": "premultiplied"},
+    {"name": "surface", "vertex": "liquid.vert", "fragment": "surface.frag",
+     "mesh": "surface", "outputs": ["output"], "clear": false, "blend": "premultiplied"}
+  ]
+}

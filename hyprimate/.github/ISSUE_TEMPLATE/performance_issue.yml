@@ -1,0 +1,28 @@
+name: Performance Issue
+description: Report slowdowns, stuttering, or unusually high resource use.
+title: "[Performance]: "
+body:
+  - type: textarea
+    id: symptom
+    attributes:
+      label: What performance problem did you observe?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Include the animation/style, configuration, and steps.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Hyprland and Hyprimate versions, GPU, and driver
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: Measurements or comparison
+      description: Include frame rate, timings, or before/after details if available.

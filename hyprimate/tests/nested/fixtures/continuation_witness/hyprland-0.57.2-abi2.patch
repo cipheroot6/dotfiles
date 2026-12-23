@@ -1,0 +1,3324 @@
+Experimental private continuation witness for Hyprland 11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947. Not for production deployment.
+
+BSD 3-Clause License
+
+Copyright (c) 2022-2026, vaxerski
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -12,6 +12,12 @@
+ include(CTest)
+ include(CheckIncludeFile)
+ include(GNUInstallDirs)
++option(HYPRLAND_EXPERIMENTAL_CONTINUATION_FENCE "Enable the unqualified private continuation-fence test interface" OFF)
++option(HYPRLAND_PRIVATE_CONTINUATION_TEST "Build the isolated first-export continuation evidence probe" OFF)
++if(HYPRLAND_PRIVATE_CONTINUATION_TEST AND NOT HYPRLAND_EXPERIMENTAL_CONTINUATION_FENCE)
++  message(FATAL_ERROR "HYPRLAND_PRIVATE_CONTINUATION_TEST requires HYPRLAND_EXPERIMENTAL_CONTINUATION_FENCE")
++endif()
++
+ 
+ set(HYPRLAND_VERSION ${VER})
+ set(PREFIX ${CMAKE_INSTALL_PREFIX})
+@@ -296,6 +302,9 @@
+ file(GLOB_RECURSE SRCFILES "src/*.cpp")
+ get_filename_component(FULL_MAIN_PATH ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp ABSOLUTE)
+ list(REMOVE_ITEM SRCFILES "${FULL_MAIN_PATH}")
++if(NOT HYPRLAND_PRIVATE_CONTINUATION_TEST)
++  list(FILTER SRCFILES EXCLUDE REGEX "/PrivateContinuationTest\\.cpp$")
++endif()
+ 
+ set(TRACY_CPP_FILES "")
+ if(USE_TRACY)
+@@ -306,6 +315,12 @@
+ add_library(hyprland_lib STATIC ${SRCFILES})
+ add_executable(Hyprland src/main.cpp ${TRACY_CPP_FILES})
+ target_link_libraries(Hyprland hyprland_lib)
++if(HYPRLAND_EXPERIMENTAL_CONTINUATION_FENCE)
++  target_compile_definitions(hyprland_lib PRIVATE HYPRLAND_EXPERIMENTAL_CONTINUATION_FENCE=1)
++endif()
++if(HYPRLAND_PRIVATE_CONTINUATION_TEST)
++  target_compile_definitions(hyprland_lib PRIVATE HYPRLAND_PRIVATE_CONTINUATION_TEST=1)
++endif()
+ 
+ target_include_directories(hyprland_lib PUBLIC ${deps_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
+ target_include_directories(Hyprland PUBLIC ${deps_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -56,6 +56,7 @@
+ #include "../../../helpers/Color.hpp"
+ #include "../../../helpers/math/Expression.hpp"
+ #include "../../../render/Renderer.hpp"
++#include "../../../render/ContinuationFenceState.hpp"
+ #include "../../../render/scene/SceneSelection.hpp"
+ #include "../../../ipc/s2/S2.hpp"
+ #include "../../../managers/input/InputManager.hpp"
+@@ -1624,6 +1625,9 @@
+         return;
+     }
+ 
++    if (const auto monitor = m_monitor.lock(); monitor && monitor->m_continuationFence)
++        monitor->m_continuationFence->ownerDetached(m_self);
++
+     const auto PMONITOR = m_monitor.lock();
+ 
+     m_stateTracker->stop();
+--- a/src/managers/screenshare/ScreenshareFrame.cpp
++++ b/src/managers/screenshare/ScreenshareFrame.cpp
+@@ -7,6 +7,7 @@
+ #include "../../protocols/ColorManagement.hpp"
+ #include "../../Compositor.hpp"
+ #include "../../render/Renderer.hpp"
++#include "../../render/ContinuationFenceState.hpp"
+ #include "../../render/SceneResources.hpp"
+ #include "../../render/scene/SceneSelection.hpp"
+ #include "../../render/OpenGL.hpp"
+@@ -123,6 +124,11 @@
+         LOG(Log::ERR, "Invalid format {} in {:x}", bufFormat, (uintptr_t)this);
+         return ERROR_BUFFER_FORMAT;
+     }
++    // A first request invalidates retained detached pixels before either the
++    // permission-pending snapshot or any client buffer can consume them.
++    if (const auto monitor = m_session->monitor(); monitor && monitor->m_continuationFence)
++        monitor->m_continuationFence->invalidate();
++
+ 
+     m_buffer   = buffer;
+     m_callback = callback;
+@@ -159,6 +165,10 @@
+ void CScreenshareFrame::copy() {
+     if (g_pHyprRenderer->context().active() || done() || m_copyInFlight)
+         return;
++    const auto monitor = m_session->monitor();
++    if (!monitor || (monitor->m_continuationFence && !monitor->m_continuationFence->cleanCopy()))
++        return;
++
+ 
+     // tell client to send presented timestamp
+     // TODO: is this right? this is right after we commit to aq, not when page flip happens..
+@@ -183,6 +193,11 @@
+         return;
+     }
+ 
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    m_privateTestEligible = m_isFirst && m_session->m_type == SHARE_MONITOR && PERM == PERMISSION_RULE_ALLOW_MODE_ALLOW &&
++        Render::Continuation::PrivateTest::captureClient(m_session->m_client) &&
++        (!m_session->m_tempFB || !m_session->m_tempFB->isAllocated()) && m_buffer->shm().success;
++#endif
+     if (m_buffer->shm().success)
+         m_failed = !copyShm();
+     else if (m_buffer->dmabuf().success)
+@@ -207,6 +222,10 @@
+         LOG(Log::ERR, "Invalid source texture");
+         return;
+     }
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    if (m_privateTestEligible)
++        m_privateTestReceipt = Render::Continuation::PrivateTest::copySource(PMONITOR.get(), TEXTURE.get());
++#endif
+ 
+     if (!TEXTURE->m_imageDescription)
+         LOG(Log::ERR, "CM: FIXME no source image description for screenshare");
+--- a/src/managers/screenshare/ScreenshareManager.hpp
++++ b/src/managers/screenshare/ScreenshareManager.hpp
+@@ -11,6 +11,9 @@
+ #include "../../render/Framebuffer.hpp"
+ #include "../eventLoop/EventLoopTimer.hpp"
+ #include "../../render/Renderer.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "../../render/PrivateContinuationTest.hpp"
++#endif
+ 
+ // TODO: do screenshare damage
+ 
+@@ -179,6 +182,9 @@
+         Vector2D            bufferSize() const;
+         wl_output_transform transform() const; // returns the transform applied by compositor on the buffer
+         const CRegion&      damage() const;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        const Render::Continuation::PrivateTest::SCopyReceipt& privateTestReceipt() const { return m_privateTestReceipt; }
++#endif
+ 
+       private:
+         WP<CScreenshareFrame>   m_self;
+@@ -191,6 +197,10 @@
+         bool                    m_copyInFlight  = false; // a dmabuf copy is issued and waiting on its fence
+         bool                    m_overlayCursor = true;
+         bool                    m_isFirst       = false;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        bool m_privateTestEligible = false;
++        Render::Continuation::PrivateTest::SCopyReceipt m_privateTestReceipt;
++#endif
+ 
+         //
+         void copy();
+--- a/src/output/Monitor.cpp
++++ b/src/output/Monitor.cpp
+@@ -27,6 +27,7 @@
+ #include "../protocols/core/Compositor.hpp"
+ #include "../protocols/core/DataDevice.hpp"
+ #include "../render/Renderer.hpp"
++#include "../render/ContinuationFenceState.hpp"
+ #include "../ipc/s2/S2.hpp"
+ #include "../managers/screenshare/ScreenshareManager.hpp"
+ #include "../animation/AnimationManager.hpp"
+@@ -105,6 +106,7 @@
+     m_dpmsBlackOpacity->setUpdateCallback([this](auto) { g_pHyprRenderer->damageMonitor(m_self.lock()); });
+ 
+     m_commitCoordinator = makeUnique<COutputCommitCoordinator>(this);
++    m_continuationFence = makeUnique<Render::Continuation::COutputFence>(this);
+ }
+ 
+ CMonitor::~CMonitor() {
+@@ -1236,6 +1238,20 @@
+         LOG(Log::ERR, "Cannot mirror self!");
+         return;
+     }
++    // Mirror setup moves workspaces and changes focus. Never enter it recursively
++    // from a render pass. Invalidate the source now and retry from the event loop.
++    if (PMIRRORMON && PMIRRORMON->m_continuationFence)
++        PMIRRORMON->m_continuationFence->invalidate();
++    if (m_continuationFence)
++        m_continuationFence->invalidate();
++    if (g_pHyprRenderer->context().active()) {
++        g_pEventLoopManager->doLater([monitor = m_self, mirrorOf] {
++            if (monitor)
++                monitor->setMirror(mirrorOf);
++        });
++        return;
++    }
++
+ 
+     if (!PMIRRORMON) {
+         // disable mirroring
+--- a/src/output/Monitor.hpp
++++ b/src/output/Monitor.hpp
+@@ -37,6 +37,10 @@
+ class CSyncTimeline;
+ class CEventLoopTimer;
+ 
++namespace Render::Continuation {
++    class COutputFence;
++}
++
+ namespace Monitor {
+     class CMonitorResources;
+     class CMonitorFrameScheduler;
+@@ -136,6 +140,7 @@
+ 
+         PHLMONITORREF                  m_self;
+ 
++        UP<Render::Continuation::COutputFence> m_continuationFence;
+         UP<CMonitorFrameScheduler>     m_frameScheduler;
+         UP<COutputCommitCoordinator>   m_commitCoordinator;
+ 
+--- a/src/output/OutputCommitCoordinator.cpp
++++ b/src/output/OutputCommitCoordinator.cpp
+@@ -6,6 +6,10 @@
+ #include "../managers/screenshare/ScreenshareManager.hpp"
+ #include "../protocols/PresentationTime.hpp"
+ #include "../render/Renderer.hpp"
++#include "../render/ContinuationFenceState.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "../render/PrivateContinuationTest.hpp"
++#endif
+ #include "../desktop/view/window/Window.hpp"
+ #include "../debug/log/Logger.hpp"
+ 
+@@ -53,10 +54,15 @@
+     return true;
+ }
+ 
+-void COutputCommitCoordinator::stageRenderedDamage(const CRegion& damage, bool copyFBPrepared) {
++void COutputCommitCoordinator::stageRenderedDamage(const CRegion& damage, bool copyFBPrepared, std::optional<Render::Continuation::SSubmission> continuation) {
++    if (m_stagedRender && m_stagedRender->continuation && m_monitor->m_continuationFence) {
++        m_monitor->m_continuationFence->result(*m_stagedRender->continuation, 0, Render::Continuation::eResult::FAILED);
++        m_monitor->m_continuationFence->invalidate();
++    }
+     m_stagedRender = SStagedRender{
+         .damage         = damage,
+         .copyFBPrepared = copyFBPrepared,
++        .continuation = std::move(continuation),
+     };
+ }
+ 
+@@ -65,6 +71,11 @@
+ }
+ 
+ bool COutputCommitCoordinator::canSubmitAsync(const SFrame& frame) const {
++    // A queued backend commit cannot be recalled after late protection or export
++    // admission. Until there is a backend cancellation barrier, serialize it.
++    if (Render::Continuation::hasObserver() || (m_monitor && m_monitor->m_continuationFence && m_monitor->m_continuationFence->hasDebt()))
++        return false;
++
+     if (!asyncEnabled() || m_pending)
+         return false;
+ 
+@@ -78,6 +89,16 @@
+ }
+ 
+ COutputCommitCoordinator::eSubmitResult COutputCommitCoordinator::submit(SFrame&& frame) {
++    if (m_monitor && frame.continuation && m_monitor->m_continuationFence &&
++        (m_monitor->m_continuationFence->submission() != *frame.continuation || !m_monitor->m_continuationFence->beforeCommit())) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
++#endif
++        m_monitor->m_continuationFence->result(*frame.continuation, 0, Render::Continuation::eResult::REJECTED);
++        failed(std::move(frame), true);
++        return SUBMIT_FAILED;
++    }
++
+     if (!m_monitor || !m_monitor->m_output) {
+         if (m_monitor)
+             PROTO::presentation->discardUntagged(m_monitor->m_self.lock());
+@@ -93,6 +111,18 @@
+ 
+     LOG(Log::TRACE, "COutputCommitCoordinator: submitting asynchronously for {}", m_monitor->m_name);
+ 
++    if (frame.continuation && m_monitor->m_continuationFence &&
++        !m_monitor->m_continuationFence->composed(*frame.continuation, Render::Continuation::eCommitMode::ASYNCHRONOUS)) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
++#endif
++        m_monitor->m_continuationFence->result(*frame.continuation, 0, Render::Continuation::eResult::REJECTED);
++        frame.continuation.reset();
++        PROTO::presentation->discardUntagged(m_monitor->m_self.lock());
++        failed(std::move(frame), true);
++        return SUBMIT_FAILED;
++    }
++
+     Aquamarine::IOutput::SCommitOptions options;
+ 
+     if (!frame.tearing && !frame.vrr && (CAPS & Aquamarine::IOutput::AQ_OUTPUT_COMMIT_CAPABILITY_TIMED))
+@@ -101,7 +128,7 @@
+ 
+     const auto SUBMISSION = m_monitor->m_output->commitAsync(options);
+     if (!SUBMISSION.id) {
+-        if (SUBMISSION.error == ENOTSUP)
++        if (SUBMISSION.error == ENOTSUP && !frame.continuation)
+             return submitSynchronously(std::move(frame));
+ 
+         LOG(Log::TRACE, "Async output commit for {} rejected: {}", m_monitor->m_name, strerror(SUBMISSION.error));
+@@ -117,12 +144,32 @@
+     }
+     m_pending = std::move(frame);
+     PROTO::presentation->tagQueued(m_monitor->m_self.lock(), SUBMISSION.id, m_pending->tearing, m_pending->vrr);
++    if (m_pending->continuation && m_monitor->m_continuationFence &&
++        !m_monitor->m_continuationFence->queued(*m_pending->continuation, SUBMISSION.id)) {
++        // The backend has the buffer already. Keep its native pending ownership,
++        // but never associate a receipt with an unvalidated submission.
++        m_monitor->m_continuationFence->result(*m_pending->continuation, 0, Render::Continuation::eResult::FAILED);
++        m_monitor->m_continuationFence->invalidate();
++        m_pending->continuation.reset();
++    }
+ 
+     return SUBMIT_ASYNC;
+ }
+ 
+ COutputCommitCoordinator::eSubmitResult COutputCommitCoordinator::submitSynchronously(SFrame&& frame) {
+     LOG(Log::TRACE, "COutputCommitCoordinator: submitting synchronously for {}", m_monitor->m_name);
++    if (frame.continuation && m_monitor->m_continuationFence &&
++        !m_monitor->m_continuationFence->composed(*frame.continuation, Render::Continuation::eCommitMode::SYNCHRONOUS)) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
++#endif
++        m_monitor->m_continuationFence->result(*frame.continuation, 0, Render::Continuation::eResult::REJECTED);
++        frame.continuation.reset();
++        PROTO::presentation->discardUntagged(m_monitor->m_self.lock());
++        failed(std::move(frame), true);
++        return SUBMIT_FAILED;
++    }
++
+ 
+     PROTO::presentation->tagQueued(m_monitor->m_self.lock(), 0, frame.tearing, frame.vrr);
+ 
+@@ -145,6 +189,13 @@
+ void COutputCommitCoordinator::onCommitResult(const Aquamarine::IOutput::SCommitResult& result) {
+     if (!ownsCommit(result.id))
+         return;
++    if (m_pending->commitSubmitted) {
++        if (m_pending->continuation && m_monitor->m_continuationFence) {
++            m_monitor->m_continuationFence->invalidate();
++            m_pending->continuation.reset();
++        }
++        return;
++    }
+ 
+     if (result.status != Aquamarine::IOutput::AQ_OUTPUT_COMMIT_SUBMITTED) {
+         auto frame = std::move(*m_pending);
+@@ -162,6 +213,7 @@
+     else
+         LOG(Log::TRACE, "Async output commit {} for {} submitted successfully", result.id, m_monitor->m_name);
+ 
++    m_pending->commitSubmitted = true;
+     submitted(*m_pending, true);
+     m_monitor->m_events.commit.emit();
+ }
+@@ -172,6 +224,9 @@
+     if (frame.damage)
+         frame.damage->commit();
+ 
++    if (frame.continuation && m_monitor->m_continuationFence)
++        m_monitor->m_continuationFence->result(*frame.continuation, frame.id, Render::Continuation::eResult::COMMITTED);
++
+     if (frame.kind == FRAME_COMPOSED) {
+         if (!frame.copyFBPrepared)
+             m_monitor->resources()->markMirrorFBStale(frame.renderedDamage);
+@@ -200,6 +255,20 @@
+ void COutputCommitCoordinator::onPresented(uint64_t id, bool presented) {
+     if (!ownsCommit(id))
+         return;
++    if (!m_pending->commitSubmitted) {
++        auto frame = std::move(*m_pending);
++        m_pending.reset();
++        if (frame.continuation && m_monitor->m_continuationFence)
++            m_monitor->m_continuationFence->invalidate();
++        PROTO::presentation->discardQueued(m_monitor->m_self.lock(), id);
++        failed(std::move(frame), false);
++        flushDeferredStateCommit();
++        return;
++    }
++
++    if (m_pending->continuation && m_monitor->m_continuationFence)
++        m_monitor->m_continuationFence->result(*m_pending->continuation, id,
++            presented ? Render::Continuation::eResult::PRESENTED : Render::Continuation::eResult::NOT_PRESENTED);
+ 
+     if (presented && m_pending->kind == FRAME_COMPOSED && Screenshare::mgr())
+         Screenshare::mgr()->onOutputCommit(m_monitor->m_self.lock(), m_pending->copyFBPrepared);
+@@ -218,8 +287,16 @@
+ 
+ void COutputCommitCoordinator::failed(SFrame&& frame, bool rollbackSwapchain) {
+     LOG(Log::TRACE, "COutputCommitCoordinator: failed for {}", m_monitor->m_name);
++    if (frame.continuation && m_monitor->m_continuationFence)
++        m_monitor->m_continuationFence->result(*frame.continuation, frame.id, Render::Continuation::eResult::FAILED);
++
+ 
+     if (frame.damage)
+         frame.damage->rollback();
+-    if (rollbackSwapchain && frame.rollbackSwapchain && m_monitor->m_output && m_monitor->m_output->swapchain)
+-        m_monitor->m_output->swapchain->rollback();
++    if (rollbackSwapchain && frame.rollbackSwapchain && m_monitor->m_output && m_monitor->m_output->swapchain) {
++        m_monitor->m_output->swapchain->rollback();
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        if (frame.continuation)
++            Render::Continuation::PrivateTest::commitRejected(m_monitor, *frame.continuation);
++#endif
++    }
+@@ -261,15 +333,20 @@
+ }
+ 
+ void COutputCommitCoordinator::cancelPending() {
++    auto staged = std::move(m_stagedRender);
++    auto pending = std::move(m_pending);
+     m_stagedRender.reset();
++    m_pending.reset();
+     m_stateCommitPending = false;
+ 
+-    if (!m_pending)
++    if (staged && staged->continuation && m_monitor->m_continuationFence)
++        m_monitor->m_continuationFence->result(*staged->continuation, 0, Render::Continuation::eResult::FAILED);
++    if (!pending)
+         return;
+ 
+-    PROTO::presentation->discardQueued(m_monitor->m_self.lock(), m_pending->id);
+-    auto frame = std::move(*m_pending);
+-    m_pending.reset();
+-    if (frame.damage)
+-        frame.damage->rollback();
++    PROTO::presentation->discardQueued(m_monitor->m_self.lock(), pending->id);
++    if (pending->continuation && m_monitor->m_continuationFence)
++        m_monitor->m_continuationFence->result(*pending->continuation, pending->id, Render::Continuation::eResult::FAILED);
++    if (pending->damage)
++        pending->damage->rollback();
+ }
+--- a/src/output/OutputCommitCoordinator.hpp
++++ b/src/output/OutputCommitCoordinator.hpp
+@@ -3,6 +3,7 @@
+ #include "DamageRing.hpp"
+ #include "../SharedDefs.hpp"
+ #include "../desktop/DesktopTypes.hpp"
++#include "../render/ContinuationFence.hpp"
+ 
+ #include <aquamarine/output/Output.hpp>
+ #include <optional>
+@@ -34,11 +35,14 @@
+             bool                                     copyFBPrepared    = false;
+             std::optional<uint32_t>                  previousFormat;
+             uint64_t                                 id = 0;
++            std::optional<Render::Continuation::SSubmission> continuation;
++            bool                                     commitSubmitted = false;
+         };
+ 
+         struct SStagedRender {
+             CRegion damage;
+             bool    copyFBPrepared = false;
++            std::optional<Render::Continuation::SSubmission> continuation;
+         };
+ 
+         explicit COutputCommitCoordinator(CMonitor* monitor);
+@@ -50,7 +54,7 @@
+         bool                         ownsCommit(uint64_t id) const;
+         bool                         shouldForwardCommitEvent() const;
+         bool                         deferStateCommit();
+-        void                         stageRenderedDamage(const CRegion& damage, bool copyFBPrepared);
++        void                         stageRenderedDamage(const CRegion& damage, bool copyFBPrepared, std::optional<Render::Continuation::SSubmission> continuation = std::nullopt);
+         std::optional<SStagedRender> takeStagedRender();
+         eSubmitResult                submit(SFrame&& frame);
+         void                         onCommitResult(const Aquamarine::IOutput::SCommitResult& result);
+--- a/src/plugins/PluginAPI.cpp
++++ b/src/plugins/PluginAPI.cpp
+@@ -29,7 +29,7 @@
+         return std::string{v.substr(0, v.find_last_of('.'))};
+     };
+ 
+-    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
++    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}_hyprimate_continuation_layout_2", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
+                                                stripPatch(HYPRGRAPHICS_VERSION), stripPatch(HYPRCURSOR_VERSION), stripPatch(HYPRLANG_VERSION));
+ 
+     return ver.c_str();
+--- a/src/plugins/PluginAPI.hpp
++++ b/src/plugins/PluginAPI.hpp
+@@ -18,7 +18,7 @@
+ 
+ */
+ 
+-#define HYPRLAND_API_VERSION "0.2"
++#define HYPRLAND_API_VERSION "0.2+hyprimate-continuation-layout-3"
+ 
+ #include "../helpers/Color.hpp"
+ #include "HookSystem.hpp"
+@@ -401,7 +401,7 @@
+         return std::string{v.substr(0, v.find_last_of('.'))};
+     };
+ 
+-    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
++    static const std::string ver = std::format("{}_aq_{}_hu_{}_hg_{}_hc_{}_hlg_{}_hyprimate_continuation_layout_2", GIT_COMMIT_HASH, stripPatch(AQUAMARINE_VERSION), stripPatch(HYPRUTILS_VERSION),
+                                                stripPatch(HYPRGRAPHICS_VERSION), stripPatch(HYPRCURSOR_VERSION), stripPatch(HYPRLANG_VERSION));
+ 
+     return ver.c_str();
+--- a/src/plugins/PluginSystem.cpp
++++ b/src/plugins/PluginSystem.cpp
+@@ -8,6 +8,8 @@
+ #include "../notification/NotificationOverlay.hpp"
+ #include "../layout/supplementary/WorkspaceAlgoMatcher.hpp"
+ #include "../i18n/Engine.hpp"
++#include "../render/ContinuationFenceState.hpp"
++#include "../render/Renderer.hpp"
+ 
+ CPluginSystem::CPluginSystem() {
+     g_pFunctionHookSystem = makeUnique<CHookSystem>();
+@@ -139,6 +141,22 @@
+ void CPluginSystem::unloadPlugin(const CPlugin* plugin, bool eject) {
+     if (!plugin)
+         return;
++    if (Render::Continuation::ownsPlugin(plugin->m_handle) &&
++        ((g_pHyprRenderer && g_pHyprRenderer->context().active()) || Render::Continuation::inCallback())) {
++        const auto handle = plugin->m_handle;
++        Render::Continuation::detachPlugin(handle);
++        // Keep plugin code mapped until the active pass has unwound.
++        g_pEventLoopManager->doLater([this, handle, eject] {
++            if (const auto pending = getPluginByHandle(handle))
++                unloadPlugin(pending, eject);
++        });
++        return;
++    }
++    // This runs for ordinary unload, failed initialization and forced ejection.
++    // Native output debt and queued native fence passes outlive the library.
++    Render::Continuation::detachPlugin(plugin->m_handle);
++    Render::Continuation::purgePlugin(plugin->m_handle);
++
+ 
+     if (!eject) {
+         PPLUGIN_EXIT_FUNC exitFunc = rc<PPLUGIN_EXIT_FUNC>(dlsym(plugin->m_handle, PLUGIN_EXIT_FUNC_STR));
+--- a/src/protocols/ImageCopyCapture.cpp
++++ b/src/protocols/ImageCopyCapture.cpp
+@@ -424,6 +424,13 @@
+                 return;
+             switch (result) {
+                 case RESULT_COPIED:
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++                    if (m_session && m_session->m_session && m_session->m_resource && m_session->m_resource->resource() && m_resource->resource()) {
++                        const auto monitor = m_session->m_session->monitor();
++                        Render::Continuation::PrivateTest::copied(monitor.get(), m_frame->privateTestReceipt(),
++                            wl_resource_get_id(m_session->m_resource->resource()), wl_resource_get_id(m_resource->resource()));
++                    }
++#endif
+                     m_finished = true;
+                     m_resource->sendReady();
+                     break;
+--- /dev/null
++++ b/src/render/ContinuationFence.cpp
+@@ -0,0 +1,676 @@
++#include "ContinuationFenceState.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "PrivateContinuationTest.hpp"
++#endif
++#include "Context.hpp"
++#include "OpenGL.hpp"
++#include "Renderer.hpp"
++#include "gl/GLFramebuffer.hpp"
++#include "../output/Monitor.hpp"
++#include "../output/OutputCommitCoordinator.hpp"
++#include "../desktop/state/WindowState.hpp"
++#include "../desktop/state/LayerState.hpp"
++#include "../desktop/state/FadingOutState.hpp"
++#include "../desktop/view/window/Window.hpp"
++#include "../desktop/view/window/WindowEffectsController.hpp"
++#include "transformer/TransformerList.hpp"
++#include "../desktop/view/LayerSurface.hpp"
++#include "../managers/SessionLockManager.hpp"
++#include "../managers/eventLoop/EventLoopManager.hpp"
++#include "../managers/screenshare/ScreenshareManager.hpp"
++#include "../state/MonitorState.hpp"
++#include <GLES3/gl32.h>
++
++using namespace Render;
++using namespace Render::Continuation;
++using namespace Render::GL;
++
++static void* g_plugin = nullptr;
++static void* g_user = nullptr;
++static FObserver g_observer = nullptr;
++static uint64_t g_incarnation = 0;
++static uint64_t g_cleanupSerial = 0;
++static uint64_t g_generation = 0, g_retiredGeneration = 0;
++static void* g_retiredPlugin = nullptr;
++static COutputFence* g_drawFence = nullptr;
++static SPassOwner g_passOwner;
++static unsigned g_callbackDepth = 0;
++static CPassExecutionScope* g_passExecution = nullptr;
++static CColorOwnerScope* g_colorOwnerScope = nullptr;
++
++CPassExecutionScope::CPassExecutionScope(CRenderContext& ctx, const CRenderPass& pass) :
++    m_previous(g_passExecution), m_context(ctx), m_pass(pass) { g_passExecution = this; }
++CPassExecutionScope::~CPassExecutionScope() { g_passExecution = m_previous; }
++void CPassExecutionScope::nativeBody(const IPassElement* element) { m_body = element; }
++bool CPassExecutionScope::ownsBody(CRenderContext& ctx, const IPassElement& element) {
++    return g_passExecution && &g_passExecution->m_context == &ctx && &g_passExecution->m_pass == &ctx.m_pass && g_passExecution->m_body == &element;
++}
++
++CColorOwnerScope::CColorOwnerScope(CRenderContext& ctx, const IPassElement& element, const PHLWINDOWREF& owner) :
++    m_previous(g_colorOwnerScope), m_context(ctx), m_element(element), m_owner(owner) {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (monitor && monitor->m_continuationFence && monitor->m_continuationFence->active() &&
++        CPassExecutionScope::ownsBody(ctx, element) && !ctx.m_renderingSnapshot && !ctx.m_renderingCapture)
++        m_submission = monitor->m_continuationFence->submission();
++    g_colorOwnerScope = this;
++}
++CColorOwnerScope::~CColorOwnerScope() { g_colorOwnerScope = m_previous; }
++bool CColorOwnerScope::matches(CRenderContext& ctx, const PHLWINDOWREF& owner, const SSubmission& submission) {
++    return g_colorOwnerScope && &g_colorOwnerScope->m_context == &ctx && owner && g_colorOwnerScope->m_owner == owner &&
++        submission.serial && submission == g_colorOwnerScope->m_submission &&
++        CPassExecutionScope::ownsBody(ctx, g_colorOwnerScope->m_element);
++}
++
++CPassOwnerScope::CPassOwnerScope(void* plugin, uint64_t generation) noexcept : m_previous(g_passOwner) {
++    g_passOwner = {plugin, generation};
++}
++CPassOwnerScope::~CPassOwnerScope() { g_passOwner = m_previous; }
++SPassOwner Render::Continuation::currentPassOwner() noexcept { return g_passOwner; }
++bool Render::Continuation::passOwnerLive(void* plugin, uint64_t generation) noexcept {
++    return !plugin || (plugin == g_plugin && generation && generation == g_generation);
++}
++
++static uintptr_t identity(const auto& object) { return reinterpret_cast<uintptr_t>(object.get()); }
++
++// Observe all protection domains conservatively. A protected view anywhere denies
++// detached output, including cross-output producer routing and retained snapshots.
++static uint64_t policy() {
++    uint64_t bits = g_pSessionLockManager && g_pSessionLockManager->isSessionLocked() ? 1 : 0;
++    for (const auto& w : Desktop::windowState()->windows()) {
++        if (w && w->m_ruleApplicator && w->m_ruleApplicator->noScreenShare().valueOrDefault()) {
++            bits |= 2;
++            break;
++        }
++    }
++    for (const auto& l : Desktop::layerState()->layers()) {
++        if (l && l->m_ruleApplicator && l->m_ruleApplicator->noScreenShare().valueOrDefault()) {
++            bits |= 4;
++            break;
++        }
++    }
++    for (const auto& fadeout : Desktop::fadingOutState()->fadeouts()) {
++        if (fadeout && fadeout->source().noScreenShare) {
++            bits |= 8;
++            break;
++        }
++    }
++    return bits;
++}
++
++static bool noProtection() { return policy() == 0; }
++
++COutputFence::COutputFence(Monitor::CMonitor* monitor) : m_monitor(monitor), m_incarnation(++g_incarnation) {}
++
++void COutputFence::emit(eEvent kind, CRenderContext* ctx, PHLWINDOWREF owner, uint64_t token, uint64_t commitID, eResult result, const CRegion* damage, eCommitMode mode) {
++    if (!g_plugin || !g_observer || m_observerGeneration != g_generation)
++        return;
++    const SEvent event{.kind = kind, .submission = m_submission, .monitor = m_monitor->m_self, .owner = owner, .context = ctx, .damage = damage,
++                       .token = token, .commitID = commitID, .cleanupSerial = m_cleanupSerial, .oldSubmission = m_cleanupSubmission,
++                       .result = result, .admitted = m_admitted, .fullRepair = m_repair, .commitMode = mode};
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    PrivateTest::event(event);
++#endif
++    ++g_callbackDepth;
++    g_observer(g_user, event);
++    --g_callbackDepth;
++}
++
++void COutputFence::invalidate() {
++    ++m_epoch;
++    m_admitted = false;
++    m_stagedOwner.reset();
++    m_stagedPlugin = nullptr;
++    if ((m_debt || m_dirty) && !m_cleanupSerial && g_cleanupSerial != UINT64_MAX) {
++        m_cleanupSubmission = m_submission;
++        m_cleanupSerial = ++g_cleanupSerial;
++    }
++    if (m_debt || m_dirty) {
++        m_repairNeeded = true;
++        m_monitor->m_damage.damageEntire();
++        if (m_monitor->resources())
++            m_monitor->resources()->invalidateMirrorFB();
++        m_monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_RENDER_MONITOR);
++    }
++    if (m_active && m_dirty)
++        m_aborted = true;
++    emit(eEvent::REVOKED);
++}
++
++void COutputFence::ownerDetached(const PHLWINDOWREF& owner) {
++    updatePolicy();
++    if (!owner || !owner->mapped() || m_active || !m_submission.serial || !m_debt || m_repairNeeded ||
++        m_cleanupSerial || g_cleanupSerial == UINT64_MAX || !noProtection() || !m_monitor->m_enabled ||
++        m_monitor->isMirror() || m_monitor->needsACopyFB() ||
++        (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(m_monitor->m_self.lock()))) {
++        invalidate();
++        return;
++    }
++    m_cleanupSubmission = m_submission;
++    m_cleanupSerial = ++g_cleanupSerial;
++    ++m_epoch;
++    m_admitted = false;
++    m_repairNeeded = true;
++    m_monitor->m_damage.damageEntire();
++    if (m_monitor->resources()) m_monitor->resources()->invalidateMirrorFB();
++    m_monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_RENDER_MONITOR);
++    emit(eEvent::OWNER_DETACHED, nullptr, owner);
++}
++
++void COutputFence::updatePolicy() {
++    uint64_t value = policy();
++    if (m_monitor->isMirror()) value |= 16;
++    if (!m_monitor->m_mirrors.empty()) value |= 32;
++    if (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(m_monitor->m_self.lock())) value |= 64;
++    if (m_policy != UINT64_MAX && value != m_policy)
++        invalidate();
++    m_policy = value;
++}
++
++SSubmission COutputFence::begin(CRenderContext& ctx) {
++    const auto output = identity(m_monitor->m_output);
++    const auto swapchain = m_monitor->m_output ? identity(m_monitor->m_output->swapchain) : 0;
++    const auto resources = identity(m_monitor->resources());
++    const auto scene = identity(ctx.sceneResources());
++    const auto backend = identity(g_pHyprOpenGL);
++    const auto context = reinterpret_cast<uintptr_t>(eglGetCurrentContext());
++    if (output != m_output || swapchain != m_swapchain || resources != m_resources || scene != m_scene || backend != m_backend || context != m_context ||
++        m_width != m_monitor->m_transformedSize.x || m_height != m_monitor->m_transformedSize.y || m_scale != m_monitor->m_scale || m_transform != m_monitor->m_transform ||
++        m_x != m_monitor->m_position.x || m_y != m_monitor->m_position.y || m_logicalWidth != m_monitor->m_size.x || m_logicalHeight != m_monitor->m_size.y) {
++        invalidate();
++        m_incarnation = ++g_incarnation;
++        m_output = output; m_swapchain = swapchain; m_resources = resources; m_scene = scene; m_backend = backend; m_context = context;
++        m_width = m_monitor->m_transformedSize.x; m_height = m_monitor->m_transformedSize.y; m_scale = m_monitor->m_scale; m_transform = m_monitor->m_transform;
++        m_x = m_monitor->m_position.x; m_y = m_monitor->m_position.y; m_logicalWidth = m_monitor->m_size.x; m_logicalHeight = m_monitor->m_size.y;
++    }
++    updatePolicy();
++    m_active = true; m_dirty = false; m_aborted = false; m_repair = m_repairNeeded;
++    m_sceneOwner.reset();
++    m_planned = false; m_fullDamageRequested = false; m_sceneDecided = false; m_sceneDamaged = false;
++    m_commitPhase = eCommitPhase::ACQUIRED; m_commitID = 0; m_observerGeneration = g_plugin ? g_generation : 0;
++    for (size_t i = 0; i < m_bodyOwnerCount; ++i) m_bodyOwners[i].reset();
++    m_bodyOwnerCount = 0;
++    const bool normal = ctx.active() && ctx.m_mode == RENDER_MODE_NORMAL && ctx.m_swapchainAcquired && !ctx.m_gl.fakeFrame && !ctx.readOnlyEffects() &&
++        !ctx.m_renderingSnapshot && !ctx.m_renderingCapture && m_monitor->m_enabled && !m_monitor->isMirror() && ctx.m_currentBuffer && ctx.m_currentRenderbuffer &&
++        ctx.m_data.mainFB && ctx.m_data.outFB && g_pHyprRenderer->type() == IHyprRenderer::RT_GL && m_monitor->m_scale > 0 &&
++        ctx.m_data.mouseZoomFactor == 1.F && ctx.m_data.renderModif.modifs.empty();
++    m_admitted = normal && !m_repairNeeded && noProtection() && !m_monitor->needsACopyFB() &&
++        !(Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(m_monitor->m_self.lock()));
++    m_submission = {.incarnation = m_incarnation, .serial = ++m_nextSerial, .epoch = m_epoch,
++        .output = output, .swapchain = swapchain, .buffer = identity(ctx.m_currentBuffer), .renderbuffer = identity(ctx.m_currentRenderbuffer),
++        .resources = resources, .scene = scene, .context = reinterpret_cast<uintptr_t>(&ctx), .backend = backend,
++        .eglDisplay = reinterpret_cast<uintptr_t>(eglGetCurrentDisplay()), .eglContext = context, .pass = reinterpret_cast<uintptr_t>(&ctx.m_pass),
++        .mainFB = identity(ctx.m_data.mainFB), .mainColor = ctx.m_data.mainFB ? identity(ctx.m_data.mainFB->getTexture()) : 0,
++        .outFB = identity(ctx.m_data.outFB), .outColor = ctx.m_data.outFB ? identity(ctx.m_data.outFB->getTexture()) : 0,
++        .workspace = identity(m_monitor->m_activeWorkspace), .specialWorkspace = identity(m_monitor->m_activeSpecialWorkspace),
++        .width = static_cast<uint32_t>(m_width), .height = static_cast<uint32_t>(m_height), .transform = m_transform, .scale = static_cast<float>(m_scale)};
++    emit(eEvent::ACQUIRED, &ctx);
++    if (m_repair && m_cleanupSerial)
++        emit(eEvent::CLEANUP_TRANSFERRED, &ctx);
++    return m_submission;
++}
++
++bool COutputFence::prepareScene(bool hasDamage) {
++    m_sceneDecided = true;
++    m_sceneDamaged = hasDamage || m_fullDamageRequested;
++    return m_fullDamageRequested;
++}
++
++bool COutputFence::requestFullDamage(void* plugin, CRenderContext& ctx, const SSubmission& submission) {
++    if (plugin != g_plugin || !plugin || m_observerGeneration != g_generation || g_drawFence || m_planned ||
++        (m_sceneDecided && !m_sceneDamaged) || submission != m_submission || !eligible(ctx) ||
++        &ctx != reinterpret_cast<CRenderContext*>(submission.context) || &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return false;
++    m_fullDamageRequested = true;
++    return true;
++}
++
++bool COutputFence::eligible(CRenderContext& ctx) {
++    if (!m_active || !m_admitted)
++        return false;
++    updatePolicy();
++    return m_active && m_admitted && !m_aborted && m_submission.epoch == m_epoch && ctx.active() && ctx.m_mode == RENDER_MODE_NORMAL &&
++        ctx.m_swapchainAcquired && !ctx.readOnlyEffects() && !ctx.m_renderingSnapshot && !ctx.m_renderingCapture &&
++        !ctx.m_gl.fakeFrame && ctx.m_data.mouseZoomFactor == 1.F && ctx.m_data.renderModif.modifs.empty() &&
++        m_monitor->m_output && m_monitor->m_enabled && State::monitorState()->contains(m_monitor->m_self.lock()) &&
++        identity(ctx.m_currentBuffer) == m_submission.buffer && identity(ctx.m_currentRenderbuffer) == m_submission.renderbuffer &&
++        identity(m_monitor->m_output) == m_submission.output && identity(m_monitor->m_output->swapchain) == m_submission.swapchain &&
++        identity(m_monitor->resources()) == m_submission.resources && identity(ctx.sceneResources()) == m_submission.scene &&
++        identity(g_pHyprOpenGL) == m_submission.backend && identity(ctx.m_data.mainFB) == m_submission.mainFB &&
++        ctx.m_data.mainFB && identity(ctx.m_data.mainFB->getTexture()) == m_submission.mainColor &&
++        identity(ctx.m_data.outFB) == m_submission.outFB && ctx.m_data.outFB &&
++        identity(ctx.m_data.outFB->getTexture()) == m_submission.outColor &&
++        identity(m_monitor->m_activeWorkspace) == m_submission.workspace && identity(m_monitor->m_activeSpecialWorkspace) == m_submission.specialWorkspace &&
++        reinterpret_cast<uintptr_t>(eglGetCurrentContext()) == m_submission.eglContext && reinterpret_cast<uintptr_t>(eglGetCurrentDisplay()) == m_submission.eglDisplay &&
++        m_monitor->m_transformedSize.x == m_width && m_monitor->m_transformedSize.y == m_height && m_monitor->m_scale == m_scale && m_monitor->m_transform == m_transform &&
++        m_monitor->m_position.x == m_x && m_monitor->m_position.y == m_y && m_monitor->m_size.x == m_logicalWidth && m_monitor->m_size.y == m_logicalHeight;
++}
++
++bool COutputFence::routeEligible(uint64_t& incarnation, uint64_t& epoch) {
++    updatePolicy();
++    if (!m_submission.serial || !m_monitor->m_output || !m_monitor->resources())
++        return false;
++    const bool same = identity(m_monitor->m_output) == m_output && identity(m_monitor->m_output->swapchain) == m_swapchain &&
++        identity(m_monitor->resources()) == m_resources && identity(m_monitor->resources()->sceneResources()) == m_scene &&
++        identity(g_pHyprOpenGL) == m_backend && reinterpret_cast<uintptr_t>(eglGetCurrentContext()) == m_context &&
++        m_monitor->m_transformedSize.x == m_width && m_monitor->m_transformedSize.y == m_height &&
++        m_monitor->m_scale == m_scale && m_monitor->m_transform == m_transform &&
++        m_monitor->m_position.x == m_x && m_monitor->m_position.y == m_y &&
++        m_monitor->m_size.x == m_logicalWidth && m_monitor->m_size.y == m_logicalHeight;
++    if (!same) {
++        invalidate();
++        return false;
++    }
++    if (m_repairNeeded || !m_monitor->m_enabled || m_monitor->isMirror() || !noProtection() || m_monitor->needsACopyFB() ||
++        (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(m_monitor->m_self.lock())))
++        return false;
++    incarnation = m_incarnation;
++    epoch = m_epoch;
++    return true;
++}
++
++bool COutputFence::plan(CRenderContext& ctx) {
++    if (!m_active || &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return false;
++    m_planned = true;
++    updatePolicy();
++    if (m_repairNeeded) {
++        m_repair = true;
++        m_admitted = false;
++        m_monitor->m_damage.damageEntire(); // Preserve full damage in the native damage ring for other swapchain buffers.
++    }
++    emit(eEvent::PLAN, &ctx);
++    updatePolicy();
++    if (m_repairNeeded) { m_repair = true; m_admitted = false; }
++    if (m_fullDamageRequested && eligible(ctx)) {
++        m_monitor->m_damage.damageEntire(); // Include the candidate in future buffer-age reconstruction.
++        return true;
++    }
++    return m_repair;
++}
++
++bool COutputFence::paint(void* plugin, CRenderContext& ctx, const SSubmission& submission) {
++    if (plugin != g_plugin || g_drawFence != this || (m_currentBody && (g_callbackDepth != m_bodyCallbackDepth ||
++        !m_currentBodyElement || !bodyScope(ctx, m_currentBody, *m_currentBodyElement))) ||
++        submission != m_submission || !eligible(ctx) || ctx.m_data.currentFB != ctx.m_data.mainFB || &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return false;
++    GLint binding = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
++    const auto fb = GLFB(ctx.m_data.mainFB);
++    if (!fb || !fb->isAllocated() || !fb->getFBID() || glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
++        static_cast<GLuint>(binding) != fb->getFBID())
++        return false;
++    // Debt is incurred before plugin code can touch the framebuffer, including faults.
++    m_dirty = true;
++    m_debt = true;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    PrivateTest::paintReserved(m_monitor, submission);
++#endif
++    if (m_currentBody) m_bodyPainted = true;
++    return true;
++}
++
++bool COutputFence::stageOwner(void* plugin, CRenderContext& ctx, const PHLWINDOWREF& owner, uint64_t token) {
++    const auto passOwner = currentPassOwner();
++    if (plugin != g_plugin || !token || !owner || passOwner.plugin != plugin || passOwner.generation != g_generation ||
++        !owner->effects().transformers()->hasOwner(plugin, g_generation) || !CColorOwnerScope::matches(ctx, owner, m_submission) ||
++        &ctx != reinterpret_cast<CRenderContext*>(m_submission.context) || !eligible(ctx))
++        return false;
++    m_stagedOwner = owner; m_stagedPlugin = plugin; m_stagedToken = token;
++    return true;
++}
++
++bool COutputFence::bodyScope(CRenderContext& ctx, const PHLWINDOWREF& owner, const IPassElement& element) {
++    if (!owner || !CPassExecutionScope::ownsBody(ctx, element) || !eligible(ctx) ||
++        ctx.m_data.currentFB != ctx.m_data.mainFB || &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return false;
++    GLint binding = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
++    const auto fb = GLFB(ctx.m_data.mainFB);
++    return fb && fb->isAllocated() && fb->getFBID() && static_cast<GLuint>(binding) == fb->getFBID() &&
++        glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
++}
++
++void COutputFence::ownerAccepted(CRenderContext& ctx, const PHLWINDOWREF& owner, const IPassElement& element, const CRegion& coverage) {
++    if (m_stagedPlugin == g_plugin && m_stagedToken && m_stagedOwner == owner && !coverage.empty() && bodyScope(ctx, owner, element))
++        emit(eEvent::OWNER_ACCEPTED, &ctx, owner, m_stagedToken, 0, eResult::NONE, &coverage);
++    discardOwner();
++}
++void COutputFence::discardOwner() { m_stagedPlugin = nullptr; m_stagedOwner.reset(); m_stagedToken = 0; }
++void COutputFence::body(CRenderContext& ctx, const PHLWINDOWREF& owner, const IPassElement& element, CRegion coverage) {
++    coverage.intersect(CBox{{}, m_monitor->m_transformedSize});
++    if (coverage.empty() || g_drawFence || !bodyScope(ctx, owner, element))
++        return;
++    for (size_t i = 0; i < m_bodyOwnerCount; ++i)
++        if (m_bodyOwners[i] == owner)
++            return;
++    if (m_bodyOwnerCount == m_bodyOwners.size())
++        return;
++    m_currentBody = owner;
++    m_currentBodyElement = &element;
++    m_bodyCallbackDepth = g_callbackDepth + 1;
++    m_bodyAccepted = false;
++    m_bodyPainted = false;
++    g_drawFence = this;
++    const CPassOwnerScope ownerScope(g_plugin, g_generation);
++    emit(eEvent::BODY, &ctx, owner, 0, 0, eResult::NONE, &coverage);
++    g_drawFence = nullptr;
++    if (m_bodyAccepted && bodyScope(ctx, owner, element) && m_bodyOwnerCount < m_bodyOwners.size())
++        m_bodyOwners[m_bodyOwnerCount++] = owner;
++    m_currentBody.reset();
++    m_currentBodyElement = nullptr;
++    m_bodyCallbackDepth = 0;
++    m_bodyAccepted = false;
++    m_bodyPainted = false;
++}
++bool COutputFence::acceptBody(void* plugin, CRenderContext& ctx, const SSubmission& submission, const PHLWINDOWREF& owner) {
++    if (plugin != g_plugin || g_drawFence != this || g_callbackDepth != m_bodyCallbackDepth || !m_bodyPainted || m_bodyAccepted ||
++        !m_currentBodyElement || submission != m_submission)
++        return false;
++    if (owner != m_currentBody) {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        if (bodyScope(ctx, m_currentBody, *m_currentBodyElement))
++            PrivateTest::bodyDecision(m_monitor, submission, m_currentBody, owner, false);
++#endif
++        return false;
++    }
++    if (!bodyScope(ctx, owner, *m_currentBodyElement))
++        return false;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    // Use the actual native admission path for the isolated sibling control.
++    if (const auto sibling = PrivateTest::bodyWrongOwner(m_monitor, owner))
++        if (acceptBody(plugin, ctx, submission, sibling))
++            return false;
++#endif
++    m_bodyAccepted = true;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    PrivateTest::bodyDecision(m_monitor, submission, m_currentBody, owner, true);
++#endif
++    return true;
++}
++void COutputFence::beforeCopy(CRenderContext& ctx) { if (m_active) { emit(eEvent::BEFORE_COPY, &ctx); updatePolicy(); } }
++bool COutputFence::beforeCommit() {
++    updatePolicy();
++    const bool same = m_monitor->m_output && identity(m_monitor->m_output) == m_submission.output &&
++        identity(m_monitor->m_output->swapchain) == m_submission.swapchain &&
++        identity(m_monitor->m_output->state->state().buffer) == m_submission.buffer &&
++        identity(m_monitor->resources()) == m_submission.resources &&
++        identity(m_monitor->m_activeWorkspace) == m_submission.workspace &&
++        identity(m_monitor->m_activeSpecialWorkspace) == m_submission.specialWorkspace &&
++        m_monitor->m_transformedSize.x == m_width && m_monitor->m_transformedSize.y == m_height &&
++        m_monitor->m_scale == m_scale && m_monitor->m_transform == m_transform &&
++        m_monitor->m_position.x == m_x && m_monitor->m_position.y == m_y && m_monitor->m_size.x == m_logicalWidth && m_monitor->m_size.y == m_logicalHeight;
++    if (!same) {
++        invalidate();
++        return false;
++    }
++    return !m_aborted && (!m_dirty || m_submission.epoch == m_epoch);
++}
++bool COutputFence::cleanCopy() const { return !m_debt || (m_active && m_repair && !m_dirty && !m_aborted && m_submission.epoch == m_epoch); }
++bool COutputFence::needsRepair() const { return m_repairNeeded; }
++bool COutputFence::hasDebt() const { return m_debt; }
++void COutputFence::finish(CRenderContext&) { if (m_active && m_commitPhase == eCommitPhase::ACQUIRED) m_commitPhase = eCommitPhase::RENDERED; }
++void COutputFence::stop() { m_active = false; m_stagedOwner.reset(); m_stagedPlugin = nullptr; m_stagedToken = 0; }
++const SSubmission& COutputFence::submission() const { return m_submission; }
++bool COutputFence::active() const { return m_active; }
++bool COutputFence::canQueue() const { return m_active && !m_planned; }
++
++bool COutputFence::sameBuffer(const SSubmission& submission) const {
++    return submission == m_submission && m_monitor->m_output && m_monitor->m_output->state &&
++        identity(m_monitor->m_output) == submission.output && identity(m_monitor->m_output->swapchain) == submission.swapchain &&
++        identity(m_monitor->m_output->state->state().buffer) == submission.buffer;
++}
++
++bool COutputFence::composed(const SSubmission& submission, eCommitMode mode) {
++    if (m_commitPhase != eCommitPhase::RENDERED || !sameBuffer(submission) || mode == eCommitMode::NONE)
++        return false;
++    m_commitPhase = mode == eCommitMode::SYNCHRONOUS ? eCommitPhase::SYNC : eCommitPhase::WAITING;
++    emit(eEvent::COMPOSED, nullptr, {}, 0, 0, eResult::NONE, nullptr, mode);
++    return m_commitPhase == (mode == eCommitMode::SYNCHRONOUS ? eCommitPhase::SYNC : eCommitPhase::WAITING) &&
++        sameBuffer(submission) && beforeCommit() && submission.epoch == m_epoch;
++}
++
++bool COutputFence::queued(const SSubmission& submission, uint64_t commitID) {
++    if (!commitID || m_commitPhase != eCommitPhase::WAITING || !sameBuffer(submission) || m_aborted ||
++        submission.epoch != m_epoch)
++        return false;
++    m_commitID = commitID;
++    m_commitPhase = eCommitPhase::QUEUED;
++    emit(eEvent::QUEUED, nullptr, {}, 0, commitID, eResult::NONE, nullptr, eCommitMode::ASYNCHRONOUS);
++    return m_commitPhase == eCommitPhase::QUEUED && submission.epoch == m_epoch && !m_aborted;
++}
++
++void COutputFence::result(const SSubmission& submission, uint64_t commitID, eResult result) {
++    if (submission != m_submission || m_commitPhase == eCommitPhase::TERMINAL)
++        return;
++    const auto phase = m_commitPhase;
++    const bool sync = phase == eCommitPhase::SYNC && commitID == 0;
++    const bool async = (phase == eCommitPhase::QUEUED || phase == eCommitPhase::SUBMITTED) && commitID && commitID == m_commitID;
++    const bool preassociation = (phase == eCommitPhase::ACQUIRED || phase == eCommitPhase::RENDERED || phase == eCommitPhase::WAITING) &&
++        commitID == 0 && (result == eResult::FAILED || result == eResult::REJECTED);
++    const bool terminalFailure = result == eResult::FAILED || result == eResult::REJECTED || result == eResult::NOT_PRESENTED;
++    const bool committed = result == eResult::COMMITTED && (sync || (async && phase == eCommitPhase::QUEUED));
++    const bool presented = (result == eResult::PRESENTED || result == eResult::NOT_PRESENTED) && async && phase == eCommitPhase::SUBMITTED;
++    if (!(preassociation || committed || presented || (terminalFailure && (sync || async))))
++        return;
++    if ((committed || result == eResult::PRESENTED) && (submission.epoch != m_epoch || m_aborted)) {
++        invalidate();
++        m_commitPhase = eCommitPhase::TERMINAL;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        PrivateTest::event(SEvent{.kind = eEvent::RESULT, .submission = m_submission, .monitor = m_monitor->m_self,
++            .commitID = commitID, .cleanupSerial = m_cleanupSerial, .oldSubmission = m_cleanupSubmission,
++            .result = result, .admitted = m_admitted, .fullRepair = m_repair,
++            .commitMode = sync ? eCommitMode::SYNCHRONOUS : eCommitMode::ASYNCHRONOUS});
++#endif
++        return;
++    }
++    m_commitPhase = committed && async ? eCommitPhase::SUBMITTED : eCommitPhase::TERMINAL;
++    const bool cleaned = committed && m_repair && !m_dirty && submission.epoch == m_epoch;
++    if (cleaned) {
++        m_debt = false; m_repairNeeded = false;
++    } else if (terminalFailure && m_debt) {
++        m_repairNeeded = true; m_monitor->m_damage.damageEntire(); m_monitor->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_RENDER_MONITOR);
++    }
++    const auto mode = preassociation ? eCommitMode::NONE : sync ? eCommitMode::SYNCHRONOUS : eCommitMode::ASYNCHRONOUS;
++    emit(eEvent::RESULT, nullptr, {}, 0, commitID, result, nullptr, mode);
++    if (cleaned && m_cleanupSerial) {
++        emit(eEvent::CLEANUP_COMPLETED, nullptr, {}, 0, commitID, result, nullptr, mode);
++        m_cleanupSubmission = {};
++        m_cleanupSerial = 0;
++    }
++}
++
++bool Render::Continuation::hasObserver() noexcept { return g_plugin && g_observer; }
++bool Render::Continuation::inCallback() noexcept { return g_callbackDepth != 0; }
++bool Render::Continuation::ownsPlugin(void* plugin) noexcept { return plugin && (plugin == g_plugin || plugin == g_retiredPlugin); }
++void Render::Continuation::detachPlugin(void* plugin) noexcept {
++    if (!plugin || plugin != g_plugin)
++        return;
++    g_retiredPlugin = plugin;
++    g_retiredGeneration = g_generation;
++    for (const auto& window : Desktop::windowState()->windows())
++        if (window)
++            window->effects().transformers()->retireOwner(plugin, g_generation);
++    // No callbacks into the library after this point; debt remains compositor-owned.
++    g_plugin = nullptr; g_user = nullptr; g_observer = nullptr; g_drawFence = nullptr;
++    for (const auto& monitor : State::monitorState()->monitors())
++        if (monitor && monitor->m_continuationFence) monitor->m_continuationFence->invalidate();
++}
++
++void Render::Continuation::purgePlugin(void* plugin) noexcept {
++    if (!plugin || plugin != g_retiredPlugin || (g_pHyprRenderer && g_pHyprRenderer->context().active()))
++        return;
++    for (const auto& window : Desktop::windowState()->windows())
++        if (window)
++            window->effects().transformers()->purgeOwner(plugin, g_retiredGeneration);
++    g_retiredPlugin = nullptr;
++    g_retiredGeneration = 0;
++}
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++class CPrivatePreOwnerPass final : public IPassElement {
++  public:
++    explicit CPrivatePreOwnerPass(PHLWINDOWREF owner) : m_owner(owner) {}
++    std::vector<UP<IPassElement>> draw(CRenderContext& ctx) override {
++        if (const auto monitor = ctx.m_data.pMonitor.lock(); monitor && monitor->m_continuationFence)
++            monitor->m_continuationFence->preOwner(ctx, m_owner);
++        return {};
++    }
++    bool needsLiveBlur(CRenderContext&) override { return false; }
++    bool needsPrecomputeBlur(CRenderContext&) override { return false; }
++    bool disableSimplification(CRenderContext&) override { return true; }
++    bool requiresFullDamage(CRenderContext&) override { return true; }
++    bool undiscardable(CRenderContext&) override { return true; }
++    const char* passName() override { return "private-continuation-pre-owner"; }
++    ePassElementType type() override { return EK_CUSTOM; }
++  private:
++    PHLWINDOWREF m_owner;
++};
++
++void COutputFence::queuePreOwner(CRenderContext& ctx, const PHLWINDOWREF& owner) {
++    if (!owner || owner->metadata().title() != "PaperEvidence-first-export-owner" ||
++        !PrivateTest::bodyFixture(m_monitor) || !eligible(ctx) ||
++        &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return;
++    ctx.m_pass.add(makeUnique<CPrivatePreOwnerPass>(owner));
++}
++void COutputFence::preOwner(CRenderContext& ctx, const PHLWINDOWREF& owner) {
++    if (!owner || !owner->mapped() || !PrivateTest::bodyFixture(m_monitor) || !eligible(ctx) ||
++        ctx.m_data.currentFB != ctx.m_data.mainFB || &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return;
++    auto missing = CRegion{CBox{{}, m_monitor->m_transformedSize}};
++    missing.subtract(ctx.m_data.damage);
++    GLint binding = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &binding);
++    const auto fb = GLFB(ctx.m_data.mainFB);
++    if (!missing.empty() || !fb || !fb->isAllocated() || !fb->getFBID() ||
++        static_cast<GLuint>(binding) != fb->getFBID() || glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
++        return;
++    m_sceneOwner = owner;
++    emit(eEvent::PRE_OWNER, &ctx, owner, 0, 0, eResult::NONE, &ctx.m_data.damage);
++}
++bool COutputFence::validateScene(void* plugin, CRenderContext& ctx, const SSubmission& submission, const PHLWINDOWREF& owner) {
++    return plugin && plugin == g_plugin && owner && owner == m_sceneOwner && submission == m_submission &&
++        owner->mapped() && PrivateTest::bodyFixture(m_monitor) && eligible(ctx) &&
++        CColorOwnerScope::matches(ctx, owner, submission);
++}
++#endif
++
++
++class CContinuationPass final : public IPassElement {
++  public:
++    CContinuationPass(void* plugin, uint64_t generation, SSubmission submission, uint64_t token) : m_plugin(plugin), m_generation(generation), m_submission(submission), m_token(token) {}
++    std::vector<UP<IPassElement>> draw(CRenderContext& ctx) override {
++        if (ctx.m_data.pMonitor && ctx.m_data.pMonitor->m_continuationFence)
++            dispatch(*ctx.m_data.pMonitor->m_continuationFence, m_plugin, m_generation, ctx, m_submission, m_token, ctx.m_data.damage);
++        return {};
++    }
++    bool needsLiveBlur(CRenderContext&) override { return false; }
++    bool needsPrecomputeBlur(CRenderContext&) override { return false; }
++    const char* passName() override { return "hyprland-continuation-fence"; }
++    ePassElementType type() override { return EK_CUSTOM; }
++    bool undiscardable(CRenderContext&) override { return true; }
++  private:
++    void* m_plugin; uint64_t m_generation; SSubmission m_submission; uint64_t m_token;
++};
++
++void Render::Continuation::dispatch(COutputFence& fence, void* plugin, uint64_t generation, CRenderContext& ctx, const SSubmission& submission, uint64_t token, const CRegion& damage) {
++    if (plugin != g_plugin || generation != g_generation || submission != fence.submission() || !fence.eligible(ctx) || !g_observer || g_drawFence)
++        return;
++    const SEvent event{.kind = eEvent::DRAW, .submission = submission, .monitor = ctx.m_data.pMonitor, .context = &ctx, .damage = &damage, .token = token, .admitted = true};
++    g_drawFence = &fence;
++    const CPassOwnerScope ownerScope(plugin, generation);
++    ++g_callbackDepth;
++    g_observer(g_user, event);
++    --g_callbackDepth;
++    g_drawFence = nullptr;
++}
++
++static bool subscribe(void* plugin, void* user, FObserver observer) noexcept {
++    if (!plugin || !observer || g_plugin || g_retiredPlugin || (g_pHyprRenderer && g_pHyprRenderer->context().active()) || g_generation == UINT64_MAX)
++        return false;
++    for (const auto& monitor : State::monitorState()->monitors())
++        if (monitor && monitor->m_commitCoordinator && monitor->m_commitCoordinator->hasPendingCommit())
++            return false;
++    ++g_generation;
++    g_plugin = plugin; g_user = user; g_observer = observer;
++    return true;
++}
++static void unsubscribe(void* plugin) noexcept {
++    detachPlugin(plugin);
++    if (!g_pHyprRenderer || !g_pHyprRenderer->context().active()) {
++        purgePlugin(plugin);
++        return;
++    }
++    try {
++        g_pEventLoopManager->doLater([plugin] { purgePlugin(plugin); });
++    } catch (...) {
++        // The registration remains retired. Plugin unload will purge it while mapped.
++    }
++}
++static void invalidate(void* plugin, const PHLMONITORREF& monitor) noexcept {
++    if (plugin != g_plugin) return;
++    if (monitor) { if (monitor->m_continuationFence) monitor->m_continuationFence->invalidate(); return; }
++    for (const auto& m : State::monitorState()->monitors()) if (m && m->m_continuationFence) m->m_continuationFence->invalidate();
++}
++static bool queue(void* plugin, CRenderContext& ctx, const SSubmission& submission, uint64_t token) noexcept {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (plugin != g_plugin || g_drawFence || !monitor || !monitor->m_continuationFence || submission != monitor->m_continuationFence->submission() ||
++        !monitor->m_continuationFence->canQueue() || !monitor->m_continuationFence->eligible(ctx) || &IHyprRenderer::currentPass(ctx) != &ctx.m_pass)
++        return false;
++    try {
++        ctx.m_pass.add(makeUnique<CContinuationPass>(plugin, g_generation, submission, token));
++        return true;
++    } catch (...) {
++        return false;
++    }
++}
++static bool paint(void* plugin, CRenderContext& ctx, const SSubmission& submission) noexcept {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->paint(plugin, ctx, submission);
++}
++static bool stageOwner(void* plugin, CRenderContext& ctx, const PHLWINDOWREF& owner, uint64_t token) noexcept {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->stageOwner(plugin, ctx, owner, token);
++}
++static bool tagTransformer(void* plugin, const PHLWINDOWREF& owner, IWindowTransformer* transformer) noexcept {
++    if (plugin != g_plugin || !owner || !transformer)
++        return false;
++    try {
++        return owner->effects().transformers()->tagOwner(transformer, plugin, g_generation);
++    } catch (...) {
++        return false;
++    }
++}
++static bool routeEligible(void* plugin, const PHLMONITORREF& monitor, uint64_t* incarnation, uint64_t* epoch) noexcept {
++    if (plugin != g_plugin || !monitor || !incarnation || !epoch || !monitor->m_continuationFence)
++        return false;
++    return monitor->m_continuationFence->routeEligible(*incarnation, *epoch);
++}
++static bool acceptBody(void* plugin, CRenderContext& ctx, const SSubmission& submission, const PHLWINDOWREF& owner) noexcept {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->acceptBody(plugin, ctx, submission, owner);
++}
++static bool validateScene(void* plugin, CRenderContext& ctx, const SSubmission& submission, const PHLWINDOWREF& owner) noexcept {
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->validateScene(plugin, ctx, submission, owner);
++#else
++    (void)plugin; (void)ctx; (void)submission; (void)owner;
++    return false;
++#endif
++}
++static bool requestFullDamage(void* plugin, CRenderContext& ctx, const SSubmission& submission) noexcept {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->requestFullDamage(plugin, ctx, submission);
++}
++extern "C" const SAPI* hyprland_continuation_fence(uint32_t abi, size_t size) noexcept {
++#ifndef HYPRLAND_EXPERIMENTAL_CONTINUATION_FENCE
++    // The source interface is present, but an unqualified compositor must not
++    // advertise production authority merely because it exports the query.
++    (void)abi;
++    (void)size;
++    return nullptr;
++#else
++    static const SAPI api{HYPRLAND_CONTINUATION_FENCE_ABI, sizeof(SAPI), subscribe, unsubscribe, invalidate, queue, paint, stageOwner, tagTransformer, routeEligible, acceptBody, requestFullDamage, validateScene};
++    return abi == api.abi && size == api.size ? &api : nullptr;
++#endif
++}
+--- /dev/null
++++ b/src/render/ContinuationFence.hpp
+@@ -0,0 +1,74 @@
++#pragma once
++
++#include "../desktop/DesktopTypes.hpp"
++#include "../helpers/math/Math.hpp"
++#include <cstddef>
++#include <cstdint>
++
++// The header and the runtime query are both required. The Hyprland plugin API hash alone
++// does not distinguish an unpatched build of the same source revision.
++#define HYPRLAND_CONTINUATION_FENCE_ABI 3
++#define HYPRLAND_CONTINUATION_OWNER_DETACH 1
++
++namespace Render {
++    class CRenderContext;
++    class IWindowTransformer;
++
++    namespace Continuation {
++        struct SSubmission {
++            uint64_t incarnation = 0, serial = 0, epoch = 0;
++            // Opaque identities, never dereference across receipts.
++            uintptr_t output = 0, swapchain = 0, buffer = 0, renderbuffer = 0;
++            uintptr_t resources = 0, scene = 0, context = 0, backend = 0, eglDisplay = 0, eglContext = 0;
++            uintptr_t pass = 0, mainFB = 0, mainColor = 0, outFB = 0, outColor = 0;
++            uintptr_t workspace = 0, specialWorkspace = 0;
++            uint32_t  width = 0, height = 0, transform = 0;
++            float     scale = 0.F;
++            bool operator==(const SSubmission&) const = default;
++        };
++
++        enum class eEvent : uint8_t { ACQUIRED, PLAN, BODY, OWNER_ACCEPTED, DRAW, BEFORE_COPY, COMPOSED, REVOKED, RESULT, CLEANUP_TRANSFERRED, CLEANUP_COMPLETED, QUEUED, PRE_OWNER, OWNER_DETACHED };
++        enum class eResult : uint8_t { NONE, REJECTED, FAILED, COMMITTED, PRESENTED, NOT_PRESENTED };
++        enum class eCommitMode : uint8_t { NONE, SYNCHRONOUS, ASYNCHRONOUS };
++
++        struct SEvent {
++            eEvent           kind;
++            SSubmission      submission;
++            PHLMONITORREF    monitor;
++            PHLWINDOWREF     owner;
++            CRenderContext*  context = nullptr; // Only during synchronous delivery.
++            // Callback-only transformed-output pixels: positive, clipped native owner coverage for BODY; pass damage for DRAW.
++            const CRegion*   damage = nullptr;
++            uint64_t         token = 0; // DRAW placement or OWNER_ACCEPTED staged token.
++            uint64_t         commitID = 0; // Assigned only by QUEUED; SYNCHRONOUS identifies an explicit untagged commit.
++            uint64_t         cleanupSerial = 0;
++            SSubmission      oldSubmission{};
++            eResult          result = eResult::NONE;
++            bool             admitted = false;
++            bool             fullRepair = false;
++            // COMPOSED announces the selected mode before submission. An ASYNCHRONOUS COMPOSED still needs QUEUED.
++            // A terminal rejection before assignment carries NONE rather than claiming an untagged commit.
++            eCommitMode      commitMode = eCommitMode::NONE;
++        };
++
++        using FObserver = void (*)(void*, const SEvent&) noexcept;
++        struct SAPI {
++            uint32_t abi;
++            size_t   size;
++            bool (*subscribe)(void* plugin, void* user, FObserver) noexcept;
++            void (*unsubscribe)(void* plugin) noexcept;
++            void (*invalidate)(void* plugin, const PHLMONITORREF&) noexcept; // Empty: all attached outputs.
++            bool (*queue)(void* plugin, CRenderContext&, const SSubmission&, uint64_t token) noexcept;
++            bool (*paint)(void* plugin, CRenderContext&, const SSubmission&) noexcept;
++            bool (*stageOwner)(void* plugin, CRenderContext&, const PHLWINDOWREF&, uint64_t token) noexcept;
++            bool (*tagTransformer)(void* plugin, const PHLWINDOWREF&, IWindowTransformer*) noexcept;
++            bool (*routeEligible)(void* plugin, const PHLMONITORREF&, uint64_t* incarnation, uint64_t* epoch) noexcept;
++            bool (*acceptBody)(void* plugin, CRenderContext&, const SSubmission&, const PHLWINDOWREF&) noexcept;
++            // Request conservative, clipped full-output damage in this native pass, not a cleanup/repair admission.
++            bool (*requestFullDamage)(void* plugin, CRenderContext&, const SSubmission&) noexcept;
++            bool (*validateScene)(void* plugin, CRenderContext&, const SSubmission&, const PHLWINDOWREF&) noexcept;
++        };
++    }
++}
++
++extern "C" __attribute__((visibility("default"))) const Render::Continuation::SAPI* hyprland_continuation_fence(uint32_t abi, size_t size) noexcept;
+--- /dev/null
++++ b/src/render/ContinuationFenceState.hpp
+@@ -0,0 +1,128 @@
++#pragma once
++
++#include "ContinuationFence.hpp"
++#include <array>
++#include <cstdint>
++
++class IPassElement;
++namespace Render { class CRenderPass; }
++namespace Monitor { class CMonitor; }
++
++namespace Render::Continuation {
++    class COutputFence {
++      public:
++        explicit COutputFence(Monitor::CMonitor* monitor);
++        SSubmission begin(CRenderContext& ctx);
++        bool prepareScene(bool hasDamage);
++        bool requestFullDamage(void* plugin, CRenderContext& ctx, const SSubmission&);
++        bool plan(CRenderContext& ctx);
++        bool eligible(CRenderContext& ctx);
++        bool routeEligible(uint64_t& incarnation, uint64_t& epoch);
++        bool paint(void* plugin, CRenderContext& ctx, const SSubmission& submission);
++        bool stageOwner(void* plugin, CRenderContext& ctx, const PHLWINDOWREF& owner, uint64_t token);
++        void ownerAccepted(CRenderContext& ctx, const PHLWINDOWREF& owner, const IPassElement&, const CRegion& coverage);
++        void discardOwner();
++        void body(CRenderContext& ctx, const PHLWINDOWREF& owner, const IPassElement&, CRegion coverage);
++        bool acceptBody(void* plugin, CRenderContext& ctx, const SSubmission&, const PHLWINDOWREF&);
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        void queuePreOwner(CRenderContext&, const PHLWINDOWREF&);
++        void preOwner(CRenderContext&, const PHLWINDOWREF&);
++        bool validateScene(void*, CRenderContext&, const SSubmission&, const PHLWINDOWREF&);
++#endif
++        void beforeCopy(CRenderContext& ctx);
++        bool beforeCommit();
++        bool cleanCopy() const;
++        bool hasDebt() const;
++        bool needsRepair() const;
++        void ownerDetached(const PHLWINDOWREF& owner);
++        void invalidate();
++        void finish(CRenderContext& ctx);
++        bool composed(const SSubmission&, eCommitMode);
++        bool queued(const SSubmission&, uint64_t commitID);
++        void result(const SSubmission& submission, uint64_t commitID, eResult result);
++        const SSubmission& submission() const;
++        bool active() const;
++        bool canQueue() const;
++        void stop();
++
++      private:
++        enum class eCommitPhase : uint8_t { ACQUIRED, RENDERED, SYNC, WAITING, QUEUED, SUBMITTED, TERMINAL };
++        bool sameBuffer(const SSubmission&) const;
++        bool bodyScope(CRenderContext&, const PHLWINDOWREF&, const IPassElement&);
++        void updatePolicy();
++        void emit(eEvent kind, CRenderContext* ctx = nullptr, PHLWINDOWREF owner = {}, uint64_t token = 0,
++                  uint64_t commitID = 0, eResult result = eResult::NONE, const CRegion* damage = nullptr, eCommitMode mode = eCommitMode::NONE);
++        Monitor::CMonitor* m_monitor;
++        SSubmission m_submission;
++        SSubmission m_cleanupSubmission;
++        eCommitPhase m_commitPhase = eCommitPhase::TERMINAL;
++        uint64_t m_commitID = 0, m_observerGeneration = 0;
++        uint64_t m_cleanupSerial = 0;
++        uint64_t m_epoch = 1, m_incarnation = 0, m_policy = UINT64_MAX, m_nextSerial = 0;
++        uintptr_t m_output = 0, m_swapchain = 0, m_resources = 0, m_scene = 0, m_backend = 0, m_context = 0;
++        double m_width = 0, m_height = 0, m_scale = 0, m_x = 0, m_y = 0, m_logicalWidth = 0, m_logicalHeight = 0;
++        uint32_t m_transform = 0;
++        bool m_active = false, m_admitted = false, m_dirty = false, m_debt = false, m_repairNeeded = false, m_repair = false, m_aborted = false;
++        bool m_planned = false, m_fullDamageRequested = false, m_sceneDecided = false, m_sceneDamaged = false;
++        PHLWINDOWREF m_stagedOwner;
++        PHLWINDOWREF m_sceneOwner;
++        void* m_stagedPlugin = nullptr;
++        uint64_t m_stagedToken = 0;
++        std::array<PHLWINDOWREF, 256> m_bodyOwners{};
++        size_t m_bodyOwnerCount = 0;
++        PHLWINDOWREF m_currentBody;
++        const IPassElement* m_currentBodyElement = nullptr;
++        unsigned m_bodyCallbackDepth = 0;
++        bool m_bodyAccepted = false, m_bodyPainted = false;
++    };
++
++    // Tracks actual drawing (not the pass used when appending elements). A nested
++    // render never inherits its parent's native BODY placement authority.
++    class CPassExecutionScope {
++      public:
++        CPassExecutionScope(CRenderContext&, const CRenderPass&);
++        ~CPassExecutionScope();
++        void nativeBody(const IPassElement*);
++        static bool ownsBody(CRenderContext&, const IPassElement&);
++      private:
++        CPassExecutionScope* m_previous;
++        CRenderContext& m_context;
++        const CRenderPass& m_pass;
++        const IPassElement* m_body = nullptr;
++    };
++
++    // Authority exists only while the actual outer native window's color
++    // transformer runs; nested source rendering and the matte have none.
++    class CColorOwnerScope {
++      public:
++        CColorOwnerScope(CRenderContext&, const IPassElement&, const PHLWINDOWREF&);
++        ~CColorOwnerScope();
++        static bool matches(CRenderContext&, const PHLWINDOWREF&, const SSubmission&);
++      private:
++        CColorOwnerScope* m_previous;
++        CRenderContext& m_context;
++        const IPassElement& m_element;
++        PHLWINDOWREF m_owner;
++        SSubmission m_submission;
++    };
++
++    struct SPassOwner {
++        void* plugin = nullptr;
++        uint64_t generation = 0;
++    };
++    class CPassOwnerScope {
++      public:
++        CPassOwnerScope(void* plugin, uint64_t generation) noexcept;
++        ~CPassOwnerScope();
++      private:
++        SPassOwner m_previous;
++    };
++    SPassOwner currentPassOwner() noexcept;
++    bool passOwnerLive(void* plugin, uint64_t generation) noexcept;
++    bool hasObserver() noexcept;
++    bool inCallback() noexcept;
++    bool ownsPlugin(void* plugin) noexcept;
++    void detachPlugin(void* plugin) noexcept;
++    void purgePlugin(void* plugin) noexcept;
++    void dispatch(COutputFence& fence, void* plugin, uint64_t generation, CRenderContext& ctx, const SSubmission& submission, uint64_t token, const CRegion& damage);
++}
+--- a/src/render/ElementRenderer.cpp
++++ b/src/render/ElementRenderer.cpp
+@@ -1,6 +1,7 @@
+ #include "ElementRenderer.hpp"
+ #include "SceneResources.hpp"
+ #include "Renderer.hpp"
++#include "ContinuationFenceState.hpp"
+ #include "../layout/LayoutManager.hpp"
+ #include "../desktop/view/window/Window.hpp"
+ #include "../desktop/view/window/WindowEffectsController.hpp"
+@@ -300,6 +301,19 @@
+         m_renderData.renderModif.applyToRegion(renderDamage);
+         return renderDamage;
+     };
++    // This is an executed main-surface element, after texture, visibility and
++    // damage rejection; popup-only and nested transformed-source traversals do
++    // not constitute an outer owner-body opportunity.
++    if (m_data.mainSurface && m_data.pWindow && !m_data.popup && !m_renderData.renderingTransformedSource &&
++        ALPHA > 0.F && OVERALL_ALPHA > 0.F && m_data.pMonitor->m_continuationFence) {
++        CRegion coverage = surfaceDamage();
++        if (!clipRegion.empty())
++            coverage.intersect(clipRegion);
++        if (!m_renderData.clipBox.empty())
++            coverage.intersect(m_renderData.clipBox);
++        m_data.pMonitor->m_continuationFence->body(ctx, m_data.pWindow, *element, std::move(coverage));
++    }
++
+ 
+     // check for fractional scale surfaces misaligning the buffer size
+     // in those cases it's better to just force nearest neighbor
+@@ -642,6 +656,12 @@
+     const auto pMonitor   = renderData.pMonitor;
+     if (!pMonitor)
+         return;
++    const auto discardContinuationOwner = CScopeGuard([pMonitor] {
++        if (pMonitor->m_continuationFence)
++            pMonitor->m_continuationFence->discardOwner();
++    });
++    if (pMonitor->m_continuationFence)
++        pMonitor->m_continuationFence->discardOwner();
+ 
+     const auto      PWINDOW           = element->m_data.window.lock();
+     bool            applyTransformers = PWINDOW && !element->m_data.standalone && !element->m_data.renderingSnapshot;
+@@ -752,7 +772,10 @@
+         element->m_data.pass->render(ctx, CANVASDAMAGE);
+ 
+         renderData.renderModif = {};
+-        last                   = transformWindowFB({.framebuffer = fb, .box = SOURCECANVAS});
++        {
++            Continuation::CColorOwnerScope colorOwner(ctx, *element, element->m_data.window);
++            last = transformWindowFB({.framebuffer = fb, .box = SOURCECANVAS});
++        }
+     }
+ 
+     SP<IFramebuffer>     blurAlphaMatteFB;
+@@ -843,7 +866,13 @@
+     }
+ 
+     (void)blurAlphaMatteFB;
++    if (last.success && last.box == EXPECTEDOUTPUT && (!element->m_data.blur || blurAlphaMatte) &&
++        !drawDamage.empty() && pMonitor->m_continuationFence && !element->m_data.renderingSnapshot && !element->m_data.standalone)
++        pMonitor->m_continuationFence->body(ctx, element->m_data.window, *element, drawDamage.copy());
+     g_pHyprRenderer->draw(ctx, data, drawDamage);
++    if (applyTransformers && last.success && last.box == EXPECTEDOUTPUT && (!element->m_data.blur || blurAlphaMatte) &&
++        !drawDamage.empty() && pMonitor->m_continuationFence && !element->m_data.renderingSnapshot && !element->m_data.standalone)
++        pMonitor->m_continuationFence->ownerAccepted(ctx, element->m_data.window, *element, drawDamage);
+ }
+ 
+ void IElementRenderer::drawCustom(CRenderContext& ctx, WP<IPassElement> element, const CRegion& damage) {
+--- a/src/render/GLRenderer.cpp
++++ b/src/render/GLRenderer.cpp
+@@ -23,6 +23,7 @@
+ #include "../helpers/string/StringUtils.hpp"
+ #include "OpenGL.hpp"
+ #include "Renderer.hpp"
++#include "ContinuationFenceState.hpp"
+ #include "./gl/GLElementRenderer.hpp"
+ #include "./gl/GLFramebuffer.hpp"
+ #include "./gl/GLTexture.hpp"
+@@ -130,6 +131,9 @@
+ 
+     if (mode != RENDER_MODE_TO_BUFFER_READ_ONLY)
+         g_pHyprOpenGL->end(m_context);
++    if (mode == RENDER_MODE_NORMAL && PMONITOR->m_continuationFence)
++        PMONITOR->m_continuationFence->finish(m_context);
++
+ 
+     SRenderResult result{
+         .finalDamage = m_context.m_data.damage,
+--- a/src/render/OpenGL.cpp
++++ b/src/render/OpenGL.cpp
+@@ -11,6 +11,10 @@
+ #include "OpenGL.hpp"
+ #include "../desktop/view/window/WindowPresentation.hpp"
+ #include "Renderer.hpp"
++#include "ContinuationFenceState.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "PrivateContinuationTest.hpp"
++#endif
+ #include "SceneResources.hpp"
+ #include "../Compositor.hpp"
+ #include "../helpers/MiscFunctions.hpp"
+@@ -828,12 +832,19 @@
+             if UNLIKELY (ctx.m_data.mouseZoomFactor != 1.F && ctx.m_data.mouseZoomUseMouse && *PZOOMDISABLEAA)
+                 ctx.m_data.useNearestNeighbor = true;
+ 
++            if (ctx.m_data.pMonitor->m_continuationFence)
++                ctx.m_data.pMonitor->m_continuationFence->beforeCopy(ctx);
++
+             // copy the damaged areas into the mirror buffer
+             // we can't use the offloadFB for mirroring / ss, as it contains artifacts from blurring
+             if UNLIKELY (ctx.m_data.pMonitor->needsACopyFB() && !ctx.m_gl.fakeFrame) {
+-                if (saveBufferForMirror(ctx, monbox))
++                const auto& fence = ctx.m_data.pMonitor->m_continuationFence;
++                if ((!fence || fence->cleanCopy()) && saveBufferForMirror(ctx, monbox)) {
+                     ctx.m_data.pMonitor->resources()->markMirrorFBUpdated();
+-                else
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++                    Continuation::PrivateTest::mirrorSaved(ctx);
++#endif
++                } else
+                     ctx.m_data.pMonitor->resources()->invalidateMirrorFB();
+             }
+ 
+@@ -907,6 +918,9 @@
+                 renderTexture(ctx, finalTexture, finalBox, {.finalMonitorCM = true});
+             else
+                 renderTexturePrimitive(ctx, finalTexture, finalBox);
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++            Continuation::PrivateTest::finalOutput(ctx);
++#endif
+ 
+             for (size_t i = 0; i < postProcessCount; ++i)
+                 postProcessFBs[i]->setImageDescription(savedDescriptions[i]);
+--- /dev/null
++++ b/src/render/PrivateContinuationTest.cpp
+@@ -0,0 +1,983 @@
++#include "PrivateContinuationTest.hpp"
++
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "Context.hpp"
++#include "ContinuationFenceState.hpp"
++#include "OpenGL.hpp"
++#include "Renderbuffer.hpp"
++#include "Texture.hpp"
++#include "gl/GLFramebuffer.hpp"
++#include "../config/ConfigValue.hpp"
++#include "../desktop/state/WindowState.hpp"
++#include "../desktop/state/LayerState.hpp"
++#include "../desktop/state/FadingOutState.hpp"
++#include "../desktop/view/window/Window.hpp"
++#include "../desktop/view/window/WindowMetadata.hpp"
++#include "../desktop/view/LayerSurface.hpp"
++#include "../managers/SessionLockManager.hpp"
++#include "../managers/screenshare/ScreenshareManager.hpp"
++#include "../output/Monitor.hpp"
++#include "../output/MonitorResources.hpp"
++#include "../state/MonitorState.hpp"
++#include <aquamarine/backend/Backend.hpp>
++#include <EGL/egl.h>
++#include <GLES3/gl3.h>
++#include <wayland-server-core.h>
++#include <algorithm>
++#include <array>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <format>
++#include <fstream>
++#include <iterator>
++#include <string_view>
++#include <vector>
++#include <sys/stat.h>
++#include <unistd.h>
++
++using namespace Render;
++using namespace Render::Continuation;
++
++static bool launchIsPrivate() {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_TEST");
++    const auto parent = std::getenv("WAYLAND_DISPLAY");
++    const auto backends = std::getenv("AQ_BACKENDS");
++    const auto runtime = std::getenv("XDG_RUNTIME_DIR");
++    if (!flag || std::strcmp(flag, "first-export-v1") || !parent || std::strcmp(parent, "construction-parent") ||
++        !backends || std::strcmp(backends, "wayland") || !runtime || !std::string_view(runtime).starts_with("/tmp/first-export-"))
++        return false;
++    std::array<char, 128> exe{};
++    const auto n = readlink("/proc/self/exe", exe.data(), exe.size() - 1);
++    if (n <= 0 || std::string_view(exe.data(), n) != "/opt/bin/Hyprland")
++        return false;
++    std::ifstream init("/proc/1/cmdline", std::ios::binary);
++    const std::string cmd{std::istreambuf_iterator<char>(init), std::istreambuf_iterator<char>()};
++    return cmd.find("/opt/nested/first_export_continuation_evidence.py") != std::string::npos && cmd.find("--inside-patched") != std::string::npos;
++}
++
++// Initialized before Hyprland replaces WAYLAND_DISPLAY with its own socket.
++static const bool PRIVATE_LAUNCH = launchIsPrivate();
++// Only the disposable VM's BODY witness may use the DRM backend. This is
++// separate from PRIVATE_LAUNCH so it cannot enable the other private probes.
++static const bool PRIVATE_GUEST_BODY = [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_TEST");
++    const auto body = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_BODY_TEST");
++    const auto backend = std::getenv("AQ_BACKENDS");
++    const auto device = std::getenv("AQ_DRM_DEVICES");
++    const auto runtime = std::getenv("XDG_RUNTIME_DIR");
++    if (!flag || std::strcmp(flag, "first-export-v1") || !body || std::strcmp(body, "1") ||
++        !backend || std::strcmp(backend, "drm") || !device || std::strcmp(device, "/dev/dri/card0") ||
++        std::getenv("WAYLAND_DISPLAY") || !runtime || std::strcmp(runtime, "/tmp/first-export-x"))
++        return false;
++    auto linkIs = [](const char* path, std::string_view expected) {
++        std::array<char, 4096> buf{};
++        const auto n = readlink(path, buf.data(), buf.size() - 1);
++        return n > 0 && std::string_view(buf.data(), n) == expected;
++    };
++    struct stat auth{};
++    if (!linkIs("/proc/self/exe", "/usr/bin/Hyprland") || stat("/worker-init-auth", &auth) ||
++        !S_ISREG(auth.st_mode) || auth.st_uid != 0 || (auth.st_mode & 0777) != 0444)
++        return false;
++    std::ifstream initAuth("/worker-init-auth");
++    std::string initValue;
++    if (!std::getline(initAuth, initValue) || initValue != "hyprimate-vkms-init-v1")
++        return false;
++    std::ifstream initCmd("/proc/1/cmdline", std::ios::binary);
++    const std::string cmd{std::istreambuf_iterator<char>(initCmd), std::istreambuf_iterator<char>()};
++    if (cmd != std::string("/init\0", 6))
++        return false;
++    std::ifstream marker("/mnt/worker-proof");
++    std::string value;
++    if (!std::getline(marker, value) || value != "hyprimate-worker-vkms-v1")
++        return false;
++    std::ifstream mounts("/proc/mounts");
++    const std::string entries{std::istreambuf_iterator<char>(mounts), std::istreambuf_iterator<char>()};
++    if (entries.find("runtime /mnt 9p ro,") == std::string::npos)
++        return false;
++    std::array<char, 4096> path{};
++    return realpath("/sys/class/drm/card0/device", path.data()) &&
++        std::string_view(path.data()).ends_with("/vkms");
++}();
++static const bool PRIVATE_MIRROR = PRIVATE_LAUNCH && [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_MIRROR_TEST");
++    return flag && std::strcmp(flag, "1") == 0;
++}();
++static const bool PRIVATE_PROTECT = PRIVATE_LAUNCH && !PRIVATE_MIRROR && [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_PROTECT_TEST");
++    return flag && std::strcmp(flag, "1") == 0;
++}();
++static const bool PRIVATE_LOCK = PRIVATE_LAUNCH && !PRIVATE_MIRROR && !PRIVATE_PROTECT && [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_LOCK_TEST");
++    return flag && std::strcmp(flag, "1") == 0;
++}();
++static const bool PRIVATE_RECONFIGURE = PRIVATE_LAUNCH && !PRIVATE_MIRROR && !PRIVATE_PROTECT && !PRIVATE_LOCK && [] {
++    const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_RECONFIGURE_TEST");
++    if (!flag || std::strcmp(flag, "1") != 0)
++        return false;
++    std::ifstream init("/proc/1/cmdline", std::ios::binary);
++    const std::string cmd{std::istreambuf_iterator<char>(init), std::istreambuf_iterator<char>()};
++    constexpr std::string_view arg = "--reconfigure-after-marker";
++    const auto pos = cmd.find(arg);
++    return pos != std::string::npos && pos > 0 && cmd[pos - 1] == '\0' &&
++        pos + arg.size() < cmd.size() && cmd[pos + arg.size()] == '\0';
++}();
++static const bool PRIVATE_POLICY = PRIVATE_PROTECT || PRIVATE_LOCK;
++static SSubmission g_owner{}, g_mirror{}, g_mask{}, g_clean{};
++static uintptr_t g_mirrorBacking = 0, g_cleanBacking = 0;
++static bool g_marker = false;
++static SSubmission g_firstCopy{}, g_destination{}, g_destinationSource{};
++static uintptr_t g_firstCopyBacking = 0, g_destinationBacking = 0;
++static WP<ITexture> g_firstCopyTexture;
++static uint64_t g_destinationDigest = 0;
++static bool g_destinationRead = false, g_destinationDone = false;
++
++static bool hasArgument(pid_t pid, std::string_view argument) {
++    if (pid <= 1)
++        return false;
++    std::ifstream stream(std::format("/proc/{}/cmdline", pid), std::ios::binary);
++    const std::string cmd{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
++    for (size_t start = 0; start < cmd.size();) {
++        const auto end = cmd.find('\0', start);
++        if (end == std::string::npos)
++            return false;
++        if (std::string_view(cmd.data() + start, end - start) == argument)
++            return true;
++        start = end + 1;
++    }
++    return false;
++}
++
++static const bool PRIVATE_BODY = (PRIVATE_LAUNCH || PRIVATE_GUEST_BODY) && !PRIVATE_MIRROR && !PRIVATE_PROTECT && !PRIVATE_LOCK &&
++    !PRIVATE_RECONFIGURE && [] {
++        const auto flag = std::getenv("HYPRLAND_PRIVATE_CONTINUATION_BODY_TEST");
++        if (!flag || std::strcmp(flag, "1"))
++            return false;
++        if (PRIVATE_GUEST_BODY)
++            return true;
++        std::ifstream init("/proc/1/cmdline", std::ios::binary);
++        const std::string cmd{std::istreambuf_iterator<char>(init), std::istreambuf_iterator<char>()};
++        constexpr std::string_view arg = "--body";
++        const auto pos = cmd.find(arg);
++        return pos != std::string::npos && pos > 0 && cmd[pos - 1] == '\0' &&
++            pos + arg.size() < cmd.size() && cmd[pos + arg.size()] == '\0';
++    }();
++
++static bool bodyFixtureCheck(Monitor::CMonitor* monitor, bool requireOwner, bool allowFadeout) {
++    if (!PRIVATE_BODY || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
++        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled ||
++        monitor->isMirror() || !monitor->m_mirrors.empty() || !monitor->m_output ||
++        !monitor->m_output->getBackend() ||
++        (PRIVATE_GUEST_BODY ? monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_DRM || monitor->m_name != "Virtual-1" :
++                              monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND || !monitor->m_name.starts_with("WAYLAND-")) ||
++        monitor->needsACopyFB() || (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(State::monitorState()->monitors().front())) ||
++        monitor->m_scale != 1 || monitor->m_transform != 0 ||
++        monitor->m_pixelSize.x != 1280 || monitor->m_pixelSize.y != 960 ||
++        monitor->m_position.x != 0 || monitor->m_position.y != 0 ||
++        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()) ||
++        !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
++        (!allowFadeout && !Desktop::fadingOutState()->fadeouts().empty()))
++        return false;
++    if (allowFadeout) {
++        const auto& fadeouts = Desktop::fadingOutState()->fadeouts();
++        if (requireOwner || fadeouts.size() != 1 || !fadeouts.front() ||
++            fadeouts.front()->monitor().lock().get() != monitor ||
++            fadeouts.front()->source().type != Desktop::eFadeoutSource::WINDOW ||
++            fadeouts.front()->source().noScreenShare)
++            return false;
++    }
++    static auto permissions = CConfigValue<Config::INTEGER>("ecosystem:enforce_permissions");
++    if (*permissions != 0)
++        return false;
++    unsigned owners = 0, siblings = 0, backgrounds = 0, tops = 0;
++    for (const auto& window : Desktop::windowState()->windows()) {
++        if (!window)
++            continue;
++        if (window->m_ruleApplicator && window->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!window->mapped())
++            continue;
++        if (!window->m_ruleApplicator || window->m_monitor.lock().get() != monitor ||
++            !hasArgument(window->backend().pid(), "/opt/nested/first_export_continuation_evidence.py") ||
++            !hasArgument(window->backend().pid(), "--body-scene"))
++            return false;
++        const auto goal = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
++        const auto body = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++        if (window->metadata().title() == "PaperEvidence-first-export-owner") {
++            if (goal.x != 160 || goal.y != 160 || goal.w != 240 || goal.h != 160 ||
++                !(body.w > 0 && body.h > 0 && body.x >= goal.x && body.y >= goal.y &&
++                  body.x + body.w <= goal.x + goal.w && body.y + body.h <= goal.y + goal.h))
++                return false;
++            ++owners;
++        } else if (window->metadata().title() == "PaperEvidence-body-sibling") {
++            if (goal.x != 280 || goal.y != 216 || goal.w != 32 || goal.h != 24 ||
++                body.x != goal.x || body.y != goal.y || body.w != goal.w || body.h != goal.h)
++                return false;
++            ++siblings;
++        } else
++            return false;
++    }
++    for (const auto& layer : Desktop::layerState()->layers()) {
++        if (!layer)
++            continue;
++        if (layer->m_ruleApplicator && layer->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!layer->mapped())
++            continue;
++        if (!layer->m_ruleApplicator || layer->m_monitor.lock().get() != monitor ||
++            !hasArgument(layer->getPID(), "/opt/nested/first_export_continuation_evidence.py"))
++            return false;
++        if (layer->m_namespace == "burn-evidence" && layer->m_layer == 0 &&
++            hasArgument(layer->getPID(), "--wallpaper"))
++            ++backgrounds;
++        else if (layer->m_namespace == "continuation-body-top" && layer->m_layer == 2 &&
++                 hasArgument(layer->getPID(), "--body-scene"))
++            ++tops;
++        else
++            return false;
++    }
++    return owners == (requireOwner ? 1U : 0U) && siblings == 1 && backgrounds == 1 && tops == 1;
++}
++bool Render::Continuation::PrivateTest::bodyFixture(Monitor::CMonitor* monitor, bool requireOwner) {
++    return bodyFixtureCheck(monitor, requireOwner, false);
++}
++static bool bodyLossRepair(Monitor::CMonitor* monitor) {
++    return monitor && monitor->m_continuationFence && monitor->m_continuationFence->active() &&
++        monitor->m_continuationFence->needsRepair() && monitor->m_continuationFence->hasDebt() &&
++        bodyFixtureCheck(monitor, false, true);
++}
++
++static bool lossResultSafe(Monitor::CMonitor* monitor) {
++    if (!PRIVATE_BODY || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
++        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled || monitor->isMirror() ||
++        !monitor->m_mirrors.empty() || monitor->needsACopyFB() ||
++        (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(State::monitorState()->monitors().front())) ||
++        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()) ||
++        !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState())
++        return false;
++    for (const auto& window : Desktop::windowState()->windows())
++        if (window && (!window->m_ruleApplicator || window->m_ruleApplicator->noScreenShare().valueOrDefault())) return false;
++    for (const auto& layer : Desktop::layerState()->layers())
++        if (layer && (!layer->m_ruleApplicator || layer->m_ruleApplicator->noScreenShare().valueOrDefault())) return false;
++    for (const auto& fadeout : Desktop::fadingOutState()->fadeouts())
++        if (!fadeout || fadeout->source().type == Desktop::eFadeoutSource::UNKNOWN || fadeout->source().noScreenShare) return false;
++    return true;
++}
++
++static SSubmission lossSubmission{};
++static uint64_t lossSerial = 0;
++
++void Render::Continuation::PrivateTest::commitRejected(Monitor::CMonitor* monitor, const SSubmission& submission) {
++    if (!lossSerial || submission != lossSubmission || !lossResultSafe(monitor))
++        return;
++    std::fputs(std::format("hyprimate continuation test body phase=rejected output={} {} cleanup={} {}\n",
++        monitor->m_name, submissionFields(submission), lossSerial, submissionFields(lossSubmission, "old_")).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++
++
++PHLWINDOWREF Render::Continuation::PrivateTest::bodyWrongOwner(Monitor::CMonitor* monitor, const PHLWINDOWREF& owner) {
++    if (!owner.lock() || !bodyFixture(monitor))
++        return {};
++    for (const auto& window : Desktop::windowState()->windows())
++        if (window && window->mapped() && window != owner.lock() && window->metadata().title() == "PaperEvidence-body-sibling")
++            return window;
++    return {};
++}
++
++bool Render::Continuation::PrivateTest::captureClient(wl_client* client) {
++    if (!PRIVATE_LAUNCH || !client)
++        return false;
++    pid_t pid = 0;
++    wl_client_get_credentials(client, &pid, nullptr, nullptr);
++    std::array<char, 128> exe{};
++    const auto n = readlink(std::format("/proc/{}/exe", pid).c_str(), exe.data(), exe.size() - 1);
++    return n > 0 && std::string_view(exe.data(), n) == "/opt/bin/capture-hold-client";
++}
++
++static bool coversOutput(const CRegion& damage);
++// Both outputs and every mapped surface must be the harness's public scene.
++// This guard is required independently at every framebuffer read.
++static bool reconfigureScene(Monitor::CMonitor* monitor, bool requireOwner = true) {
++    if (!PRIVATE_RECONFIGURE || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 2 ||
++        !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
++        !Desktop::fadingOutState()->fadeouts().empty() ||
++        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()))
++        return false;
++    static auto permissions = CConfigValue<Config::INTEGER>("ecosystem:enforce_permissions");
++    if (*permissions != 0)
++        return false;
++    Monitor::CMonitor *a = nullptr, *b = nullptr;
++    for (const auto& item : State::monitorState()->monitors()) {
++        if (!item || !item->m_enabled || item->isMirror() || !item->m_mirrors.empty() || !item->m_output ||
++            item->needsACopyFB() || (Screenshare::mgr() && Screenshare::mgr()->isOutputDSBlocked(item)) ||
++            !item->m_output->getBackend() || item->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
++            item->m_pixelSize.x != 1280 || item->m_pixelSize.y != 960 || item->m_position.y != 0)
++            return false;
++        if (item->m_name == "witness-mirror" && item->m_position.x == 1280 && item->m_scale == 1 && item->m_transform == 0)
++            b = item.get();
++        else if (item->m_name.starts_with("WAYLAND-") && item->m_position.x == 0 &&
++                 ((item->m_scale == 1 && item->m_transform == 0) || (item->m_scale == 2 && item->m_transform == 2)))
++            a = item.get();
++        else
++            return false;
++    }
++    if (!a || !b || (monitor != a && monitor != b))
++        return false;
++    unsigned owners = 0, backgroundsA = 0, backgroundsB = 0;
++    for (const auto& window : Desktop::windowState()->windows()) {
++        if (!window)
++            continue;
++        if (window->m_ruleApplicator && window->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!window->mapped())
++            continue;
++        if (window->metadata().title() != "PaperEvidence-first-export-owner" ||
++            !hasArgument(window->backend().pid(), "/opt/nested/paper_scene.py") ||
++            !window->m_ruleApplicator || window->m_monitor.lock().get() != a)
++            return false;
++        if (a->m_scale == 1) {
++            const auto goal = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
++            const auto body = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++            if (goal.x != 160 || goal.y != 160 || goal.w != 240 || goal.h != 160 ||
++                !(body.w > 0 && body.h > 0 && body.x >= goal.x && body.y >= goal.y &&
++                  body.x + body.w <= goal.x + goal.w && body.y + body.h <= goal.y + goal.h))
++                return false;
++        }
++        ++owners;
++    }
++    for (const auto& layer : Desktop::layerState()->layers()) {
++        if (!layer)
++            continue;
++        if (layer->m_ruleApplicator && layer->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!layer->mapped())
++            continue;
++        if (layer->m_namespace != "burn-evidence" || layer->m_layer != 0 || !layer->m_ruleApplicator ||
++            !hasArgument(layer->getPID(), "/opt/nested/first_export_continuation_evidence.py") ||
++            !hasArgument(layer->getPID(), "--wallpaper") || !hasArgument(layer->getPID(), "--wallpaper-output"))
++            return false;
++        const auto target = layer->m_monitor.lock().get();
++        if (target == a && hasArgument(layer->getPID(), "0")) ++backgroundsA;
++        else if (target == b && hasArgument(layer->getPID(), "1280")) ++backgroundsB;
++        else return false;
++    }
++    return owners == (requireOwner ? 1U : 0U) && backgroundsA == 1 && backgroundsB == 1;
++}
++
++static std::string submissionFields(const SSubmission& s, const char* p = "") {
++    return std::format("{}incarnation={} {}submission={} {}epoch={} {}output_id={} {}swapchain={} {}buffer={} {}renderbuffer={} "
++                       "{}resources={} {}scene={} {}context={} {}backend={} {}egl_display={} {}egl_context={} {}pass={} "
++                       "{}main_fb={} {}main_color={} {}out_fb={} {}out_color={} {}workspace={} {}special_workspace={} "
++                       "{}width={} {}height={} {}scale={} {}transform={}",
++        p,s.incarnation,p,s.serial,p,s.epoch,p,s.output,p,s.swapchain,p,s.buffer,p,s.renderbuffer,
++        p,s.resources,p,s.scene,p,s.context,p,s.backend,p,s.eglDisplay,p,s.eglContext,p,s.pass,
++        p,s.mainFB,p,s.mainColor,p,s.outFB,p,s.outColor,p,s.workspace,p,s.specialWorkspace,
++        p,s.width,p,s.height,p,s.scale,p,s.transform);
++}
++
++void Render::Continuation::PrivateTest::bodyDecision(Monitor::CMonitor* monitor, const SSubmission& s,
++                                                       const PHLWINDOWREF& owner, const PHLWINDOWREF& attempted, bool accepted) {
++    if (!bodyFixture(monitor) || !owner.lock() || !attempted.lock() || !monitor->m_continuationFence ||
++        !monitor->m_continuationFence->active() || monitor->m_continuationFence->submission() != s)
++        return;
++    std::fputs(std::format("hyprimate continuation test body phase=decision output={} {} owner={} attempted={} accepted={} wrong_owner={} token=0\n",
++        monitor->m_name, submissionFields(s), reinterpret_cast<uintptr_t>(owner.lock().get()),
++        reinterpret_cast<uintptr_t>(attempted.lock().get()), int(accepted), int(owner.lock() != attempted.lock())).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++static void reconfigureReceipt(const char* phase, Monitor::CMonitor* monitor, const SSubmission& s,
++                               uint64_t cleanup = 0, const SSubmission& old = {}, int admitted = -1, int repair = -1,
++                               int mode = -1, int result = -1, uint64_t commitID = 0, int full = -1) {
++    if (!PRIVATE_RECONFIGURE || !monitor)
++        return;
++    std::fputs(std::format("hyprimate continuation test reconfigure phase={} monitor={} output={} {} cleanup={} {} "
++                           "admitted={} repair={} mode={} result={} commit_id={} full={} x={} y={} logical_w={} logical_h={} raw_w={} raw_h={}\n",
++        phase, monitor->m_id, monitor->m_name, submissionFields(s), cleanup, submissionFields(old, "old_"),
++        admitted, repair, mode, result, commitID, full, monitor->m_position.x, monitor->m_position.y,
++        monitor->m_size.x, monitor->m_size.y, monitor->m_pixelSize.x, monitor->m_pixelSize.y).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++static bool reconfigureContext(CRenderContext& ctx, Monitor::CMonitor* monitor) {
++    if (!(reconfigureScene(monitor) || (monitor && monitor->m_name == "witness-mirror" && reconfigureScene(monitor, false))) ||
++        ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
++        ctx.m_gl.fakeFrame || ctx.readOnlyEffects() || ctx.m_renderingSnapshot || ctx.m_renderingCapture ||
++        !monitor->m_continuationFence || !monitor->m_continuationFence->active() || !ctx.m_currentBuffer ||
++        !ctx.m_currentRenderbuffer || !ctx.m_data.outFB || !ctx.m_data.mainFB)
++        return false;
++    const auto& s = monitor->m_continuationFence->submission();
++    return s.output == reinterpret_cast<uintptr_t>(monitor->m_output.get()) &&
++        s.swapchain == reinterpret_cast<uintptr_t>(monitor->m_output->swapchain.get()) &&
++        s.resources == reinterpret_cast<uintptr_t>(monitor->resources().get()) &&
++        s.scene == reinterpret_cast<uintptr_t>(ctx.sceneResources().get()) &&
++        s.buffer == reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) &&
++        s.renderbuffer == reinterpret_cast<uintptr_t>(ctx.m_currentRenderbuffer.get()) &&
++        s.context == reinterpret_cast<uintptr_t>(&ctx) && s.pass == reinterpret_cast<uintptr_t>(&ctx.m_pass) &&
++        s.backend == reinterpret_cast<uintptr_t>(GL::g_pHyprOpenGL.get()) &&
++        s.eglDisplay == reinterpret_cast<uintptr_t>(eglGetCurrentDisplay()) &&
++        s.eglContext == reinterpret_cast<uintptr_t>(eglGetCurrentContext()) &&
++        s.workspace == reinterpret_cast<uintptr_t>(monitor->m_activeWorkspace.get()) &&
++        s.specialWorkspace == reinterpret_cast<uintptr_t>(monitor->m_activeSpecialWorkspace.get()) &&
++        s.mainFB == reinterpret_cast<uintptr_t>(ctx.m_data.mainFB.get()) &&
++        s.mainColor == reinterpret_cast<uintptr_t>(ctx.m_data.mainFB->getTexture().get()) &&
++        s.outFB == reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()) &&
++        s.outColor == reinterpret_cast<uintptr_t>(ctx.m_data.outFB->getTexture().get()) &&
++        s.width == monitor->m_transformedSize.x && s.height == monitor->m_transformedSize.y &&
++        s.scale == monitor->m_scale && s.transform == monitor->m_transform &&
++        ctx.m_currentRenderbuffer->getFB() == ctx.m_data.outFB;
++}
++
++void Render::Continuation::PrivateTest::scenePass(CRenderContext& ctx, const CRegion& damage) {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (monitor && reconfigureContext(ctx, monitor.get()))
++        reconfigureReceipt("scene", monitor.get(), monitor->m_continuationFence->submission(),
++                           0, {}, -1, -1, -1, -1, 0, coversOutput(damage));
++    if (monitor && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false) || bodyLossRepair(monitor.get())) &&
++        monitor->m_continuationFence && monitor->m_continuationFence->active()) {
++        const auto& s = monitor->m_continuationFence->submission();
++        std::fputs(std::format("hyprimate continuation test body phase=scene output={} {} full={}\n",
++            monitor->m_name, submissionFields(s), coversOutput(damage)).c_str(), stderr);
++        std::fflush(stderr);
++    }
++}
++
++static bool scene(Monitor::CMonitor* monitor, bool requireOwner = true) {
++    if (PRIVATE_RECONFIGURE)
++        return monitor && monitor->m_name != "witness-mirror" && reconfigureScene(monitor, requireOwner);
++    if (!PRIVATE_LAUNCH || !monitor || !State::monitorState() || State::monitorState()->monitors().size() != 1 ||
++        State::monitorState()->monitors().front().get() != monitor || !monitor->m_enabled || monitor->isMirror() ||
++        !monitor->m_output || !monitor->m_output->getBackend() || monitor->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
++        !monitor->m_name.starts_with("WAYLAND-") || monitor->m_scale != 1 || monitor->m_transform != 0 ||
++        monitor->m_pixelSize.x != 1280 || monitor->m_pixelSize.y != 960 || monitor->m_position.x != 0 || monitor->m_position.y != 0 ||
++        (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked()))
++        return false;
++    // Never ask or grant permission from an evidence hook. This lane runs only
++    // with the harness's independent, already-configured permission policy.
++    static auto permissions = CConfigValue<Config::INTEGER>("ecosystem:enforce_permissions");
++    if (*permissions != 0 || !Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
++        !Desktop::fadingOutState()->fadeouts().empty())
++        return false;
++    unsigned owners = 0, backgrounds = 0;
++    for (const auto& window : Desktop::windowState()->windows()) {
++        if (!window)
++            continue;
++        if (window->m_ruleApplicator && window->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!window->mapped())
++            continue;
++        if (window->metadata().title() != "PaperEvidence-first-export-owner" || !hasArgument(window->backend().pid(), "/opt/nested/paper_scene.py") || !window->m_ruleApplicator ||
++            window->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        // The native Open must actually animate. Its body may be inset, but
++        // the entire body must stay in the fixed scene, outside the mask.
++        const auto goal = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL);
++        const auto body = window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
++        if (goal.x != 160 || goal.y != 160 || goal.w != 240 || goal.h != 160 ||
++            !(body.w > 0 && body.h > 0 && body.x >= goal.x && body.y >= goal.y &&
++              body.x + body.w <= goal.x + goal.w && body.y + body.h <= goal.y + goal.h))
++            return false;
++        ++owners;
++    }
++    for (const auto& layer : Desktop::layerState()->layers()) {
++        if (!layer)
++            continue;
++        if (layer->m_ruleApplicator && layer->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        if (!layer->mapped())
++            continue;
++        if (layer->m_namespace != "burn-evidence" || !hasArgument(layer->getPID(), "/opt/nested/first_export_continuation_evidence.py") ||
++            !hasArgument(layer->getPID(), "--wallpaper") || !layer->m_ruleApplicator || layer->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return false;
++        ++backgrounds;
++    }
++    return owners == (requireOwner ? 1U : 0U) && backgrounds == 1;
++}
++static bool mirrorScene(Monitor::CMonitor* destination) {
++    if (!PRIVATE_MIRROR || !g_firstCopyBacking || !destination || !destination->m_enabled ||
++        destination->m_name != "witness-mirror" || !destination->isMirror() ||
++        !destination->m_output || !destination->m_output->getBackend() ||
++        destination->m_output->getBackend()->type() != Aquamarine::AQ_BACKEND_WAYLAND ||
++        destination->m_scale != 1 || destination->m_transform != 0 ||
++        destination->m_pixelSize.x != 1280 || destination->m_pixelSize.y != 960 ||
++        destination->m_position.x != 0 || destination->m_position.y != 0 ||
++        !State::monitorState() || State::monitorState()->allMonitors().size() != 2)
++        return false;
++    const auto source = destination->m_mirrorOf.lock();
++    return source && scene(source.get()) && source->m_continuationFence && source->resources() &&
++        source->m_continuationFence->cleanCopy() && g_clean.serial > g_firstCopy.serial &&
++        g_clean == source->m_continuationFence->submission() && g_firstCopyTexture &&
++        source->resources()->hasMirrorFB() && source->resources()->getMirrorTexture().get() == g_firstCopyTexture.get() &&
++        g_clean.incarnation == g_firstCopy.incarnation && g_cleanBacking == g_firstCopyBacking;
++}
++
++void Render::Continuation::PrivateTest::mirrorDraw(CRenderContext& ctx, ITexture* texture) {
++    g_destination = {}; g_destinationSource = {}; g_destinationBacking = 0; g_destinationRead = false;
++    const auto destination = ctx.m_data.pMonitor.lock();
++    if (g_destinationDone || !mirrorScene(destination.get()) || !texture ||
++        reinterpret_cast<uintptr_t>(texture) != g_cleanBacking || !destination->m_continuationFence ||
++        !destination->m_continuationFence->active())
++        return;
++    g_destination = destination->m_continuationFence->submission();
++    g_destinationSource = g_clean;
++    g_destinationBacking = reinterpret_cast<uintptr_t>(texture);
++}
++
++
++static bool coversMask(const CRegion& damage) {
++    auto missing = CRegion{400, 168, 32, 16};
++    missing.subtract(damage);
++    return missing.empty();
++}
++static bool coversOutput(const CRegion& damage) {
++    auto missing = CRegion{0, 0, 1280, 960};
++    missing.subtract(damage);
++    return missing.empty();
++}
++
++// Metadata only: never inspect a protected surface or framebuffer here.
++// 0: clear, 1: owner no_screen_share, 2: session lock, -1: unexpected policy.
++static int protectionState() {
++    if (!Desktop::windowState() || !Desktop::layerState() || !Desktop::fadingOutState() ||
++        !Desktop::fadingOutState()->fadeouts().empty())
++        return -1;
++    const bool locked = g_pSessionLockManager && g_pSessionLockManager->isSessionLocked();
++    int owners = 0, protectedOwners = 0;
++    for (const auto& window : Desktop::windowState()->windows()) {
++        if (!window)
++            continue;
++        const bool protectedWindow = window->m_ruleApplicator && window->m_ruleApplicator->noScreenShare().valueOrDefault();
++        const bool owner = window->mapped() && window->metadata().title() == "PaperEvidence-first-export-owner" &&
++            hasArgument(window->backend().pid(), "/opt/nested/paper_scene.py");
++        if (owner) {
++            ++owners;
++            protectedOwners += protectedWindow;
++        } else if (protectedWindow || window->mapped())
++            return -1;
++    }
++    for (const auto& layer : Desktop::layerState()->layers())
++        if (layer && layer->m_ruleApplicator && layer->m_ruleApplicator->noScreenShare().valueOrDefault())
++            return -1;
++    if (owners != 1 || (locked && protectedOwners))
++        return -1;
++    return locked ? 2 : protectedOwners;
++}
++
++static void protectionReceipt(const char* kind, Monitor::CMonitor* monitor, const SSubmission& s,
++                              uint64_t cleanup = 0, const SSubmission& old = {}, int admitted = -1,
++                              int repair = -1, int mode = -1, int result = -1, int full = -1) {
++    if (!PRIVATE_POLICY || !monitor)
++        return;
++    std::fputs(std::format("hyprimate continuation test protection phase={} output={} incarnation={} submission={} epoch={} output_id={} buffer={} cleanup={} old_incarnation={} old_submission={} old_epoch={} old_output_id={} old_buffer={} protected={} admitted={} repair={} mode={} result={} full={}\n",
++        kind, monitor->m_name, s.incarnation, s.serial, s.epoch, s.output, s.buffer, cleanup,
++        old.incarnation, old.serial, old.epoch, old.output, old.buffer, protectionState(),
++        admitted, repair, mode, result, full).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++void Render::Continuation::PrivateTest::paintReserved(Monitor::CMonitor* monitor, const SSubmission& submission) {
++    protectionReceipt("reservation", monitor, submission);
++    if (PRIVATE_RECONFIGURE)
++        reconfigureReceipt("reservation", monitor, submission);
++}
++
++
++void Render::Continuation::PrivateTest::event(const SEvent& e) {
++    if (!PRIVATE_LAUNCH && !PRIVATE_GUEST_BODY)
++        return;
++    auto monitor = e.monitor.lock();
++    const bool lossMetadata = monitor &&
++        ((e.cleanupSerial &&
++          (e.kind == eEvent::REVOKED || e.kind == eEvent::ACQUIRED || e.kind == eEvent::PLAN ||
++           e.kind == eEvent::COMPOSED || e.kind == eEvent::RESULT ||
++           e.kind == eEvent::CLEANUP_TRANSFERRED || e.kind == eEvent::CLEANUP_COMPLETED)) ||
++         e.kind == eEvent::RESULT) && bodyFixtureCheck(monitor.get(), false, true);
++    if (lossMetadata && e.kind == eEvent::REVOKED && e.submission == e.oldSubmission) {
++        lossSubmission = e.submission;
++        lossSerial = e.cleanupSerial;
++    }
++    const bool lossResult = e.kind == eEvent::RESULT && lossSerial && e.cleanupSerial == lossSerial &&
++        e.submission == lossSubmission && e.oldSubmission == lossSubmission &&
++        (e.result == eResult::FAILED || e.result == eResult::REJECTED) && lossResultSafe(monitor.get());
++    if (monitor && PRIVATE_BODY && (bodyFixture(monitor.get()) || bodyFixture(monitor.get(), false) || lossMetadata || lossResult)) {
++        const char* kind = nullptr;
++        switch (e.kind) {
++            case eEvent::ACQUIRED: kind = "acquired"; break;
++            case eEvent::PRE_OWNER: kind = "pre_owner"; break;
++            case eEvent::PLAN: kind = "plan"; break;
++            case eEvent::BODY: kind = "body"; break;
++            case eEvent::OWNER_ACCEPTED: kind = "owner"; break;
++            case eEvent::DRAW: kind = "draw"; break;
++            case eEvent::COMPOSED: kind = "composed"; break;
++            case eEvent::RESULT: kind = "result"; break;
++            case eEvent::REVOKED: kind = "revoked"; break;
++            case eEvent::CLEANUP_TRANSFERRED: kind = "transferred"; break;
++            case eEvent::CLEANUP_COMPLETED: kind = "completed"; break;
++            default: break;
++        }
++        if (kind) {
++            auto uncovered = CRegion{216, 216, 128, 24};
++            if (e.damage) uncovered.subtract(*e.damage);
++            std::fputs(std::format("hyprimate continuation test body phase={} output={} {} owner={} token={} coverage={} cleanup={} {} admitted={} repair={} mode={} result={} commit_id={} full={}\n",
++                kind, monitor->m_name, submissionFields(e.submission), reinterpret_cast<uintptr_t>(e.owner.lock().get()),
++                e.token, e.damage && uncovered.empty(), e.cleanupSerial, submissionFields(e.oldSubmission, "old_"),
++                e.admitted, e.fullRepair, static_cast<int>(e.commitMode), static_cast<int>(e.result), e.commitID,
++                (e.kind == eEvent::PLAN && e.context && coversOutput(e.context->m_data.damage) &&
++                    coversOutput(e.context->m_data.finalDamage)) || (e.kind == eEvent::PRE_OWNER && e.damage && coversOutput(*e.damage))).c_str(), stderr);
++            std::fflush(stderr);
++        }
++    }
++    if (!PRIVATE_LAUNCH)
++        return;
++    if (PRIVATE_RECONFIGURE) {
++        const char* kind = nullptr;
++        switch (e.kind) {
++            case eEvent::REVOKED: kind = "revoked"; break;
++            case eEvent::ACQUIRED: kind = "acquired"; break;
++            case eEvent::PLAN: kind = "plan"; break;
++            case eEvent::COMPOSED: kind = "composed"; break;
++            case eEvent::RESULT: kind = "result"; break;
++            case eEvent::CLEANUP_TRANSFERRED: kind = "transferred"; break;
++            case eEvent::CLEANUP_COMPLETED: kind = "completed"; break;
++            default: break;
++        }
++        if (kind)
++            reconfigureReceipt(kind, monitor.get(), e.submission, e.cleanupSerial, e.oldSubmission,
++                               e.admitted, e.fullRepair, static_cast<int>(e.commitMode),
++                               static_cast<int>(e.result), e.commitID);
++    }
++    if (PRIVATE_POLICY) {
++        const char* kind = nullptr;
++        switch (e.kind) {
++            case eEvent::REVOKED: kind = "revoked"; break;
++            case eEvent::ACQUIRED: kind = "acquired"; break;
++            case eEvent::PLAN: kind = "plan"; break;
++            case eEvent::COMPOSED: kind = "composed"; break;
++            case eEvent::RESULT: kind = "result"; break;
++            case eEvent::CLEANUP_TRANSFERRED: kind = "transferred"; break;
++            case eEvent::CLEANUP_COMPLETED: kind = "completed"; break;
++            default: break;
++        }
++        if (kind)
++            protectionReceipt(kind, monitor.get(), e.submission, e.cleanupSerial, e.oldSubmission,
++                              e.admitted, e.fullRepair, static_cast<int>(e.commitMode), static_cast<int>(e.result),
++                              e.kind == eEvent::PLAN && e.context ?
++                                  coversOutput(e.context->m_data.damage) && coversOutput(e.context->m_data.finalDamage) : -1);
++    }
++    if (e.kind == eEvent::REVOKED) {
++        if ((!PRIVATE_MIRROR || !g_firstCopyBacking) &&
++            (!PRIVATE_RECONFIGURE || !monitor || monitor->m_name != "witness-mirror")) {
++            g_owner = {}; g_mirror = {}; g_clean = {}; g_mirrorBacking = g_cleanBacking = 0;
++        }
++        return;
++    }
++    if (PRIVATE_MIRROR && !g_destinationDone && monitor && monitor->m_name == "witness-mirror" && monitor->isMirror() &&
++        e.kind == eEvent::RESULT && e.result == eResult::COMMITTED && g_firstCopyBacking) {
++        g_destinationDone = true;
++        if (e.commitMode == eCommitMode::SYNCHRONOUS && e.submission == g_destination && g_destinationRead &&
++            mirrorScene(monitor.get()) && g_destinationSource == g_clean && g_destinationBacking == g_cleanBacking) {
++            const auto source = monitor->m_mirrorOf.lock();
++            std::fputs(std::format("hyprimate continuation test mirror source={} output={} incarnation={} submission={} epoch={} buffer={} backing={} source_incarnation={} source_submission={} source_epoch={} source_buffer={} marker=0 digest={:016x}\n",
++                source->m_name, monitor->m_name, e.submission.incarnation, e.submission.serial, e.submission.epoch, e.submission.buffer,
++                g_destinationBacking, g_destinationSource.incarnation, g_destinationSource.serial, g_destinationSource.epoch,
++                g_destinationSource.buffer, g_destinationDigest).c_str(), stderr);
++            std::fflush(stderr);
++        }
++        return;
++    }
++    static bool readyReported = false;
++    if (!readyReported && e.kind == eEvent::ACQUIRED && e.admitted && scene(monitor.get(), false)) {
++        std::fputs(std::format("hyprimate continuation test ready output={} submission={}\n", monitor->m_name, e.submission.serial).c_str(), stderr);
++        std::fflush(stderr);
++        readyReported = true;
++    }
++    if (!scene(monitor.get()))
++        return;
++    if (e.kind == eEvent::OWNER_ACCEPTED && e.owner && e.owner->metadata().title() == "PaperEvidence-first-export-owner" &&
++        (!g_owner.serial || g_owner.incarnation != e.submission.incarnation || g_owner.epoch != e.submission.epoch)) {
++        g_owner = e.submission;
++        std::fputs(std::format("hyprimate continuation test owner monitor={} output={} incarnation={} submission={} epoch={} buffer={}\n",
++            monitor->m_id, monitor->m_name, e.submission.incarnation, e.submission.serial, e.submission.epoch, e.submission.buffer).c_str(), stderr);
++        std::fflush(stderr);
++    }
++    if (e.kind != eEvent::RESULT || e.result != eResult::COMMITTED || e.submission != g_mask)
++        return;
++    const uintptr_t backing = e.submission == g_mirror ? g_mirrorBacking : 0;
++    std::fputs(std::format("hyprimate continuation test commit monitor={} output={} incarnation={} submission={} epoch={} buffer={} backing={}\n",
++        monitor->m_id, monitor->m_name, e.submission.incarnation, e.submission.serial, e.submission.epoch, e.submission.buffer, backing).c_str(), stderr);
++    std::fflush(stderr);
++    if (backing && !g_marker) {
++        g_clean = e.submission;
++        g_cleanBacking = backing;
++    } else {
++        g_clean = {}; g_cleanBacking = 0;
++    }
++}
++
++void Render::Continuation::PrivateTest::mirrorSaved(CRenderContext& ctx) {
++    g_mirror = {}; g_mirrorBacking = 0;
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (!scene(monitor.get()) || !monitor->m_continuationFence || !monitor->m_continuationFence->active() ||
++        !monitor->m_continuationFence->cleanCopy() || !coversMask(ctx.m_data.finalDamage))
++        return;
++    auto texture = monitor->resources()->getMirrorTexture();
++    if (!texture)
++        return;
++    g_mirror = monitor->m_continuationFence->submission();
++    g_mirrorBacking = reinterpret_cast<uintptr_t>(texture.get());
++}
++
++// A bounded read of the acquired public output only. A is scanned for every
++// exact magenta pixel; B is identified by four independent asymmetric colors.
++static void reconfigurePixels(CRenderContext& ctx, Monitor::CMonitor* monitor) {
++    if (!reconfigureContext(ctx, monitor) || ctx.m_data.currentFB != ctx.m_data.outFB)
++        return;
++    const bool secondary = monitor->m_name == "witness-mirror";
++    if (!secondary && monitor->m_scale != 2)
++        return;
++    auto fb = dynamic_cast<GL::CGLFramebuffer*>(ctx.m_data.outFB.get());
++    GLint draw = 0, read = 0, pack = 0, alignment = 0, row = 0, skipPixels = 0, skipRows = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
++    if (!fb || !ctx.m_currentRenderbuffer->good() || !fb->getFBID() ||
++        static_cast<GLuint>(draw) != fb->getFBID() || glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
++        glGetError() != GL_NO_ERROR)
++        return;
++    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
++    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
++    glGetIntegerv(GL_PACK_ROW_LENGTH, &row);
++    glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
++    glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->getFBID());
++    GLint readBuffer = 0;
++    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    glPixelStorei(GL_PACK_ALIGNMENT, 1);
++    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
++    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
++    static std::vector<unsigned char> pixels(1280 * 960 * 4);
++    if (readBuffer == GL_COLOR_ATTACHMENT0)
++        glReadPixels(0, 0, 1280, 960, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
++    const bool readOK = readBuffer == GL_COLOR_ATTACHMENT0 && glGetError() == GL_NO_ERROR;
++    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
++    glPixelStorei(GL_PACK_ROW_LENGTH, row);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
++    glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
++    if (!readOK)
++        return;
++    uint64_t digest = 14695981039346656037ULL;
++    for (const auto pixel : pixels)
++        digest = (digest ^ pixel) * 1099511628211ULL;
++    size_t markers = 0;
++    bool background = true, pattern = true;
++    if (secondary) {
++        const auto is = [&](int x, int y, const std::array<unsigned char, 4>& expected) {
++            const auto i = static_cast<size_t>((y * 1280 + x) * 4);
++            return std::equal(expected.begin(), expected.end(), pixels.begin() + i);
++        };
++        pattern = is(160, 120, {48,96,144,255}) && is(960, 120, {96,48,16,255}) &&
++                  is(160, 720, {16,128,64,255}) && is(960, 720, {192,160,32,255});
++    } else {
++        for (size_t i = 0; i < pixels.size(); i += 4)
++            markers += pixels[i] == 255 && pixels[i + 1] == 0 && pixels[i + 2] == 255;
++        const auto clean = [&](int x, int y) {
++            const auto i = static_cast<size_t>((y * 1280 + x) * 4);
++            return pixels[i] == 32 && pixels[i+1] == 64 && pixels[i+2] == 96 && pixels[i+3] == 255;
++        };
++        for (int y = 168; y < 184; ++y) for (int x = 400; x < 432; ++x) background &= clean(x,y);
++        for (int y = 776; y < 792; ++y) for (int x = 848; x < 880; ++x) background &= clean(x,y);
++        for (int y = 592; y < 624; ++y) for (int x = 416; x < 480; ++x) background &= clean(x,y);
++        background &= clean(1000, 100);
++    }
++    const auto& s = monitor->m_continuationFence->submission();
++    std::fputs(std::format("hyprimate continuation test pixels monitor={} output={} {} full={} markers={} background={} pattern={} digest={:016x}\n",
++        monitor->m_id, monitor->m_name, submissionFields(s), coversOutput(ctx.m_data.finalDamage) ? 1 : 0,
++        markers, background ? 1 : 0, pattern ? 1 : 0, digest).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++static void bodyPixels(CRenderContext& ctx, Monitor::CMonitor* monitor) {
++    if (!(Render::Continuation::PrivateTest::bodyFixture(monitor) || Render::Continuation::PrivateTest::bodyFixture(monitor, false) || bodyLossRepair(monitor)) ||
++        ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
++        ctx.m_gl.fakeFrame || ctx.readOnlyEffects() || ctx.m_renderingSnapshot || ctx.m_renderingCapture ||
++        !monitor->m_continuationFence || !monitor->m_continuationFence->active() ||
++        !ctx.m_currentBuffer || !ctx.m_currentRenderbuffer || !ctx.m_data.outFB ||
++        ctx.m_data.currentFB != ctx.m_data.outFB || ctx.m_currentRenderbuffer->getFB() != ctx.m_data.outFB)
++        return;
++    const auto& s = monitor->m_continuationFence->submission();
++    if (s.buffer != reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) ||
++        s.renderbuffer != reinterpret_cast<uintptr_t>(ctx.m_currentRenderbuffer.get()) ||
++        s.outFB != reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()))
++        return;
++    auto fb = dynamic_cast<GL::CGLFramebuffer*>(ctx.m_data.outFB.get());
++    GLint draw = 0, read = 0, pack = 0, alignment = 0, row = 0, skipPixels = 0, skipRows = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
++    if (!fb || !ctx.m_currentRenderbuffer->good() || !fb->getFBID() ||
++        static_cast<GLuint>(draw) != fb->getFBID() ||
++        glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || glGetError() != GL_NO_ERROR)
++        return;
++    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
++    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
++    glGetIntegerv(GL_PACK_ROW_LENGTH, &row);
++    glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
++    glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->getFBID());
++    GLint readBuffer = 0;
++    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    glPixelStorei(GL_PACK_ALIGNMENT, 1);
++    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
++    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
++    std::array<std::array<unsigned char, 4>, 6> pixels{};
++    std::array<unsigned char, 160 * 24 * 4> region{};
++    constexpr std::array<int, 6> xs{232, 264, 296, 328, 208, 352};
++    if (readBuffer == GL_COLOR_ATTACHMENT0) {
++        for (size_t i = 0; i < xs.size(); ++i)
++            glReadPixels(xs[i], 228, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels[i].data());
++        glReadPixels(208, 216, 160, 24, GL_RGBA, GL_UNSIGNED_BYTE, region.data());
++    }
++    const bool ok = readBuffer == GL_COLOR_ATTACHMENT0 && glGetError() == GL_NO_ERROR;
++    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
++    glPixelStorei(GL_PACK_ROW_LENGTH, row);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
++    glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
++    if (!ok)
++        return;
++    std::string values;
++    for (const auto& p : pixels)
++        values += std::format("{:02x}{:02x}{:02x}{:02x}", p[0], p[1], p[2], p[3]);
++    uint64_t digest = 14695981039346656037ULL;
++    for (const auto byte : region) digest = (digest ^ byte) * 1099511628211ULL;
++    std::fputs(std::format("hyprimate continuation test body phase=pixels output={} {} full={} owner_present={} rgba={} digest={:016x}\n",
++        monitor->m_name, submissionFields(s), coversOutput(ctx.m_data.finalDamage),
++        Render::Continuation::PrivateTest::bodyFixture(monitor), values, digest).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++void Render::Continuation::PrivateTest::finalOutput(CRenderContext& ctx) {
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    if (PRIVATE_BODY) {
++        if (monitor) bodyPixels(ctx, monitor.get());
++        return;
++    }
++    if (PRIVATE_RECONFIGURE && monitor) {
++        reconfigurePixels(ctx, monitor.get());
++        if (monitor->m_name == "witness-mirror" || monitor->m_scale != 1 || monitor->m_transform != 0)
++            return;
++    }
++    if (PRIVATE_POLICY && monitor && ctx.m_mode == RENDER_MODE_NORMAL && ctx.active() && ctx.m_swapchainAcquired &&
++        !ctx.m_gl.fakeFrame && !ctx.readOnlyEffects() && !ctx.m_renderingSnapshot && !ctx.m_renderingCapture &&
++        monitor->m_continuationFence && monitor->m_continuationFence->active()) {
++        const auto& s = monitor->m_continuationFence->submission();
++        const bool same = ctx.m_currentBuffer && ctx.m_currentRenderbuffer && ctx.m_data.outFB &&
++            s.buffer == reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) &&
++            s.renderbuffer == reinterpret_cast<uintptr_t>(ctx.m_currentRenderbuffer.get()) &&
++            s.outFB == reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()) &&
++            ctx.m_data.currentFB == ctx.m_data.outFB && ctx.m_currentRenderbuffer->getFB() == ctx.m_data.outFB;
++        protectionReceipt("final", monitor.get(), s, 0, {}, -1, -1, same, -1, coversOutput(ctx.m_data.finalDamage));
++    }
++    const bool destination = PRIVATE_MIRROR && monitor && monitor->m_name == "witness-mirror";
++    if ((destination ? !mirrorScene(monitor.get()) || g_destinationDone : !scene(monitor.get())) ||
++        ctx.m_mode != RENDER_MODE_NORMAL || !ctx.active() || !ctx.m_swapchainAcquired ||
++        ctx.m_gl.fakeFrame || ctx.readOnlyEffects() || ctx.m_renderingSnapshot || ctx.m_renderingCapture ||
++        !monitor->m_continuationFence || !monitor->m_continuationFence->active() || !coversMask(ctx.m_data.finalDamage) ||
++        !ctx.m_currentBuffer || !ctx.m_currentRenderbuffer || !ctx.m_data.outFB || ctx.m_data.currentFB != ctx.m_data.outFB ||
++        ctx.m_currentRenderbuffer->getFB() != ctx.m_data.outFB)
++        return;
++    const auto& s = monitor->m_continuationFence->submission();
++    if (s.buffer != reinterpret_cast<uintptr_t>(ctx.m_currentBuffer.get()) || s.outFB != reinterpret_cast<uintptr_t>(ctx.m_data.outFB.get()) ||
++        s.renderbuffer != reinterpret_cast<uintptr_t>(ctx.m_currentRenderbuffer.get()))
++        return;
++    auto fb = dynamic_cast<GL::CGLFramebuffer*>(ctx.m_data.outFB.get());
++    GLint draw = 0, read = 0, packBuffer = 0, alignment = 0, row = 0, skipPixels = 0, skipRows = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
++    if (!fb || !ctx.m_currentRenderbuffer->good() || !fb->getFBID() || static_cast<GLuint>(draw) != fb->getFBID() ||
++        glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
++        return;
++    if (glGetError() != GL_NO_ERROR)
++        return;
++    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
++    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
++    glGetIntegerv(GL_PACK_ROW_LENGTH, &row);
++    glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
++    glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb->getFBID());
++    GLint readBuffer = 0;
++    glGetIntegerv(GL_READ_BUFFER, &readBuffer);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    glPixelStorei(GL_PACK_ALIGNMENT, 1);
++    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
++    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
++    std::array<unsigned char, 32 * 16 * 4> pixels{};
++    if (readBuffer == GL_COLOR_ATTACHMENT0)
++        glReadPixels(400, 168, 32, 16, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
++    const bool readOk = readBuffer == GL_COLOR_ATTACHMENT0 && glGetError() == GL_NO_ERROR;
++    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
++    glPixelStorei(GL_PACK_ROW_LENGTH, row);
++    glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
++    glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
++    glBindBuffer(GL_PIXEL_PACK_BUFFER, packBuffer);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
++    if (!readOk)
++        return;
++    uint64_t hash = 14695981039346656037ULL;
++    bool marker = true;
++    for (size_t i = 0; i < pixels.size(); ++i) {
++        hash = (hash ^ pixels[i]) * 1099511628211ULL;
++        const unsigned char expected[] = {255, 0, 255, 255};
++        marker = marker && pixels[i] == expected[i % 4];
++    }
++    if (destination) {
++        if (!marker && s == g_destination && g_destinationSource == g_clean && g_destinationBacking == g_cleanBacking) {
++            g_destinationDigest = hash;
++            g_destinationRead = true;
++        }
++        return;
++    }
++    // Owner collection closes at commit; a detached tick uses a subsequent
++    // acquired buffer of the same output and unchanged exclusion epoch.
++    if (marker && (!g_owner.serial || g_owner.output != s.output || g_owner.incarnation != s.incarnation ||
++                   g_owner.epoch != s.epoch || g_owner.serial >= s.serial))
++        return;
++    g_mask = s; g_marker = marker;
++    std::fputs(std::format("hyprimate continuation test mask monitor={} output={} incarnation={} submission={} epoch={} buffer={} marker={} digest={:016x}\n",
++        monitor->m_id, monitor->m_name, s.incarnation, s.serial, s.epoch, s.buffer, marker ? 1 : 0, hash).c_str(), stderr);
++    std::fflush(stderr);
++}
++
++PrivateTest::SCopyReceipt Render::Continuation::PrivateTest::copySource(Monitor::CMonitor* monitor, ITexture* texture) {
++    if (!scene(monitor) || !texture || !g_cleanBacking || reinterpret_cast<uintptr_t>(texture) != g_cleanBacking ||
++        !monitor->m_continuationFence || !monitor->m_continuationFence->cleanCopy() ||
++        monitor->m_continuationFence->submission() != g_clean)
++        return {};
++    return {g_clean, g_cleanBacking};
++}
++
++void Render::Continuation::PrivateTest::copied(Monitor::CMonitor* monitor, const SCopyReceipt& receipt, uint32_t session, uint32_t frame) {
++    if (!scene(monitor) || !session || !frame || !receipt.backing || receipt.submission != g_clean || receipt.backing != g_cleanBacking)
++        return;
++    const auto& s = receipt.submission;
++    if (PRIVATE_MIRROR && !g_firstCopyBacking) {
++        const auto texture = monitor->resources()->getMirrorTexture();
++        if (texture && reinterpret_cast<uintptr_t>(texture.get()) == receipt.backing) {
++            g_firstCopy = s;
++            g_firstCopyBacking = receipt.backing;
++            g_firstCopyTexture = texture;
++        }
++    }
++    std::fputs(std::format("hyprimate continuation test copy monitor={} output={} incarnation={} submission={} epoch={} buffer={} backing={} session={} frame={}\n",
++        monitor->m_id, monitor->m_name, s.incarnation, s.serial, s.epoch, s.buffer, receipt.backing, session, frame).c_str(), stderr);
++    std::fflush(stderr);
++}
++#endif
+--- /dev/null
++++ b/src/render/PrivateContinuationTest.hpp
+@@ -0,0 +1,30 @@
++#pragma once
++
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "ContinuationFence.hpp"
++
++struct wl_client;
++namespace Monitor { class CMonitor; }
++namespace Render { class CRenderContext; class ITexture; }
++
++// Internal, compile-gated evidence hooks. They never provide rendering authority.
++namespace Render::Continuation::PrivateTest {
++    struct SCopyReceipt {
++        SSubmission submission{};
++        uintptr_t backing = 0;
++    };
++    bool bodyFixture(Monitor::CMonitor*, bool requireOwner = true);
++    PHLWINDOWREF bodyWrongOwner(Monitor::CMonitor*, const PHLWINDOWREF&);
++    void bodyDecision(Monitor::CMonitor*, const SSubmission&, const PHLWINDOWREF& owner, const PHLWINDOWREF& attempted, bool accepted);
++    void event(const SEvent&);
++    void commitRejected(Monitor::CMonitor*, const SSubmission&);
++    void paintReserved(Monitor::CMonitor*, const SSubmission&);
++    void scenePass(CRenderContext&, const CRegion&);
++    void mirrorSaved(CRenderContext&);
++    void finalOutput(CRenderContext&);
++    void mirrorDraw(CRenderContext&, ITexture*);
++    SCopyReceipt copySource(Monitor::CMonitor*, ITexture*);
++    bool captureClient(wl_client*);
++    void copied(Monitor::CMonitor*, const SCopyReceipt&, uint32_t session, uint32_t frame);
++}
++#endif
+--- a/src/render/Renderer.cpp
++++ b/src/render/Renderer.cpp
+@@ -1,4 +1,8 @@
+ #include "Renderer.hpp"
++#include "ContinuationFenceState.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "PrivateContinuationTest.hpp"
++#endif
+ #include "../Compositor.hpp"
+ #include "../helpers/math/Math.hpp"
+ #include <algorithm>
+@@ -684,6 +688,11 @@
+     // for plugins
+     ctx.m_data.currentWindow = pWindow;
+ 
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    if (!standalone && !ctx.m_renderingSnapshot && mode != RENDER_PASS_POPUP && pMonitor->m_continuationFence)
++        pMonitor->m_continuationFence->queuePreOwner(ctx, PHLWINDOWREF{pWindow});
++#endif
++
+     Event::bus()->m_events.render.stage.emit({RENDER_PRE_WINDOW, pMonitor, ctx});
+ 
+     const auto fullAlpha = renderdata.alpha * renderdata.fadeAlpha;
+@@ -757,7 +761,7 @@
+ 
+         renderdata.surfaceCounter = 0;
+         pWindow->wlSurface()->resource()->breadthfirst(
+-            [this, &ctx, &renderdata, &pWindow](SP<CWLSurfaceResource> s, const Vector2D& offset, void* data) {
++            [this, &ctx, &renderdata, &pWindow, standalone](SP<CWLSurfaceResource> s, const Vector2D& offset, void* data) {
+                 if (!s->m_current.texture)
+                     return;
+ 
+@@ -768,7 +772,11 @@
+                 renderdata.texture     = s->m_current.texture;
+                 renderdata.surface     = s;
+                 renderdata.mainSurface = s == pWindow->wlSurface()->resource();
+-                addPassElement(ctx, makeUnique<CSurfacePassElement>(renderdata));
++                auto surfaceElement = makeUnique<CSurfacePassElement>(renderdata);
++                if (renderdata.mainSurface && !standalone && !ctx.m_renderingSnapshot && &currentPass(ctx) == &ctx.m_pass)
++                    ctx.m_pass.addNativeOwnerBody(std::move(surfaceElement));
++                else
++                    addPassElement(ctx, std::move(surfaceElement));
+                 renderdata.surfaceCounter++;
+             },
+             nullptr);
+@@ -799,8 +807,7 @@
+             CBox blurBox = {renderdata.pos.x - pMonitor->m_position.x, renderdata.pos.y - pMonitor->m_position.y, renderdata.w, renderdata.h};
+             blurBox.scale(pMonitor->m_scale).round();
+ 
+-            addPassElement(ctx,
+-                           makeUnique<CTransformedWindowPassElement>(CTransformedWindowPassElement::SData{
++            auto transformedElement = makeUnique<CTransformedWindowPassElement>(CTransformedWindowPassElement::SData{
+                                .pass                  = std::move(transformedPass),
+                                .window                = pWindow,
+                                .currentBox            = currentBox,
+@@ -815,7 +822,11 @@
+                                .standalone            = standalone,
+                                .renderingSnapshot     = ctx.m_renderingSnapshot,
+                                .workspacePresentation = presentation,
+-                           }));
++                           });
++            if (!standalone && !ctx.m_renderingSnapshot && &currentPass(ctx) == &ctx.m_pass)
++                ctx.m_pass.addNativeOwnerBody(std::move(transformedElement));
++            else
++                addPassElement(ctx, std::move(transformedElement));
+ 
+             renderdata.blur = windowBlur;
+         }
+@@ -1961,6 +1972,22 @@
+ void IHyprRenderer::abortRender() {
+     if (!m_context.active())
+         return;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    const bool witnessRollback = m_context.m_mode == RENDER_MODE_NORMAL && m_context.m_data.pMonitor &&
++        m_context.m_data.pMonitor->m_continuationFence && m_context.m_data.pMonitor->m_continuationFence->active();
++#endif
++    if (m_context.m_mode == RENDER_MODE_NORMAL && m_context.m_data.pMonitor &&
++        m_context.m_data.pMonitor->m_continuationFence && m_context.m_data.pMonitor->m_continuationFence->active()) {
++        auto& fence = *m_context.m_data.pMonitor->m_continuationFence;
++        fence.result(fence.submission(), 0, Continuation::eResult::FAILED);
++        fence.stop();
++    }
+ 
+-    if (m_context.m_swapchainAcquired)
+-        m_context.m_data.pMonitor->m_output->swapchain->rollback();
++    if (m_context.m_swapchainAcquired) {
++        m_context.m_data.pMonitor->m_output->swapchain->rollback();
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        if (witnessRollback)
++            Continuation::PrivateTest::commitRejected(m_context.m_data.pMonitor.get(),
++                m_context.m_data.pMonitor->m_continuationFence->submission());
++#endif
++    }
+@@ -2228,6 +2245,9 @@
+ void IHyprRenderer::renderMirrored(CRenderContext& ctx) {
+     auto monitor  = ctx.m_data.pMonitor;
+     auto mirrored = monitor->m_mirrorOf;
++    if (mirrored->m_continuationFence && !mirrored->m_continuationFence->cleanCopy())
++        return;
++
+ 
+     // saveBufferForMirror should create it
+     if (!mirrored->resources()->hasMirrorFB())
+@@ -2240,6 +2260,9 @@
+     monbox.y = (monitor->m_transformedSize.y - monbox.h) / 2;
+ 
+     const auto MIRROR_TEX = mirrored->resources()->getMirrorTexture();
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    Continuation::PrivateTest::mirrorDraw(ctx, MIRROR_TEX.get());
++#endif
+ 
+     addPassElement(ctx, makeUnique<CClearPassElement>(CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)}));
+ 
+@@ -2287,6 +2310,14 @@
+         return;
+ 
+     Event::bus()->m_events.render.preChecks.emit(pMonitor);
++    if (const auto source = pMonitor->m_mirrorOf.lock(); source && source->m_continuationFence &&
++        !source->m_continuationFence->cleanCopy()) {
++        source->m_damage.damageEntire();
++        source->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_RENDER_MONITOR);
++        pMonitor->m_pendingFrame = true;
++        return;
++    }
++
+ 
+     if (Animation::mgr())
+         Animation::mgr()->frameTick();
+@@ -2320,7 +2351,7 @@
+ 
+     // tearing and DS first
+     bool       shouldTear              = pMonitor->updateTearing();
+-    const bool canAttemptDirectScanout = pMonitor->canAttemptDirectScanoutFast();
++    const bool canAttemptDirectScanout = (!pMonitor->m_continuationFence || !pMonitor->m_continuationFence->hasDebt()) && pMonitor->canAttemptDirectScanoutFast();
+     const auto presentationMode =
+         shouldTear ? Aquamarine::eOutputPresentationMode::AQ_OUTPUT_PRESENTATION_IMMEDIATE : Aquamarine::eOutputPresentationMode::AQ_OUTPUT_PRESENTATION_VSYNC;
+     if (pMonitor->m_output->state->state().presentationMode != presentationMode)
+@@ -2379,6 +2410,9 @@
+     }
+ 
+     const bool                                        ZOOM_DAMAGE_ENTIRE = pMonitor->m_zoomController.shouldDamageEntire(renderOptions.mouseZoomFactor);
++    if (pMonitor->m_continuationFence && pMonitor->m_continuationFence->hasDebt())
++        pMonitor->m_damage.damageEntire();
++
+ 
+     CRegion                                           damage, finalDamage;
+     std::optional<Monitor::CDamageRing::CTransaction> damageTransaction;
+@@ -2402,6 +2436,9 @@
+     auto& ctx = m_context;
+     // update damage in renderdata as we modified it
+     setDamage(ctx, damage, finalDamage);
++    if (pMonitor->m_continuationFence && (Continuation::hasObserver() || pMonitor->m_continuationFence->hasDebt()))
++        pMonitor->m_continuationFence->begin(ctx);
++
+ 
+     if (pMonitor->m_forceFullFrames > 0) {
+         pMonitor->m_forceFullFrames -= 1;
+@@ -2410,6 +2447,12 @@
+     }
+ 
+     Event::bus()->m_events.render.stage.emit({RENDER_BEGIN, pMonitor, ctx});
++    if (pMonitor->m_continuationFence && pMonitor->m_continuationFence->active() &&
++        pMonitor->m_continuationFence->prepareScene(!finalDamage.empty())) {
++        damage = CRegion{CBox{{}, pMonitor->m_transformedSize}};
++        finalDamage = damage;
++        setDamage(ctx, damage, finalDamage);
++    }
+ 
+     bool renderCursor = true;
+ 
+@@ -2489,6 +2532,19 @@
+         frameDamage.add(damage);
+ 
+     Event::bus()->m_events.render.stage.emit({RENDER_POST, pMonitor, std::nullopt});
++    if (pMonitor->m_continuationFence && pMonitor->m_continuationFence->active() && !pMonitor->m_continuationFence->beforeCommit()) {
++        pMonitor->m_continuationFence->result(pMonitor->m_continuationFence->submission(), 0, Continuation::eResult::REJECTED);
++        pMonitor->m_continuationFence->stop();
++        if (damageTransaction)
++            damageTransaction->rollback();
++        pMonitor->m_output->swapchain->rollback();
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++        Continuation::PrivateTest::commitRejected(pMonitor.get(), pMonitor->m_continuationFence->submission());
++#endif
++        pMonitor->m_output->state->setBuffer(nullptr);
++        return;
++    }
++
+ 
+     pMonitor->m_output->state->addDamage(frameDamage);
+     bool submitted = true;
+@@ -2497,8 +2550,13 @@
+     else {
+         if (damageTransaction)
+             damageTransaction->commit();
+-        pMonitor->m_commitCoordinator->stageRenderedDamage(renderResult.finalDamage, pMonitor->needsACopyFB());
++        pMonitor->m_commitCoordinator->stageRenderedDamage(renderResult.finalDamage,
++            pMonitor->needsACopyFB() && (!pMonitor->m_continuationFence || pMonitor->m_continuationFence->cleanCopy()),
++            pMonitor->m_continuationFence && pMonitor->m_continuationFence->active() ? std::optional{pMonitor->m_continuationFence->submission()} : std::nullopt);
+     }
++    if (pMonitor->m_continuationFence)
++        pMonitor->m_continuationFence->stop();
++
+ 
+     if (shouldTear && submitted)
+         pMonitor->m_tearingState.busy = true;
+@@ -2749,7 +2807,9 @@
+         .rollbackSwapchain = true,
+         .tearing           = pMonitor->m_output->state->state().presentationMode == Aquamarine::AQ_OUTPUT_PRESENTATION_IMMEDIATE,
+         .vrr               = pMonitor->m_vrrActive,
+-        .copyFBPrepared    = staged ? staged->copyFBPrepared : pMonitor->needsACopyFB(),
++        .copyFBPrepared    = staged ? staged->copyFBPrepared : pMonitor->needsACopyFB() && (!pMonitor->m_continuationFence || pMonitor->m_continuationFence->cleanCopy()),
++        .continuation      = staged ? staged->continuation :
++            (!renderedDamage.empty() && pMonitor->m_continuationFence && pMonitor->m_continuationFence->active() ? std::optional{pMonitor->m_continuationFence->submission()} : std::nullopt),
+     };
+ 
+     const auto result = pMonitor->m_commitCoordinator->submit(std::move(frame));
+--- a/src/render/pass/Pass.cpp
++++ b/src/render/pass/Pass.cpp
+@@ -1,6 +1,10 @@
+ #include "Pass.hpp"
+ #include "../SceneResources.hpp"
+ #include "../OpenGL.hpp"
++#include "../ContinuationFenceState.hpp"
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++#include "../PrivateContinuationTest.hpp"
++#endif
+ #include <algorithm>
+ #include <ranges>
+ #include "../../Compositor.hpp"
+@@ -27,17 +31,31 @@
+ }
+ 
+ bool CRenderPass::needsLiveBlur(CRenderContext& ctx) {
+-    return std::ranges::any_of(m_passElements, [&ctx](const auto& el) { return el.element->needsLiveBlur(ctx); });
++    return std::ranges::any_of(m_passElements, [&ctx](const auto& el) {
++        return Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration) && el.element->needsLiveBlur(ctx);
++    });
+ }
+ 
+ bool CRenderPass::needsPrecomputeBlur(CRenderContext& ctx) {
+-    return std::ranges::any_of(m_passElements, [&ctx](const auto& el) { return el.element->needsPrecomputeBlur(ctx); });
++    return std::ranges::any_of(m_passElements, [&ctx](const auto& el) {
++        return Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration) && el.element->needsPrecomputeBlur(ctx);
++    });
+ }
+ 
+ void CRenderPass::add(UP<IPassElement>&& el) {
++    const auto owner = Continuation::currentPassOwner();
++    if (owner.plugin) {
++        el->m_continuationOwner = owner.plugin;
++        el->m_continuationGeneration = owner.generation;
++    }
+     m_passElements.emplace_back(SPassElementData{.element = std::move(el)});
+ }
+ 
++void CRenderPass::addNativeOwnerBody(UP<IPassElement>&& el) {
++    add(std::move(el));
++    m_passElements.back().nativeOwnerBody = !m_passElements.back().element->m_continuationOwner;
++}
++
+ void CRenderPass::simplify(CRenderContext& ctx, bool willBlur, const CRegion& liveBlurRegion) {
+     const auto  pMonitor   = ctx.m_data.pMonitor;
+     static auto PDEBUGPASS = CConfigValue<Config::INTEGER>("debug:pass");
+@@ -46,17 +64,29 @@
+ 
+     CRegion newDamage = m_damage.copy().intersect(CBox{{}, pMonitor->m_transformedSize});
+     for (auto& el : m_passElements | std::views::reverse) {
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+ 
+         if (newDamage.empty() && !el.element->undiscardable(ctx)) {
+             el.discard = true;
+             continue;
+         }
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+ 
+         auto bb1 = el.element->boundingBox(ctx);
+         if (!bb1 || newDamage.empty()) {
+             el.elementDamage = newDamage;
+             continue;
+         }
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+ 
+         auto bb = bb1->scale(pMonitor->m_scale);
+ 
+@@ -99,7 +129,7 @@
+ 
+     if (*PDEBUGPASS) {
+         for (auto& el2 : m_passElements) {
+-            if (!el2.element->needsLiveBlurCached)
++            if (!Continuation::passOwnerLive(el2.element->m_continuationOwner, el2.element->m_continuationGeneration) || !el2.element->needsLiveBlurCached)
+                 continue;
+ 
+             const auto BB = el2.element->boundingBox(ctx);
+@@ -122,6 +152,8 @@
+     const CBox            bounds = {{}, ctx.m_data.pMonitor->m_transformedSize};
+ 
+     for (auto& el : m_passElements) {
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration))
++            continue;
+         if (el.element->type() != EK_BACKDROP_SCOPE) {
+             if (!el.discard && el.element->needsLiveBlurCached)
+                 planner.addLiveBlur(el.elementDamage);
+@@ -142,15 +174,30 @@
+ }
+ 
+ CRegion CRenderPass::render(CRenderContext& ctx, const CRegion& damage_) {
++    Continuation::CPassExecutionScope execution(ctx, *this);
+     const auto  pMonitor   = ctx.m_data.pMonitor;
+     static auto PDEBUGPASS = CConfigValue<Config::INTEGER>("debug:pass");
+ 
+     // single pass: cache blur results and gather aggregate info
+     bool    willBlur = false, willDisableSimplification = false, willPrecomputeBlur = false, requiresFullDamage = false, conditionalPreBlur = false;
++    if (this == &ctx.m_pass && pMonitor && pMonitor->m_continuationFence && pMonitor->m_continuationFence->active())
++        requiresFullDamage = pMonitor->m_continuationFence->plan(ctx);
+     CRegion blurRegion;
+     for (auto& el : m_passElements) {
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+         el.element->needsLiveBlurCached       = el.element->needsLiveBlur(ctx);
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+         el.element->needsPrecomputeBlurCached = el.element->needsPrecomputeBlur(ctx);
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+ 
+         if (el.element->needsLiveBlurCached) {
+             willBlur      = true;
+@@ -158,6 +205,10 @@
+             RASSERT(BB, "No bounding box for an element with live blur is illegal");
+             blurRegion.add(*BB);
+         }
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+ 
+         if (el.element->needsPrecomputeBlurCached)
+             willPrecomputeBlur = true;
+@@ -166,9 +217,17 @@
+             conditionalPreBlur = true;
+             continue;
+         }
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+ 
+         if (el.element->disableSimplification(ctx))
+             willDisableSimplification = true;
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration)) {
++            el.discard = true;
++            continue;
++        }
+ 
+         if (el.element->requiresFullDamage(ctx))
+             requiresFullDamage = true;
+@@ -245,13 +304,20 @@
+     bool       usesPrecomputedBlur = false;
+ 
+     for (auto& el : m_passElements) {
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration))
++            continue;
++        Continuation::CPassOwnerScope ownerScope(el.element->m_continuationOwner, el.element->m_continuationGeneration);
+         if (el.discard) {
+             el.element->discard(ctx);
+             continue;
+         }
+ 
+         ctx.m_data.damage = el.elementDamage;
++        execution.nativeBody(el.nativeOwnerBody ? el.element.get() : nullptr);
+         g_pHyprRenderer->draw(ctx, el.element, el.elementDamage);
++        execution.nativeBody(nullptr);
++        if (!Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration))
++            continue;
+ 
+         if (!providerIsAnimated || (!el.element->needsLiveBlurCached && !el.element->needsPrecomputeBlurCached))
+             continue;
+@@ -282,6 +348,10 @@
+     }
+ 
+     ctx.m_data.damage = m_damage;
++#ifdef HYPRLAND_PRIVATE_CONTINUATION_TEST
++    if (this == &ctx.m_pass)
++        Continuation::PrivateTest::scenePass(ctx, m_damage);
++#endif
+     return m_damage;
+ }
+ 
+@@ -371,8 +441,20 @@
+     auto        yn   = [](const bool val) -> const char* { return val ? "yes" : "no"; };
+     auto        tick = [](const bool val) -> const char* { return val ? "✔" : "✖"; };
+     for (const auto& el : m_passElements | std::views::reverse) {
+-        passStructure += std::format("{} {} (bb: {} op: {}, pb: {}, lb: {})\n", tick(!el.discard), el.element->passName(), yn(el.element->boundingBox(ctx).has_value()),
+-                                     yn(!el.element->opaqueRegion(ctx).empty()), yn(el.element->needsPrecomputeBlurCached), yn(el.element->needsLiveBlurCached));
++        const auto live = [&] { return Continuation::passOwnerLive(el.element->m_continuationOwner, el.element->m_continuationGeneration); };
++        if (!live())
++            continue;
++        const auto name = el.element->passName();
++        if (!live())
++            continue;
++        const bool hasBox = el.element->boundingBox(ctx).has_value();
++        if (!live())
++            continue;
++        const bool opaque = !el.element->opaqueRegion(ctx).empty();
++        if (!live())
++            continue;
++        passStructure += std::format("{} {} (bb: {} op: {}, pb: {}, lb: {})\n", tick(!el.discard), name, yn(hasBox),
++                                     yn(opaque), yn(el.element->needsPrecomputeBlurCached), yn(el.element->needsLiveBlurCached));
+     }
+ 
+     if (!passStructure.empty())
+@@ -389,5 +471,7 @@
+ }
+ 
+ void CRenderPass::removeAllOfType(const std::string& type) {
+-    std::erase_if(m_passElements, [&type](const auto& e) { return e.element->passName() == type; });
++    std::erase_if(m_passElements, [&type](const auto& e) {
++        return Continuation::passOwnerLive(e.element->m_continuationOwner, e.element->m_continuationGeneration) && e.element->passName() == type;
++    });
+ }
+--- a/src/render/pass/Pass.hpp
++++ b/src/render/pass/Pass.hpp
+@@ -22,6 +22,9 @@
+         CRegion render(CRenderContext& ctx, const CRegion& damage_);
+ 
+       private:
++        friend class IHyprRenderer;
++        void addNativeOwnerBody(UP<IPassElement>&&);
++
+         CRegion              m_damage;
+         std::vector<CRegion> m_occludedRegions;
+         CRegion              m_totalLiveBlurRegion;
+@@ -30,6 +33,7 @@
+             CRegion          elementDamage;
+             UP<IPassElement> element;
+             bool             discard = false;
++            bool             nativeOwnerBody = false;
+         };
+ 
+         std::vector<SPassElementData> m_passElements;
+--- a/src/render/pass/PassElement.hpp
++++ b/src/render/pass/PassElement.hpp
+@@ -27,6 +27,10 @@
+ 
+ class IPassElement {
+   public:
++    // Set by the compositor when queued from an owned transformer callback.
++    void*    m_continuationOwner = nullptr;
++    uint64_t m_continuationGeneration = 0;
++
+     virtual ~IPassElement() = default;
+ 
+     virtual std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx);
+--- a/src/render/transformer/TransformerList.cpp
++++ b/src/render/transformer/TransformerList.cpp
+@@ -1,19 +1,20 @@
+ #include "TransformerList.hpp"
++#include "../ContinuationFenceState.hpp"
+ 
+ using namespace Render;
+ 
+ bool CWindowTransformerList::empty() const {
+-    return std::ranges::none_of(m_transformers, [](auto const& transformer) { return transformer->active(); });
++    return std::ranges::none_of(m_transformers, [this](auto const& transformer) { return available(transformer.get()) && transformer->active(); });
+ }
+ 
+ bool CWindowTransformerList::blocksDirectScanout() const {
+-    return std::ranges::any_of(m_transformers, [](auto const& transformer) { return transformer->blocksDirectScanout(); });
++    return std::ranges::any_of(m_transformers, [this](auto const& transformer) { return available(transformer.get()) && transformer->blocksDirectScanout(); });
+ }
+ 
+ CBox CWindowTransformerList::transformedExtents(const CBox& currentBox) const {
+     CBox box = currentBox;
+     for (auto const& transformer : m_transformers) {
+-        if (!transformer->active())
++        if (!available(transformer.get()) || !transformer->active() || !available(transformer.get()))
+             continue;
+ 
+         box = transformer->transformedExtents(box);
+@@ -28,12 +29,14 @@
+ 
+     CBox fullBox = currentBox;
+     for (auto const& transformer : m_transformers) {
+-        if (!transformer->active())
++        if (!available(transformer.get()) || !transformer->active() || !available(transformer.get()))
+             continue;
+ 
+         auto& stage                 = plan.stages.emplace_back();
+         stage.fullInputBox          = fullBox;
+         stage.fullOutputBox         = transformer->transformedExtents(fullBox);
++        if (!available(transformer.get()))
++            return {};
+         stage.allocatesOutputBuffer = transformer->allocatesOutputBuffer();
+         fullBox                     = stage.fullOutputBox;
+     }
+@@ -41,14 +44,20 @@
+     CBox   requiredBox = outputBox.intersection(fullBox);
+     size_t stageIndex  = plan.stages.size();
+     for (auto transformer = m_transformers.rbegin(); transformer != m_transformers.rend(); ++transformer) {
+-        if (!(*transformer)->active())
++        if (!available(transformer->get()) || !(*transformer)->active() || !available(transformer->get()))
+             continue;
++        if (!stageIndex)
++            return {};
+ 
+         auto& stage     = plan.stages[--stageIndex];
+         stage.outputBox = requiredBox.intersection(stage.fullOutputBox);
+         requiredBox     = (*transformer)->sourceBoxForOutput(stage.outputBox, stage.fullInputBox).intersection(stage.fullInputBox);
++        if (!available(transformer->get()))
++            return {};
+         stage.inputBox  = requiredBox;
+     }
++    if (stageIndex)
++        return {};
+ 
+     plan.sourceBox = requiredBox;
+     return plan;
+@@ -57,7 +66,7 @@
+ CBox CWindowTransformerList::transformBoxForDamage(const CBox& currentBox) const {
+     CBox box = currentBox;
+     for (auto const& transformer : m_transformers) {
+-        if (!transformer->active())
++        if (!available(transformer.get()) || !transformer->active() || !available(transformer.get()))
+             continue;
+ 
+         box = transformer->transformBoxForDamage(box);
+@@ -68,26 +77,45 @@
+ 
+ void CWindowTransformerList::preWindowRender(CRenderContext& ctx, CSurfacePassElement::SRenderData* pRenderData) const {
+     for (auto const& transformer : m_transformers) {
+-        if (transformer->active())
+-            transformer->preWindowRender(ctx, pRenderData);
++        if (!available(transformer.get()) || !transformer->active() || !available(transformer.get()))
++            continue;
++        const auto owner = ownerOf(transformer.get());
++        Continuation::CPassOwnerScope scope(owner ? owner->owner : nullptr, owner ? owner->generation : 0);
++        transformer->preWindowRender(ctx, pRenderData);
+     }
+ }
+ 
+ void CWindowTransformerList::amendTransformedRenderData(CRenderContext& ctx, const CBox& currentBox, SMotionBlurData* pMotionBlurData,
+                                                         const Render::SWindowRenderPresentation& presentation) const {
+     for (auto const& transformer : m_transformers) {
+-        if (transformer->active())
+-            transformer->amendTransformedRenderData(ctx, currentBox, pMotionBlurData, presentation);
++        if (!available(transformer.get()) || !transformer->active() || !available(transformer.get()))
++            continue;
++        const auto owner = ownerOf(transformer.get());
++        Continuation::CPassOwnerScope scope(owner ? owner->owner : nullptr, owner ? owner->generation : 0);
++        transformer->amendTransformedRenderData(ctx, currentBox, pMotionBlurData, presentation);
+     }
+ }
+ 
+ SWindowTransformBuffer CWindowTransformerList::transform(CRenderContext& ctx, const SWindowTransformBuffer& in, const SWindowTransformPlan& plan,
+                                                          const SWindowTransformContext& context) const {
+     SWindowTransformBuffer last  = in;
++    // A plan created before an owner retired cannot be reindexed safely.
++    if (std::ranges::any_of(m_transformers, [this](const auto& t) { return !available(t.get()); })) {
++        last.success = false;
++        return last;
++    }
+     size_t                 stage = 0;
+     for (auto const& transformer : m_transformers) {
++        if (!available(transformer.get())) {
++            last.success = false;
++            break;
++        }
+         if (!transformer->active())
+             continue;
++        if (!available(transformer.get())) {
++            last.success = false;
++            break;
++        }
+ 
+         if (stage >= plan.stages.size())
+             break;
+@@ -96,9 +124,13 @@
+         stageContext.currentBox = plan.stages[stage].fullInputBox;
+         stageContext.inputBox   = plan.stages[stage].inputBox;
+         stageContext.outputBox  = plan.stages[stage].outputBox;
++        const auto owner = ownerOf(transformer.get());
++        Continuation::CPassOwnerScope scope(owner ? owner->owner : nullptr, owner ? owner->generation : 0);
+         last                    = transformer->transform(ctx, last, stageContext);
+-        if (!last.success)
++        if (!available(transformer.get()) || !last.success) {
++            last.success = false;
+             break;
++        }
+ 
+         ++stage;
+     }
+@@ -107,9 +139,59 @@
+ }
+ 
+ void CWindowTransformerList::removeInactive() {
+-    std::erase_if(m_transformers, [](auto const& transformer) { return !transformer->active(); });
++    std::erase_if(m_transformers, [this](auto const& transformer) {
++        if (!available(transformer.get()) || transformer->active())
++            return false;
++        std::erase_if(m_owners, [&](const auto& owner) { return owner.transformer == transformer.get(); });
++        return true;
++    });
+ }
+ 
+ void CWindowTransformerList::sort() {
+-    std::ranges::stable_sort(m_transformers, [](auto const& lhs, auto const& rhs) { return lhs->priority() < rhs->priority(); });
++    std::ranges::stable_sort(m_transformers, [this](auto const& lhs, auto const& rhs) {
++        if (!available(lhs.get())) return false;
++        if (!available(rhs.get())) return true;
++        return lhs->priority() < rhs->priority();
++    });
++}
++
++bool CWindowTransformerList::available(const IWindowTransformer* transformer) const {
++    const auto found = std::ranges::find(m_owners, transformer, &SOwner::transformer);
++    return found == m_owners.end() || !found->retired;
++}
++
++const CWindowTransformerList::SOwner* CWindowTransformerList::ownerOf(const IWindowTransformer* transformer) const {
++    const auto found = std::ranges::find(m_owners, transformer, &SOwner::transformer);
++    return found == m_owners.end() ? nullptr : &*found;
++}
++
++bool CWindowTransformerList::tagOwner(IWindowTransformer* transformer, void* owner, uint64_t generation) {
++    if (!transformer || !owner || !generation ||
++        std::ranges::none_of(m_transformers, [transformer](const auto& item) { return item.get() == transformer; }) ||
++        std::ranges::any_of(m_owners, [transformer](const auto& item) { return item.transformer == transformer; }))
++        return false;
++    m_owners.push_back({transformer, owner, generation, false});
++    return true;
++}
++
++void CWindowTransformerList::retireOwner(void* owner, uint64_t generation) {
++    for (auto& item : m_owners)
++        if (item.owner == owner && item.generation == generation)
++            item.retired = true;
++}
++
++void CWindowTransformerList::purgeOwner(void* owner, uint64_t generation) {
++    // Called only after the current render pass unwinds, while the library is mapped.
++    std::erase_if(m_transformers, [&](const auto& transformer) {
++        return std::ranges::any_of(m_owners, [&](const auto& item) {
++            return item.owner == owner && item.generation == generation && item.transformer == transformer.get();
++        });
++    });
++    std::erase_if(m_owners, [=](const auto& item) { return item.owner == owner && item.generation == generation; });
++}
++
++bool CWindowTransformerList::hasOwner(void* owner, uint64_t generation) const {
++    return std::ranges::any_of(m_owners, [=](const auto& item) {
++        return item.owner == owner && item.generation == generation && !item.retired;
++    });
+ }
+--- a/src/render/transformer/TransformerList.hpp
++++ b/src/render/transformer/TransformerList.hpp
+@@ -21,6 +21,8 @@
+         template <typename T>
+         T* get() {
+             for (auto const& transformer : m_transformers) {
++                if (!available(transformer.get()))
++                    continue;
+                 if (const auto TYPED = dc<T*>(transformer.get()))
+                     return TYPED;
+             }
+@@ -31,6 +33,8 @@
+         template <typename T>
+         const T* get() const {
+             for (auto const& transformer : m_transformers) {
++                if (!available(transformer.get()))
++                    continue;
+                 if (const auto TYPED = dc<const T*>(transformer.get()))
+                     return TYPED;
+             }
+@@ -49,8 +53,22 @@
+         SWindowTransformBuffer transform(CRenderContext& ctx, const SWindowTransformBuffer& in, const SWindowTransformPlan& plan, const SWindowTransformContext& context) const;
+ 
+         void                   removeInactive();
++        bool                   tagOwner(IWindowTransformer* transformer, void* owner, uint64_t generation);
++        void                   retireOwner(void* owner, uint64_t generation);
++        void                   purgeOwner(void* owner, uint64_t generation);
++        bool                   hasOwner(void* owner, uint64_t generation) const;
++
+ 
+       private:
++        struct SOwner {
++            IWindowTransformer* transformer = nullptr;
++            void* owner = nullptr;
++            uint64_t generation = 0;
++            bool retired = false;
++        };
++        bool available(const IWindowTransformer* transformer) const;
++        const SOwner* ownerOf(const IWindowTransformer* transformer) const;
++        std::vector<SOwner> m_owners;
+         void                                        sort();
+ 
+         std::vector<UP<Render::IWindowTransformer>> m_transformers;

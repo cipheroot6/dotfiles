@@ -1,0 +1,25 @@
+{
+  "capture_completed_ns": 214675541682301,
+  "capture_exclusion": "not tested",
+  "capture_requested_ns": 214675459459152,
+  "display_observation": "visible difference",
+  "draw": "[hyprimate] continuation draw placement=post_windows output=1 incarnation=1 submission=335 generation=1 declaration=1 monotonic_ns=214675431332533",
+  "expiry": "[hyprimate] native fadeout expired owner=1 fadeout=1 address=0x55b98045aee0",
+  "limitation": "A frame sampled after promotion is not proof that its pixels came from that submission.",
+  "owner_expiry": "[hyprimate] native close owner expired owner=1 fadeout=1 address=0x55b980322dd0",
+  "process_cleanup": "completed",
+  "promoted_difference_bbox": [
+    88,
+    89,
+    536,
+    405
+  ],
+  "promotion": "[hyprimate] continuation result promoted output=1 incarnation=1 submission=335 commit=335 generation=1 declaration=1 monotonic_ns=214675444746794",
+  "retirement": "[hyprimate] sealed continuation retired reason=complete output=1 incarnation=1 generation=1 declaration=1",
+  "seal": "[hyprimate] scoped proof sealed reason=owner_detached owner=1 generation=1 declaration=1 output=1 incarnation=1",
+  "status": "observed",
+  "terminal": "[hyprimate] continuation terminal output=1 incarnation=1 generation=1 declaration=1 retired=1",
+  "terminal_difference_bbox": null,
+  "terminal_outer_cleanup": "aftermath region restored",
+  "terminal_region_difference_bbox": null
+}

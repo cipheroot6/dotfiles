@@ -184,6 +184,12 @@ pub fn classify_window(class: &str, title: &str) -> (String, String) {
     {
         return ("Quickshell".into(), "Quickshell".into());
     }
+    if class.eq_ignore_ascii_case("org.gnome.Nautilus") {
+        return (class.to_owned(), "Files".into());
+    }
+    if class.eq_ignore_ascii_case("antigravity") {
+        return ("antigravity-app".into(), "Antigravity".into());
+    }
     let class = if class.is_empty() { "Unknown" } else { class };
     let title = if title.is_empty() { class } else { title };
     (class.to_owned(), resolve_app_name(class, title))
