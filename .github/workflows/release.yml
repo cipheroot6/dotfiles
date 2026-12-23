@@ -1,0 +1,56 @@
+name: Release Prebuilt Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build Arch x86_64 Binaries
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install build dependencies
+        run: >-
+          pacman -Syu --noconfirm git cmake ninja gcc clang llvm python
+          hyprland mesa libglvnd libpng lua nlohmann-json
+          qt6-base qt6-declarative qt6-shadertools qt6-svg systemd-libs
+
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Build hyprimate.so
+        run: |
+          cmake -B build-hyprimate -S hyprimate -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-hyprimate --target hyprimate --parallel
+
+      - name: Build dynamic_island (IslandBackend & config-app)
+        run: |
+          cmake -B build-island -S quickshell/dynamic_island -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-island --parallel
+
+      - name: Package release archive
+        run: |
+          mkdir -p dist/bin dist/quickshell/dynamic_island/IslandBackend dist/hyprimate/build
+          cp -v build-hyprimate/hyprimate.so dist/hyprimate/build/hyprimate.so
+          cp -v build-island/libIslandBackend.so dist/quickshell/dynamic_island/libIslandBackend.so
+          cp -v build-island/IslandBackend/libIslandBackendplugin.so dist/quickshell/dynamic_island/IslandBackend/libIslandBackendplugin.so
+          cp -v build-island/IslandBackend/qmldir dist/quickshell/dynamic_island/IslandBackend/qmldir
+          cp -v build-island/config-app/dynamic-island-config-app dist/bin/dynamic-island-config-app
+
+          tar -C dist -czf "dotfiles-arch-x86_64.tar.gz" .
+          sha256sum dotfiles-arch-x86_64.tar.gz > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dotfiles-arch-x86_64.tar.gz
+            SHA256SUMS.txt
