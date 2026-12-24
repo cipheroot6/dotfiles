@@ -56,6 +56,25 @@ ShellRoot {
     property date now: new Date()
     property var snItems: []
 
+    // System stats state (mirrors quickbar rail)
+    property real cpuUsage: 0
+    property real ramUsage: 0
+    property real diskUsage: 0
+    property real tempC: 0
+    property real fanRpm: -1
+    property real gpuUsage: -1
+    property real psysWatts: -1
+    property real batteryWatts: -1
+    property string batteryPowerStatus: ""
+    property bool acPlugged: false
+    property string powerWatts: "0.0W"
+    property real prevCpuTotal: 0
+    property real prevCpuIdle: 0
+    property real prevGpuRc6Ms: -1
+    property real prevGpuTimeMs: 0
+    property real prevPsysEnergyUj: -1
+    property real prevPsysTimeMs: 0
+
     readonly property var fixedLiveTypeOrder: ["timer", "pomodoro", "stopwatch", "snooze", "alarm"]
     readonly property var orderedLiveItems: {
         const list = [];
@@ -156,6 +175,142 @@ ShellRoot {
         running: true
         repeat: true
         onTriggered: root.now = new Date()
+    }
+
+    // System stats polling (mirrors quickbar rail, 10s interval)
+    Timer {
+        interval: 10000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!statsProc.running)
+                statsProc.running = true;
+        }
+    }
+
+    Process {
+        id: statsProc
+        command: ["sh", "-c",
+            "awk 'NR==1{print \"cpu\",$2,$3,$4,$5,$6,$7,$8,$9,$10} $1==\"MemTotal:\"{t=$2} $1==\"MemAvailable:\"{a=$2} END{print \"mem\",t,a}' /proc/stat /proc/meminfo; " +
+            "df -kP / | awk 'NR==2{print \"disk\",$2,$4}'; " +
+            "t=\"\"; " +
+            "for d in /sys/class/hwmon/hwmon*; do " +
+            "  case $(cat \"$d/name\" 2>/dev/null) in coretemp|k10temp|zenpower|acpitz) [ -r \"$d/temp1_input\" ] && t=\"$d/temp1_input\" && break;; esac; " +
+            "done; " +
+            "if [ -z \"$t\" ]; then " +
+            "  for z in /sys/class/thermal/thermal_zone*; do " +
+            "    case $(cat \"$z/type\" 2>/dev/null) in x86_pkg_temp|TCPU|acpitz) [ -r \"$z/temp\" ] && t=\"$z/temp\" && break;; esac; " +
+            "  done; " +
+            "fi; " +
+            "[ -n \"$t\" ] && awk '{print \"temp\", $1/1000}' \"$t\"; " +
+            "for f in /sys/class/hwmon/hwmon*/fan*_input; do " +
+            "  [ -r \"$f\" ] || continue; rpm=$(cat \"$f\" 2>/dev/null); [ -n \"$rpm\" ] || continue; " +
+            "  echo \"fan $rpm\"; break; " +
+            "done; " +
+            "if command -v nvidia-smi >/dev/null 2>&1; then " +
+            "  nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 | awk '{if(NF>=1) printf \"gpu %s\\n\", $1}'; " +
+            "else " +
+            "  gbusy=$(ls /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | head -n1); " +
+            "  if [ -n \"$gbusy\" ] && [ -r \"$gbusy\" ]; then echo \"gpu $(cat \"$gbusy\")\"; " +
+            "  else " +
+            "    rc6=$(ls /sys/class/drm/card*/gt/gt0/rc6_residency_ms 2>/dev/null | head -n1); " +
+            "    if [ -n \"$rc6\" ] && [ -r \"$rc6\" ]; then echo \"gpu_rc6 $(cat \"$rc6\") $(date +%s%3N)\"; fi; " +
+            "  fi; " +
+            "fi; " +
+            "psys=$(grep -l '^psys$' /sys/class/powercap/intel-rapl:*/name 2>/dev/null | head -n1); " +
+            "if [ -n \"$psys\" ] && [ -r \"${psys%/*}/energy_uj\" ]; then " +
+            "  echo \"psys $(cat \"${psys%/*}/energy_uj\") $(date +%s%3N)\"; " +
+            "fi; " +
+            "for b in /sys/class/power_supply/BAT*; do " +
+            "  [ -d \"$b\" ] || continue; " +
+            "  st=$(cat \"$b/status\" 2>/dev/null); " +
+            "  ac=$(grep -h '^1$' /sys/class/power_supply/AC*/online /sys/class/power_supply/ucsi-source-psy-*/online 2>/dev/null | head -n1); " +
+            "  bw=\"0.00\"; " +
+            "  if [ -r \"$b/power_now\" ]; then " +
+            "    bw=$(awk '{w=$1/1000000; if(w<0)w=-w; printf \"%.2f\", w}' \"$b/power_now\"); " +
+            "  elif [ -r \"$b/current_now\" ] && [ -r \"$b/voltage_now\" ]; then " +
+            "    bw=$(awk 'NR==FNR{c=$1; next} {w=(c*$1)/1000000000000; if(w<0)w=-w; printf \"%.2f\", w}' \"$b/current_now\" \"$b/voltage_now\"); " +
+            "  fi; " +
+            "  echo \"bat $bw ${st:-Unknown} ${ac:-0}\"; break; " +
+            "done"
+        ]
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+                const lines = text.trim().split(/\r?\n/);
+                for (let i = 0; i < lines.length; i++) {
+                    const p = lines[i].trim().split(/\s+/);
+                    if (p.length < 2) continue;
+                    if (p[0] === "cpu" && p.length >= 6) {
+                        let total = 0;
+                        for (let j = 1; j < p.length; j++) total += Number(p[j]) || 0;
+                        const idle = (Number(p[4]) || 0) + (Number(p[5]) || 0);
+                        if (root.prevCpuTotal > 0 && total > root.prevCpuTotal) {
+                            const dt = total - root.prevCpuTotal;
+                            const di = idle - root.prevCpuIdle;
+                            root.cpuUsage = Math.max(0, Math.min(100, ((dt - di) / dt) * 100));
+                        }
+                        root.prevCpuTotal = total;
+                        root.prevCpuIdle = idle;
+                    } else if (p[0] === "mem" && p.length >= 3) {
+                        const totalMem = Number(p[1]) || 0;
+                        const availMem = Number(p[2]) || 0;
+                        if (totalMem > 0)
+                            root.ramUsage = Math.max(0, Math.min(100, ((totalMem - availMem) / totalMem) * 100));
+                    } else if (p[0] === "disk" && p.length >= 3) {
+                        const totalDisk = Number(p[1]) || 0;
+                        const availDisk = Number(p[2]) || 0;
+                        if (totalDisk > 0)
+                            root.diskUsage = Math.max(0, Math.min(100, ((totalDisk - availDisk) / totalDisk) * 100));
+                    } else if (p[0] === "temp") {
+                        const rawT = Number(p[1]);
+                        if (!isNaN(rawT)) root.tempC = rawT;
+                    } else if (p[0] === "fan") {
+                        const rpm = Number(p[1]);
+                        root.fanRpm = isNaN(rpm) ? -1 : rpm;
+                    } else if (p[0] === "gpu") {
+                        const gUsage = Number(p[1]);
+                        if (!isNaN(gUsage)) root.gpuUsage = Math.max(0, Math.min(1, gUsage / 100));
+                    } else if (p[0] === "gpu_rc6" && p.length >= 3) {
+                        const rc6Ms = Number(p[1]);
+                        const timeMs = Number(p[2]);
+                        if (!isNaN(rc6Ms) && !isNaN(timeMs)) {
+                            if (root.prevGpuRc6Ms >= 0 && rc6Ms >= root.prevGpuRc6Ms && timeMs > root.prevGpuTimeMs) {
+                                const dt = timeMs - root.prevGpuTimeMs;
+                                const dRc6 = rc6Ms - root.prevGpuRc6Ms;
+                                root.gpuUsage = Math.max(0, Math.min(1, 1.0 - (dRc6 / dt)));
+                            }
+                            root.prevGpuRc6Ms = rc6Ms;
+                            root.prevGpuTimeMs = timeMs;
+                        }
+                    } else if (p[0] === "psys" && p.length >= 3) {
+                        const energyUj = Number(p[1]);
+                        const timeMs = Number(p[2]);
+                        if (!isNaN(energyUj) && !isNaN(timeMs)) {
+                            if (root.prevPsysEnergyUj >= 0 && energyUj >= root.prevPsysEnergyUj && timeMs > root.prevPsysTimeMs) {
+                                root.psysWatts = ((energyUj - root.prevPsysEnergyUj) / 1000000.0) / ((timeMs - root.prevPsysTimeMs) / 1000.0);
+                            }
+                            root.prevPsysEnergyUj = energyUj;
+                            root.prevPsysTimeMs = timeMs;
+                        }
+                    } else if (p[0] === "bat" && p.length >= 4) {
+                        const bw = Number(p[1]);
+                        root.batteryWatts = isNaN(bw) ? -1 : bw;
+                        root.acPlugged = p[p.length - 1] === "1";
+                        root.batteryPowerStatus = p.slice(2, p.length - 1).join(" ");
+                    }
+                }
+                const onBatteryDraw = (!root.acPlugged || root.batteryPowerStatus === "Discharging") && root.batteryWatts >= 0;
+                if (onBatteryDraw) {
+                    root.powerWatts = root.batteryWatts.toFixed(1) + "W";
+                } else if (root.psysWatts >= 0) {
+                    root.powerWatts = root.psysWatts.toFixed(1) + "W";
+                } else if (root.batteryWatts >= 0) {
+                    root.powerWatts = root.batteryWatts.toFixed(1) + "W";
+                }
+            }
+        }
     }
 
     Process {
@@ -471,22 +626,35 @@ ShellRoot {
                 }
 
                 // =============================================================
-                // CENTER: FROSTED ANALOG CLOCK CIRCLE + ANURATI DAY & DATE (0 FPS)
+                // CENTER: STYLISH FROSTED HYBRID CLOCK + ANURATI DAY & DATE
                 // =============================================================
                 Column {
                     id: clockCol
                     anchors.centerIn: parent
-                    spacing: 22
+                    spacing: 18
 
-                    // Bigger frosted-glass analog clock circle
+                    // Layered frosted-glass precision analog watch face
                     Item {
                         id: analogClock
-                        width: 224
-                        height: 224
+                        width: 248
+                        height: 248
                         anchors.horizontalCenter: parent.horizontalCenter
 
                         readonly property int hours: root.now.getHours()
                         readonly property int minutes: root.now.getMinutes()
+
+                        // Subtle outer ambient halo ring
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: parent.width + 12
+                            height: parent.height + 12
+                            radius: width / 2
+                            color: "transparent"
+                            border.width: 1
+                            border.color: root.errorMessage.length > 0
+                                ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.45)
+                                : Qt.rgba(root.cBorder.r, root.cBorder.g, root.cBorder.b, 0.45)
+                        }
 
                         ClippingRectangle {
                             anchors.fill: parent
@@ -516,36 +684,103 @@ ShellRoot {
                             }
                         }
 
+                        // Frosted dial surface
                         Rectangle {
                             anchors.fill: parent
                             radius: width / 2
                             color: root.cPanelBg
-                            border.width: 1
+                            border.width: 1.5
                             border.color: root.errorMessage.length > 0 ? root.cDanger : root.cBorderStrong
                         }
 
-                        // 12 hour markers
+                        // Inner concentric precision ring
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 172
+                            height: 172
+                            radius: width / 2
+                            color: "transparent"
+                            border.width: 1
+                            border.color: Qt.rgba(root.cBorder.r, root.cBorder.g, root.cBorder.b, 0.35)
+                        }
+
+                        // 60 minute ticks (12 major hour markers + 48 subtle minute ticks)
                         Repeater {
-                            model: 12
+                            model: 60
                             delegate: Item {
                                 required property int index
                                 width: analogClock.width
                                 height: analogClock.height
-                                rotation: index * 30
+                                rotation: index * 6
+
+                                readonly property bool isCardinal: (index % 15 === 0)
+                                readonly property bool isHour: (index % 5 === 0)
 
                                 Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.top: parent.top
-                                    anchors.topMargin: 12
-                                    width: (index % 3 === 0) ? 2.5 : 1
-                                    height: (index % 3 === 0) ? 12 : 7
-                                    radius: 1
-                                    color: (index % 3 === 0) ? root.cText : root.cMuted
+                                    anchors.topMargin: isCardinal ? 9 : (isHour ? 10 : 12)
+                                    width: isCardinal ? 2.5 : (isHour ? 1.5 : 1)
+                                    height: isCardinal ? 13 : (isHour ? 9 : 4)
+                                    radius: width / 2
+                                    color: isCardinal ? root.cAccent : (isHour ? root.cText : Qt.rgba(root.cMuted.r, root.cMuted.g, root.cMuted.b, 0.55))
                                 }
                             }
                         }
 
-                        // Hour hand
+                        // Cardinal numerals (12, 3, 6, 9)
+                        Text {
+                            anchors.top: parent.top
+                            anchors.topMargin: 27
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "12"
+                            color: root.cText
+                            font.family: displayFont.name
+                            font.pixelSize: 14
+                            font.letterSpacing: 1
+                        }
+                        Text {
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 27
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "6"
+                            color: root.cText
+                            font.family: displayFont.name
+                            font.pixelSize: 14
+                        }
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 29
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "9"
+                            color: root.cText
+                            font.family: displayFont.name
+                            font.pixelSize: 14
+                        }
+                        Text {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 29
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "3"
+                            color: root.cText
+                            font.family: displayFont.name
+                            font.pixelSize: 14
+                        }
+
+                        // Subtle watch-dial signature inside lower dial
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: 38
+                            text: root.userName.toUpperCase()
+                            color: Qt.rgba(root.cMuted.r, root.cMuted.g, root.cMuted.b, 0.75)
+                            font.family: root.uiFont
+                            font.pixelSize: 9
+                            font.letterSpacing: 4
+                            font.weight: Font.Medium
+                        }
+
+                        // Hour hand with counterweight tail
                         Item {
                             anchors.fill: parent
                             rotation: ((analogClock.hours % 12) + analogClock.minutes / 60.0) * 30.0
@@ -553,15 +788,15 @@ ShellRoot {
                             Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.verticalCenter
-                                anchors.bottomMargin: -5
-                                width: 4.5
-                                height: 60
-                                radius: 2.25
+                                anchors.bottomMargin: -14
+                                width: 5
+                                height: 74
+                                radius: 2.5
                                 color: root.cAccent
                             }
                         }
 
-                        // Minute hand
+                        // Minute hand with counterweight tail
                         Item {
                             anchors.fill: parent
                             rotation: analogClock.minutes * 6.0
@@ -569,30 +804,37 @@ ShellRoot {
                             Rectangle {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.verticalCenter
-                                anchors.bottomMargin: -7
+                                anchors.bottomMargin: -18
                                 width: 2.5
-                                height: 84
+                                height: 108
                                 radius: 1.25
                                 color: root.cText
                             }
                         }
 
-                        // Center pin
+                        // Layered center jewel pin
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 9
-                            height: 9
-                            radius: 4.5
+                            width: 11
+                            height: 11
+                            radius: 5.5
                             color: root.cAccent
-                            border.width: 1.5
-                            border.color: root.cBase
+                            border.width: 2
+                            border.color: root.cBaseDeep
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 3
+                            height: 3
+                            radius: 1.5
+                            color: root.cBaseDeep
                         }
                     }
 
-                    // Anurati Day + Date (no card behind text)
+                    // Anurati Day + Date
                     Column {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: 6
+                        spacing: 8
 
                         Text {
                             id: dayText
@@ -606,12 +848,20 @@ ShellRoot {
                             styleColor: "#88000000"
                         }
 
+                        // Thin accent divider
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 72
+                            height: 1
+                            color: Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.35)
+                        }
+
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: Qt.formatDate(root.now, "dd MMMM yyyy").toUpperCase()
                             color: root.cSubtext
                             font.family: displayFont.name
-                            font.pixelSize: 18
+                            font.pixelSize: 17
                             font.letterSpacing: 5
                             style: Text.Raised
                             styleColor: "#88000000"
@@ -635,6 +885,66 @@ ShellRoot {
                         }
                         font.family: root.uiFont
                         font.pixelSize: 11
+                    }
+                }
+
+                // =============================================================
+                // RIGHT EDGE: FROSTED SYSTEM STATS RAIL (CPU, RAM, DISK, GPU, TEMP, FAN, POWER)
+                // =============================================================
+                Rectangle {
+                    id: sysStatsRail
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.rightMargin: 20
+                    width: 56
+                    height: sysStatsCol.implicitHeight + 28
+                    radius: 22
+                    color: root.cOverlayBg
+                    border.width: 1
+                    border.color: root.cBorder
+
+                    Column {
+                        id: sysStatsCol
+                        anchors.centerIn: parent
+                        spacing: 14
+
+                        Repeater {
+                            model: [
+                                { icon: "󰻠", value: Math.round(root.cpuUsage) + "%" },
+                                { icon: "", value: Math.round(root.ramUsage) + "%" },
+                                { icon: "󰋊", value: Math.round(root.diskUsage) + "%" },
+                                { icon: "󰢮", value: root.gpuUsage >= 0 ? Math.round(root.gpuUsage * 100) + "%" : "—" },
+                                { icon: "󰔏", value: root.tempC > 0 ? Math.round(root.tempC) + "°" : "—" },
+                                { icon: "󰈐", value: root.fanRpm >= 0 ? (Math.floor(root.fanRpm / 100) / 10).toFixed(1) : "—" },
+                                { icon: "󱐋", value: root.powerWatts.replace("W", "") }
+                            ]
+                            delegate: Column {
+                                required property var modelData
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                spacing: 2
+
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData.icon
+                                    color: root.cAccent
+                                    font.family: root.uiFont
+                                    font.pixelSize: 14
+                                }
+
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: sysStatsRail.width - 6
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: modelData.value
+                                    color: root.cText
+                                    font.family: root.uiFont
+                                    font.pixelSize: 11
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 8
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
                     }
                 }
 
