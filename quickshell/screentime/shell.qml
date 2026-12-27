@@ -17,8 +17,8 @@ ShellRoot {
     property color cSurface2: "#3cffffff"
     property color cText: "#e6eaf2"
     property color cSubtext: "#9ca3b8"
-    property color cAccent: "#cba6f7"
-    property color cBlue: "#89b4fa"
+    property color cAccent: "#ffffff"
+    property color cBlue: "#89dceb"
     property color cGreen: "#a6e3a1"
     property color cPeach: "#fab387"
     property color cRed: "#f38ba8"
@@ -42,6 +42,7 @@ ShellRoot {
                 if (th.text) root.cText = th.text;
                 if (th.subtext) root.cSubtext = th.subtext;
                 if (th.accent) root.cAccent = th.accent;
+                if (th.info) root.cBlue = th.info;
             } catch (e) {}
         }
     }
@@ -70,6 +71,31 @@ ShellRoot {
     property var weekData: []
     property var monthData: []
     property var weekHeatmap: []
+
+    // High-contrast 6-level (empty + 5 active shades) Clear Frosted Glass heatmap ramp
+    function heatmapLevel(val, maxVal) {
+        if (!val || val <= 0) return 0;
+        const r = Math.min(1.0, val / Math.max(maxVal || 1, 1));
+        if (r <= 0.20) return 1;
+        if (r <= 0.40) return 2;
+        if (r <= 0.60) return 3;
+        if (r <= 0.80) return 4;
+        return 5;
+    }
+    function heatmapColorForLevel(level) {
+        if (level <= 0) return Qt.rgba(0.06, 0.07, 0.11, 0.55);
+        if (level === 1) return Qt.rgba(0.32, 0.34, 0.40, 0.48);
+        if (level === 2) return Qt.rgba(0.49, 0.51, 0.57, 0.62);
+        if (level === 3) return Qt.rgba(0.67, 0.69, 0.75, 0.76);
+        if (level === 4) return Qt.rgba(0.84, 0.86, 0.90, 0.89);
+        return Qt.rgba(1.0, 1.0, 1.0, 0.98);
+    }
+    function heatmapColor(val, maxVal) {
+        return heatmapColorForLevel(heatmapLevel(val, maxVal));
+    }
+    function heatmapTextColor(val, maxVal) {
+        return heatmapLevel(val, maxVal) >= 3 ? root.cCrust : root.cText;
+    }
     property var hourly24: []
     property real maxHourly: 1
     property real maxWeek: 1
@@ -1410,9 +1436,7 @@ ShellRoot {
                                 return (Array.isArray(row) && row[h]) ? Number(row[h]) : 0;
                             }
                             function cellCol(val) {
-                                if (val <= 0) return Qt.alpha(root.cSurface1, 0.55);
-                                let ratio = Math.pow(Math.min(1.0, val / Math.max(root.maxWeekHour, 1)), 0.6);
-                                return Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.22 + 0.78 * ratio);
+                                return root.heatmapColor(val, root.maxWeekHour);
                             }
 
                             RowLayout {
@@ -1470,8 +1494,8 @@ ShellRoot {
                                                     height: heatGrid.cellH
                                                     radius: Math.min(width, height) * 0.25
                                                     color: weekHeatCard.cellCol(val)
-                                                    border.width: (weekHeatCard.hoverDay === dayIdx && weekHeatCard.hoverHour === hourIdx) ? 1.5 : 0
-                                                    border.color: root.cText
+                                                    border.width: (weekHeatCard.hoverDay === dayIdx && weekHeatCard.hoverHour === hourIdx) ? 1.5 : 1
+                                                    border.color: (weekHeatCard.hoverDay === dayIdx && weekHeatCard.hoverHour === hourIdx) ? root.cText : (val > 0 ? "transparent" : Qt.rgba(1, 1, 1, 0.08))
                                                     Behavior on color { ColorAnimation { duration: 250 } }
                                                 }
                                             }
@@ -1501,8 +1525,31 @@ ShellRoot {
                                                     id: tipTxt; anchors.centerIn: parent
                                                     color: root.cText; font.family: root.fontMain; font.pixelSize: 10; font.weight: Font.DemiBold
                                                     text: parent.active
-                                                        ? (root.dayNamesFull[weekHeatCard.hoverDay] + "  " + root.formatHour(weekHeatCard.hoverHour) + " - " + root.formatHour(weekHeatCard.hoverHour + 1) + "  " + root.formatTime(parent.val))
+                                                        ? (root.dayNamesFull[weekHeatCard.hoverDay] + "  " + root.formatHour(weekHeatCard.hoverHour) + " - " + root.formatHour(weekHeatCard.hoverHour + 1) + "  " + root.formatTime(parent.val)
+                                                            + (root.weekData[weekHeatCard.hoverDay] ? ("  ·  Day: " + root.formatTime(Number(root.weekData[weekHeatCard.hoverDay].total) || 0)) : ""))
                                                         : ""
+                                                }
+                                            }
+                                        }
+
+                                        Column {
+                                            id: wkDayTotals
+                                            Layout.fillWidth: false; Layout.preferredWidth: 48; Layout.fillHeight: true
+                                            spacing: weekHeatCard.gap
+                                            Repeater {
+                                                model: 7
+                                                Text {
+                                                    required property int index
+                                                    readonly property bool isTarget: root.weekData[index] ? !!root.weekData[index].is_target : false
+                                                    readonly property real dayTotal: root.weekData[index] ? (Number(root.weekData[index].total) || 0) : 0
+                                                    width: wkDayTotals.width
+                                                    height: (wkDayTotals.height - weekHeatCard.gap * 6) / 7
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    horizontalAlignment: Text.AlignRight
+                                                    text: dayTotal > 0 ? root.formatTime(dayTotal) : "—"
+                                                    color: (isTarget || weekHeatCard.hoverDay === index) ? root.cText : (dayTotal > 0 ? root.cSubtext : Qt.alpha(root.cSubtext, 0.45))
+                                                    font.family: root.fontMain; font.pixelSize: 10
+                                                    font.weight: (isTarget || weekHeatCard.hoverDay === index) ? Font.Bold : Font.DemiBold
                                                 }
                                             }
                                         }
@@ -1523,17 +1570,20 @@ ShellRoot {
                                                 }
                                             }
                                         }
+                                        Item { Layout.fillWidth: false; Layout.preferredWidth: wkDayTotals.width; Layout.preferredHeight: 14 }
                                     }
 
                                     RowLayout {
                                         Layout.alignment: Qt.AlignRight; spacing: 4
                                         Text { text: "Less"; color: root.cSubtext; font.family: root.fontMain; font.pixelSize: 9 }
                                         Repeater {
-                                            model: [0, 0.2, 0.45, 0.7, 1.0]
+                                            model: [0, 1, 2, 3, 4, 5]
                                             Rectangle {
-                                                required property real modelData
+                                                required property int modelData
                                                 width: 11; height: 11; radius: 3
-                                                color: modelData === 0 ? Qt.alpha(root.cSurface1, 0.55) : Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.22 + 0.78 * Math.pow(modelData, 0.6))
+                                                color: root.heatmapColorForLevel(modelData)
+                                                border.width: modelData === 0 ? 1 : 0
+                                                border.color: Qt.rgba(1, 1, 1, 0.10)
                                             }
                                         }
                                         Text { text: "More"; color: root.cSubtext; font.family: root.fontMain; font.pixelSize: 9 }
@@ -1682,15 +1732,14 @@ ShellRoot {
                                                 width: 34; height: 27; radius: 6
                                                 readonly property real tot: Number(modelData.total)
                                                 readonly property bool valid: tot !== -1
-                                                readonly property real intensity: tot > 0 ? Math.min(1.0, 0.22 + 0.78 * Math.pow(tot / Math.max(root.maxMonth, 1), 0.7)) : 0
                                                 visible: valid
-                                                color: tot <= 0 ? root.cSurface0 : Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, intensity)
-                                                border.width: modelData.is_target ? 1.5 : 0
-                                                border.color: root.cText
+                                                color: root.heatmapColor(tot, root.maxMonth)
+                                                border.width: modelData.is_target ? 1.5 : (tot <= 0 ? 1 : 0)
+                                                border.color: modelData.is_target ? root.cText : Qt.rgba(1, 1, 1, 0.08)
                                                 Text {
                                                     anchors.centerIn: parent
                                                     text: modelData.date ? String(Number(String(modelData.date).slice(8, 10))) : ""
-                                                    color: parent.intensity > 0.55 ? root.cCrust : root.cText
+                                                    color: root.heatmapTextColor(parent.tot, root.maxMonth)
                                                     font.family: root.fontMain; font.pixelSize: 9; font.weight: Font.DemiBold
                                                 }
                                                 MouseArea {
@@ -1867,9 +1916,11 @@ ShellRoot {
                                                     radius: 3
                                                     readonly property bool valid: !!modelData.valid
                                                     readonly property real secs: Number(modelData.seconds) || 0
-                                                    readonly property real intensity: secs > 0 ? Math.min(1.0, 0.22 + 0.78 * Math.pow(secs / Math.max(root.maxYearDay, 1), 0.65)) : 0
+                                                    readonly property bool isHovered: yearHeatCard.hoverDate === String(modelData.date || "") && valid
                                                     visible: valid
-                                                    color: secs <= 0 ? root.cSurface0 : Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, intensity)
+                                                    color: root.heatmapColor(secs, root.maxYearDay)
+                                                    border.width: isHovered ? 1.5 : (secs <= 0 ? 1 : 0)
+                                                    border.color: isHovered ? root.cText : Qt.rgba(1, 1, 1, 0.08)
                                                     MouseArea {
                                                         anchors.fill: parent; hoverEnabled: true; enabled: parent.valid; cursorShape: Qt.PointingHandCursor
                                                         onEntered: { yearHeatCard.hoverDate = String(modelData.date || ""); yearHeatCard.hoverSecs = Math.max(0, Number(modelData.seconds) || 0); }

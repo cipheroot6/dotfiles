@@ -2963,38 +2963,6 @@ PanelWindow {
                 ringTime: root.ringTimeFor(root.leftRingType)
             }
 
-            // ── PetCat ────────────────────────────────────────────────────────
-            Loader {
-                id: petCatLoader
-
-                active: UserConfig.petEnabled
-                anchors.left: parent.left
-                anchors.leftMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                width: 42
-                height: 58
-                opacity: !root.overviewVisible && (islandContainer.islandState === "normal" || islandContainer.islandState === "custom" || islandContainer.islandState === "lyrics" || islandContainer.islandState === "live_timers") ? 1 : 0
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: 200
-                    }
-
-                }
-
-                sourceComponent: Component {
-                    PetCat {
-                        musicPlaying: islandContainer.activePlayer !== null && islandContainer.activePlayer.playbackState === MprisPlaybackState.Playing
-                        cpuUsage: islandContainer.currentCpuUsage * 100
-                        notificationIn: islandContainer.islandState === "notification"
-                        pomodoroBreak: root.pomodoroIsOnBreak
-                        timerFinished: timerLoader.item ? timerLoader.item.timerFinished : false
-                    }
-
-                }
-
-            }
-
             Behavior on displayedWidth {
                 enabled: mainCapsule.isBarIdle || root.overviewVisible
                 NumberAnimation {

@@ -51,8 +51,7 @@ dynamic_island/
 │   └── extras/
 │       ├── AiPromptLayer.qml        # AI chat interface (Ollama/OpenAI compatible)
 │       ├── AppLauncherLayer.qml     # Application launcher & built-in island commands
-│       ├── DropzoneLayer.qml        # Drag-and-drop file shelf / dropzone layer
-│       └── PetCat.qml               # Animated desktop pet cat (900+ lines, Canvas-drawn)
+│       └── DropzoneLayer.qml        # Drag-and-drop file shelf / dropzone layer
 │
 ├── config-app/                  # Dynamic Island Settings Application (Qt6 C++ & QML)
 │   ├── Main.qml                 # Main window & navigation sidebar

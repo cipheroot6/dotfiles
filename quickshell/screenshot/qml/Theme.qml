@@ -7,20 +7,44 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    // Catppuccin Mocha palette (matches ~/.config/hypr/mocha.lua)
-    readonly property color backgroundColor: "#1e1e2e"
-    readonly property color surface0Color: "#313244"
-    readonly property color surface1Color: "#45475a"
-    readonly property color surface2Color: "#585b70"
-    readonly property color textColor: "#cdd6f4"
-    readonly property color subtextColor: "#a6adc8"
-    readonly property color textReverseColor: "#11111b"
-    readonly property color accentColor: "#89b4fa"
-    readonly property color errorColor: "#f38ba8"
+    // Clear Frosted Glass palette (synced live from ~/.config/theme/generated/quickshell.json)
+    property color backgroundColor: "#610d1018"
+    property color surface0Color: "#18ffffff"
+    property color surface1Color: "#29ffffff"
+    property color surface2Color: "#47f4f7ff"
+    property color textColor: "#f4f7ff"
+    property color subtextColor: "#c8d0e2"
+    property color textReverseColor: "#0d1018"
+    property color accentColor: "#ffffff"
+    property color errorColor: "#f38ba8"
     readonly property color scrimColor: "#000000"
 
     // Typography & spacing
-    readonly property string font: "JetBrainsMono Nerd Font Propo"
+    property string font: "JetBrainsMono Nerd Font Propo"
+
+    FileView {
+        id: centralThemeFile
+        path: Quickshell.env("HOME") + "/.config/theme/generated/quickshell.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const th = JSON.parse(String(text() || "").trim());
+                if (!th) return;
+                if (th.popupBg) root.backgroundColor = th.popupBg;
+                if (th.surface) root.surface1Color = th.surface;
+                if (th.border) root.surface2Color = th.border;
+                if (th.text) root.textColor = th.text;
+                if (th.subtext) root.subtextColor = th.subtext;
+                if (th.onAccent) root.textReverseColor = th.onAccent;
+                if (th.accent) root.accentColor = th.accent;
+                if (th.danger) root.errorColor = th.danger;
+                if (th.fontUi) root.font = th.fontUi;
+            } catch (e) {}
+        }
+    }
     readonly property int fontSizeSmall: 12
     readonly property int fontSizeNormal: 13
     readonly property int fontSizeIconSmall: 16
@@ -38,7 +62,7 @@ Singleton {
     readonly property int animPopupEasing: Easing.OutCubic
 
     // Settings file (shared between overlay and settings.qml)
-    readonly property string settingsPath: Qt.resolvedUrl("settings.json").toString().replace("file://", "")
+    readonly property string settingsPath: Qt.resolvedUrl("../settings.json").toString().replace("file://", "")
 
     // Defaults (exact match with lyne-dots + unified screen recording)
     readonly property var defaults: ({
@@ -56,7 +80,7 @@ Singleton {
         recordFolder: "",
         recordFilename: "Recording_%Y-%m-%d_%H-%M-%S",
         recordFps: 60,
-        recordQuality: "very_high",
+        recordQuality: "native",
         recordCodec: "h264",
         recordContainer: "mp4",
         recordAudio: "output",

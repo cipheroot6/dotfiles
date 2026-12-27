@@ -50,7 +50,7 @@ PanelWindow {
         property real borderRadius: root.screenshot.selectionRadius
         property real outlineThickness: root.screenshot.hyprBorderSize
 
-        fragmentShader: Qt.resolvedUrl("dimming.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("../shaders/dimming.frag.qsb")
     }
 
     Rectangle {

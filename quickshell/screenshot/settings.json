@@ -15,7 +15,7 @@
   "recordFolder": "",
   "recordFilename": "Recording_%Y-%m-%d_%H-%M-%S",
   "recordFps": 60,
-  "recordQuality": "very_high",
+  "recordQuality": "native",
   "recordCodec": "h264",
   "recordContainer": "mp4",
   "recordAudio": "output",

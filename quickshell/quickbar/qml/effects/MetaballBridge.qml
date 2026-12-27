@@ -274,6 +274,6 @@ Item {
         property color borderColor: bridge.borderColor
         property color accentColor: bridge.accentColor
 
-        fragmentShader: Qt.resolvedUrl("shaders/metaball.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("../../shaders/metaball.frag.qsb")
     }
 }

@@ -24,6 +24,9 @@ class SysBackend : public QObject {
     Q_PROPERTY(QString lyricsCurrentLyric READ lyricsCurrentLyric NOTIFY lyricsCurrentLyricChanged FINAL)
     Q_PROPERTY(bool lyricsIsSynced READ lyricsIsSynced NOTIFY lyricsIsSyncedChanged FINAL)
     Q_PROPERTY(QString lyricsBackendStatus READ lyricsBackendStatus NOTIFY lyricsBackendStatusChanged FINAL)
+    Q_PROPERTY(QString defaultSinkName READ defaultSinkName NOTIFY defaultSinkNameChanged FINAL)
+    Q_PROPERTY(int currentVolume READ currentVolume NOTIFY volumeChanged FINAL)
+    Q_PROPERTY(bool isMuted READ isMuted NOTIFY volumeChanged FINAL)
 
 public:
     explicit SysBackend(QObject *parent = nullptr);
@@ -34,6 +37,9 @@ public:
     QString lyricsCurrentLyric() const;
     bool lyricsIsSynced() const;
     QString lyricsBackendStatus() const;
+    QString defaultSinkName() const;
+    int currentVolume() const;
+    bool isMuted() const;
     Q_INVOKABLE void setLyricsClientActive(const QString &clientId, bool active);
 
 signals:
@@ -43,6 +49,7 @@ signals:
     void batteryStatusChanged(const QString &statusString);
     void batteryChanged(int capacity, const QString &statusString);
     void bluetoothChanged(bool isConnected);
+    void defaultSinkNameChanged(const QString &sinkName);
     void lyricsCurrentLyricChanged();
     void lyricsIsSyncedChanged();
     void lyricsBackendStatusChanged();
@@ -85,6 +92,9 @@ private:
     void setLyricsBackendStatus(const QString &status);
 
     bool m_isBluetoothAudio = false;
+    QString m_defaultSinkName;
+    int m_currentVolume = 0;
+    bool m_isMuted = false;
     QProcess *m_paSubscriber;
     QProcess *m_volumeQueryProcess;
     QProcess *m_defaultSinkQueryProcess;

@@ -45,8 +45,12 @@ ShellRoot {
     property bool respondedThisTurn: false
     property bool authenticating: false
     property int failCount: 0
+    property int cooldownSeconds: 0
     property string errorMessage: ""
+    property string lastIntruderPhoto: ""
+    property string pendingIntruderPhoto: ""
     property bool capsLockOn: false
+    signal intruderTriggered()
     property int audioVolume: (Pipewire.defaultAudioSink && Pipewire.defaultAudioSink.audio)
         ? Math.round(Pipewire.defaultAudioSink.audio.volume * 100)
         : 0
@@ -381,14 +385,73 @@ ShellRoot {
             root.respondedThisTurn = false;
 
             if (result === PamResult.Success) {
+                if (root.failCount > 0) {
+                    Quickshell.execDetached([
+                        "notify-send", "-u", "critical",
+                        "Lockscreen Intrusion Alert",
+                        root.failCount + " failed unlock attempt(s) recorded. Snapshots & log saved in ~/.local/state/quickshell/intruders/"
+                    ]);
+                }
                 sessionLock.locked = false;
                 Qt.quit();
             } else {
                 root.failCount += 1;
                 root.password = "";
+                root.cooldownSeconds = 10;
                 root.errorMessage = (result === PamResult.MaxTries)
                     ? "Too many failed attempts"
-                    : "Incorrect password (" + root.failCount + ")";
+                    : (root.failCount === 1
+                        ? "󰦝 ACCESS DENIED · ATTEMPT #1"
+                        : "󰦝 INTRUSION LOGGED · ATTEMPT #" + root.failCount);
+
+                // Silent intruder log + webcam snapshot + share photo to phone
+                const ts = Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss");
+                const dir = root.homeDir + "/.local/state/quickshell/intruders";
+                const img = dir + "/intruder_" + ts + "_attempt" + root.failCount + ".jpg";
+                const logLine = ts + " | failed_attempt=" + root.failCount + " | user=" + root.userName;
+                root.pendingIntruderPhoto = img;
+                if (!intruderCaptureProc.running) {
+                    intruderCaptureProc.command = [
+                        "sh", "-c",
+                        "mkdir -p \"$1\" && printf '%s\\n' \"$2\" >> \"$1/attempts.log\" && " +
+                        "if [ -e /dev/video0 ] && command -v ffmpeg >/dev/null 2>&1; then " +
+                        "  timeout 4 ffmpeg -loglevel error -y -f v4l2 -i /dev/video0 -vf 'select=gte(n\\,2)' -vframes 1 -q:v 2 \"$3\" >/dev/null 2>&1 || true; " +
+                        "fi; " +
+                        "if [ -s \"$3\" ] && command -v kdeconnect-cli >/dev/null 2>&1; then " +
+                        "  for id in $(kdeconnect-cli -a --id-only 2>/dev/null); do " +
+                        "    kdeconnect-cli -d \"$id\" --share \"$3\" >/dev/null 2>&1 || true; " +
+                        "  done; " +
+                        "fi",
+                        "sh", dir, logLine, img
+                    ];
+                    intruderCaptureProc.running = true;
+                }
+
+                // Phone ping via KDE Connect
+                Quickshell.execDetached([
+                    "sh", "-c",
+                    "if command -v kdeconnect-cli >/dev/null 2>&1; then " +
+                    "  msg=\"Lockscreen alert: failed unlock attempt #$1 on $(hostname)\"; " +
+                    "  for id in $(kdeconnect-cli -a --id-only 2>/dev/null); do " +
+                    "    kdeconnect-cli -d \"$id\" --ping-msg \"$msg\" >/dev/null 2>&1 || true; " +
+                    "  done; " +
+                    "fi",
+                    "sh", String(root.failCount)
+                ]);
+
+                // Audio deterrent (warning chime on 1-2, alarm on 3+)
+                const soundFile = (root.failCount >= 3)
+                    ? "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
+                    : "/usr/share/sounds/freedesktop/stereo/dialog-warning.oga";
+                Quickshell.execDetached([
+                    "sh", "-c",
+                    "if [ -r \"$1\" ]; then " +
+                    "  pw-play \"$1\" >/dev/null 2>&1 || paplay \"$1\" >/dev/null 2>&1 || true; " +
+                    "fi",
+                    "sh", soundFile
+                ]);
+
+                root.intruderTriggered();
             }
         }
 
@@ -401,8 +464,27 @@ ShellRoot {
         }
     }
 
+    Process {
+        id: intruderCaptureProc
+        onExited: {
+            if (root.pendingIntruderPhoto.length > 0)
+                root.lastIntruderPhoto = "file://" + root.pendingIntruderPhoto;
+        }
+    }
+
+    Timer {
+        id: cooldownTimer
+        interval: 1000
+        running: root.cooldownSeconds > 0
+        repeat: true
+        onTriggered: {
+            if (root.cooldownSeconds > 0)
+                root.cooldownSeconds -= 1;
+        }
+    }
+
     function submitPassword() {
-        if (root.authenticating || root.password.length === 0)
+        if (root.authenticating || root.cooldownSeconds > 0 || root.password.length === 0)
             return;
         root.errorMessage = "";
         root.authenticating = true;
@@ -443,7 +525,7 @@ ShellRoot {
                     height: 1
                     opacity: 0
                     echoMode: TextInput.Password
-                    enabled: !root.authenticating
+                    enabled: !root.authenticating && root.cooldownSeconds === 0
                     text: root.password
 
                     onTextChanged: {
@@ -493,6 +575,13 @@ ShellRoot {
                         GradientStop { position: 0.0; color: Qt.rgba(root.cBaseDeep.r, root.cBaseDeep.g, root.cBaseDeep.b, 0.35) }
                         GradientStop { position: 0.5; color: Qt.rgba(root.cBase.r, root.cBase.g, root.cBase.b, 0.22) }
                         GradientStop { position: 1.0; color: Qt.rgba(root.cBaseDeep.r, root.cBaseDeep.g, root.cBaseDeep.b, 0.55) }
+                    }
+                }
+
+                Connections {
+                    target: root
+                    function onIntruderTriggered() {
+                        shakeAnim.restart();
                     }
                 }
 
@@ -580,6 +669,8 @@ ShellRoot {
                                 color: root.audioMuted ? root.cDanger : root.cAccent
                                 font.family: root.uiFont
                                 font.pixelSize: 13
+                                style: Text.Raised
+                                styleColor: "#77000000"
                             }
                             Text {
                                 text: root.audioMuted ? "Muted" : (root.audioVolume + "%")
@@ -587,6 +678,8 @@ ShellRoot {
                                 font.family: root.uiFont
                                 font.pixelSize: 11
                                 font.bold: true
+                                style: Text.Raised
+                                styleColor: "#77000000"
                             }
                         }
                     }
@@ -613,6 +706,8 @@ ShellRoot {
                                 color: batRow.charging ? root.cSuccess : (batRow.pct <= 20 ? root.cDanger : root.cAccent)
                                 font.family: root.uiFont
                                 font.pixelSize: 13
+                                style: Text.Raised
+                                styleColor: "#77000000"
                             }
                             Text {
                                 text: batRow.pct + "%"
@@ -620,6 +715,8 @@ ShellRoot {
                                 font.family: root.uiFont
                                 font.pixelSize: 11
                                 font.bold: true
+                                style: Text.Raised
+                                styleColor: "#77000000"
                             }
                         }
                     }
@@ -632,6 +729,21 @@ ShellRoot {
                     id: clockCol
                     anchors.centerIn: parent
                     spacing: 18
+
+                    transform: Translate {
+                        id: clockShake
+                        x: 0
+                    }
+
+                    SequentialAnimation {
+                        id: shakeAnim
+                        NumberAnimation { target: clockShake; property: "x"; to: -18; duration: 45; easing.type: Easing.OutQuad }
+                        NumberAnimation { target: clockShake; property: "x"; to: 16; duration: 55; easing.type: Easing.InOutQuad }
+                        NumberAnimation { target: clockShake; property: "x"; to: -12; duration: 55; easing.type: Easing.InOutQuad }
+                        NumberAnimation { target: clockShake; property: "x"; to: 8; duration: 50; easing.type: Easing.InOutQuad }
+                        NumberAnimation { target: clockShake; property: "x"; to: -4; duration: 45; easing.type: Easing.InOutQuad }
+                        NumberAnimation { target: clockShake; property: "x"; to: 0; duration: 45; easing.type: Easing.OutQuad }
+                    }
 
                     // Layered frosted-glass precision analog watch face
                     Item {
@@ -678,19 +790,28 @@ ShellRoot {
                                 anchors.fill: parent
                                 source: clockBgGrab
                                 blurEnabled: true
-                                blur: 1.0
-                                blurMax: 64
-                                brightness: -0.08
+                                blur: 0.72
+                                blurMax: 48
+                                brightness: -0.14
                             }
                         }
 
-                        // Frosted dial surface
+                        // Clear liquid glass dial surface + subtle specular inner rim
                         Rectangle {
                             anchors.fill: parent
                             radius: width / 2
                             color: root.cPanelBg
                             border.width: 1.5
                             border.color: root.errorMessage.length > 0 ? root.cDanger : root.cBorderStrong
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: parent.width - 4
+                            height: parent.height - 4
+                            radius: width / 2
+                            color: "transparent"
+                            border.width: 1
+                            border.color: Qt.rgba(1, 1, 1, 0.22)
                         }
 
                         // Inner concentric precision ring
@@ -765,19 +886,6 @@ ShellRoot {
                             color: root.cText
                             font.family: displayFont.name
                             font.pixelSize: 14
-                        }
-
-                        // Subtle watch-dial signature inside lower dial
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.verticalCenterOffset: 38
-                            text: root.userName.toUpperCase()
-                            color: Qt.rgba(root.cMuted.r, root.cMuted.g, root.cMuted.b, 0.75)
-                            font.family: root.uiFont
-                            font.pixelSize: 9
-                            font.letterSpacing: 4
-                            font.weight: Font.Medium
                         }
 
                         // Hour hand with counterweight tail
@@ -868,23 +976,28 @@ ShellRoot {
                         }
                     }
 
-                    // Minimal status line (only shown when verifying, error, or Caps Lock)
+                    // Minimal status line (only shown when verifying, cooldown, error, or Caps Lock)
                     Text {
-                        visible: root.authenticating || root.errorMessage.length > 0 || root.capsLockOn
+                        visible: root.authenticating || root.cooldownSeconds > 0 || root.errorMessage.length > 0 || root.capsLockOn
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: {
                             if (root.authenticating) return "Verifying...";
+                            if (root.cooldownSeconds > 0) return (root.errorMessage.length > 0 ? root.errorMessage + " · " : "") + "WAIT " + root.cooldownSeconds + "s";
                             if (root.errorMessage.length > 0) return root.errorMessage;
                             if (root.capsLockOn) return "󰘲 Caps Lock is ON";
                             return "";
                         }
                         color: {
-                            if (root.errorMessage.length > 0) return root.cDanger;
+                            if (root.cooldownSeconds > 0 || root.errorMessage.length > 0) return root.cDanger;
                             if (root.capsLockOn) return root.cWarn;
                             return root.cSubtext;
                         }
                         font.family: root.uiFont
                         font.pixelSize: 11
+                        font.bold: root.cooldownSeconds > 0 || root.errorMessage.length > 0
+                        font.letterSpacing: (root.cooldownSeconds > 0 || root.errorMessage.length > 0) ? 1.5 : 0
+                        style: Text.Raised
+                        styleColor: "#88000000"
                     }
                 }
 
@@ -929,6 +1042,8 @@ ShellRoot {
                                     color: root.cAccent
                                     font.family: root.uiFont
                                     font.pixelSize: 14
+                                    style: Text.Raised
+                                    styleColor: "#77000000"
                                 }
 
                                 Text {
@@ -942,6 +1057,8 @@ ShellRoot {
                                     fontSizeMode: Text.HorizontalFit
                                     minimumPixelSize: 8
                                     font.weight: Font.DemiBold
+                                    style: Text.Raised
+                                    styleColor: "#77000000"
                                 }
                             }
                         }
@@ -1017,6 +1134,58 @@ ShellRoot {
                             font.pixelSize: 11
                             font.bold: true
                             elide: Text.ElideRight
+                        }
+                    }
+                }
+
+                // =============================================================
+                // BOTTOM-RIGHT: CAPTURED INTRUDER SNAPSHOT CARD
+                // =============================================================
+                Rectangle {
+                    visible: root.lastIntruderPhoto.length > 0
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 24
+                    width: 176
+                    height: 192
+                    radius: root.uiRounding
+                    color: root.cPanelBg
+                    border.width: 1.5
+                    border.color: Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.70)
+                    clip: true
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 8
+
+                        ClippingRectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            radius: 10
+                            color: root.cBaseDeep
+                            border.width: 1
+                            border.color: Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.45)
+
+                            Image {
+                                anchors.fill: parent
+                                source: root.lastIntruderPhoto
+                                fillMode: Image.PreserveAspectCrop
+                                mirror: true
+                                smooth: true
+                                asynchronous: true
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "󰄀 CAPTURED · #" + root.failCount
+                            color: root.cDanger
+                            font.family: root.uiFont
+                            font.pixelSize: 11
+                            font.bold: true
+                            font.letterSpacing: 1
                         }
                     }
                 }

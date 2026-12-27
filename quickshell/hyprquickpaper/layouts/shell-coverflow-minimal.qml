@@ -457,7 +457,7 @@ PanelWindow {
             Rectangle {
                 anchors.fill: parent
                 radius: 6
-                color: "#1e1e2e"
+                color: "#0d1018"
                 clip: true
                 border.width: delegateItem.isCurrent ? 3 : 1
                 border.color: delegateItem.isCurrent ? configs.border_color : "#22ffffff"

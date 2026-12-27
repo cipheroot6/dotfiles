@@ -8,13 +8,13 @@ CACHE_TTL=600
 WIND_ICON=" "
 SUNRISE_ICON=""
 SUNSET_ICON="󰖚"
-# --- colors (catppuccin mocha) ---
+# --- colors (Clear Frosted Glass) ---
 C_TEMP="#f38ba8"     # red - temperature
 C_WIND="#d1d5db"     # sky - wind
-C_HUMIDITY="#26c6da" # green - humidity
-C_MOON="#cba6f7"     # mauve - moon
+C_HUMIDITY="#89dceb" # info - humidity
+C_MOON="#c8d0e2"     # subtext - moon
 C_SUN="#f9e2af"      # yellow - sun time
-C_RESET="#cdd6f4"    # text - default
+C_RESET="#f4f7ff"    # text - default
 # --------------
 
 player_status=$(playerctl status 2>/dev/null)

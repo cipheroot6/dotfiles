@@ -362,13 +362,7 @@ pub fn stats(conn: &Connection, target: Date, label: &str, app: Option<&str>, cu
     let pairs = |base: &str, tail: &str, dates: &[String]| {
         f.rows(conn, base, tail, dates, |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))
     };
-    for (hour, secs) in
-        pairs("SELECT hour, SUM(seconds) FROM focus_hourly WHERE log_date = ?", " GROUP BY hour", &day(target))
-    {
-        if (0..=23).contains(&hour) {
-            hourly[hour as usize * 2] += secs;
-        }
-    }
+    let mut has_intervals = false;
     for (index, secs) in pairs(
         "SELECT interval_idx, SUM(seconds) FROM focus_intervals WHERE log_date = ?",
         " GROUP BY interval_idx",
@@ -376,6 +370,16 @@ pub fn stats(conn: &Connection, target: Date, label: &str, app: Option<&str>, cu
     ) {
         if (0..96).contains(&index) {
             hourly[index as usize / 2] += secs;
+            has_intervals = true;
+        }
+    }
+    if !has_intervals {
+        for (hour, secs) in
+            pairs("SELECT hour, SUM(seconds) FROM focus_hourly WHERE log_date = ?", " GROUP BY hour", &day(target))
+        {
+            if (0..=23).contains(&hour) {
+                hourly[hour as usize * 2] += secs;
+            }
         }
     }
 
@@ -780,6 +784,8 @@ mod tests {
         let today = now().date;
         let fresh = stats(&tracker.conn, today, &today.iso(), None, "History");
         assert_eq!(fresh["total"], 6);
+        let hourly_sum: i64 = fresh["hourly"].as_array().unwrap().iter().filter_map(|v| v.as_i64()).sum();
+        assert_eq!(hourly_sum, 6);
         assert_eq!(fresh["apps"], cached["apps"]);
         let filtered = stats(&tracker.conn, today, &today.iso(), Some("firefox"), "firefox");
         assert_eq!(filtered["total"], 1);

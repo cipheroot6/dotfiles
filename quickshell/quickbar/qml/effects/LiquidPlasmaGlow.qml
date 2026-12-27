@@ -230,6 +230,6 @@ Item {
         property color colorB: plasma.curColorB
         property color colorC: plasma.curColorC
 
-        fragmentShader: Qt.resolvedUrl("shaders/liquid_plasma.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("../../shaders/liquid_plasma.frag.qsb")
     }
 }

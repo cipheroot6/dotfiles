@@ -85,8 +85,8 @@ Scope {
     property int hyprBorderSize: 2
     readonly property int selectionRadius: root.mode === "window" ? root.hyprRounding : 0
 
-    readonly property string finishScript: Qt.resolvedUrl("screenshot.sh").toString().replace("file://", "")
-    readonly property string recordScript: Qt.resolvedUrl("record.sh").toString().replace("file://", "")
+    readonly property string finishScript: Qt.resolvedUrl("../scripts/screenshot.sh").toString().replace("file://", "")
+    readonly property string recordScript: Qt.resolvedUrl("../scripts/record.sh").toString().replace("file://", "")
 
     readonly property bool activeAnimations: Theme.screenshotAnimations && root.active && root.mode !== "region"
 

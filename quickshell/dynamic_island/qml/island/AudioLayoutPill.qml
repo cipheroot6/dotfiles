@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Pipewire
+import IslandBackend
 import "../core"
 
 Item {
@@ -59,32 +60,58 @@ Item {
         const out = [];
         for (let i = 0; i < all.length; i++) {
             const n = all[i];
-            if (n && n.isSink && !n.isStream && n.audio) out.push(n);
+            if (n && n.isSink && !n.isStream) out.push(n);
         }
         return out;
     }
 
-    PwObjectTracker {
-        objects: pill.audioSinks
+    readonly property var activeSink: {
+        const target = String(SysBackend.defaultSinkName || "");
+        if (target !== "" && Pipewire.ready && Pipewire.nodes) {
+            const all = Pipewire.nodes.values || [];
+            for (let i = 0; i < all.length; i++) {
+                const n = all[i];
+                if (n && n.name === target) return n;
+            }
+        }
+        return Pipewire.defaultAudioSink;
     }
 
-    readonly property var activeSink: Pipewire.defaultAudioSink
-    readonly property bool isMuted: activeSink && activeSink.audio ? Boolean(activeSink.audio.muted) : false
-    readonly property int volPct: activeSink && activeSink.audio ? Math.round(Math.max(0, Math.min(1.5, activeSink.audio.volume)) * 100) : 0
+    PwObjectTracker {
+        objects: {
+            const list = pill.audioSinks.slice();
+            if (pill.activeSink && list.indexOf(pill.activeSink) === -1) {
+                list.push(pill.activeSink);
+            }
+            return list;
+        }
+    }
+
+    readonly property bool _pipewireMatchesDefault: Boolean(
+        activeSink && (!SysBackend.defaultSinkName || activeSink.name === SysBackend.defaultSinkName)
+    )
+    readonly property bool isMuted: (_pipewireMatchesDefault && activeSink.audio)
+        ? Boolean(activeSink.audio.muted)
+        : Boolean(SysBackend.isMuted)
+    readonly property int volPct: (_pipewireMatchesDefault && activeSink.audio)
+        ? Math.round(Math.max(0, Math.min(1.5, activeSink.audio.volume)) * 100)
+        : Math.max(0, Math.min(150, Number(SysBackend.currentVolume || 0)))
 
     readonly property string sinkMeta: {
-        if (!activeSink) return "No Audio";
-        const nm = String(activeSink.name || "").toLowerCase();
-        const rawDesc = String(
+        const sysName = String(SysBackend.defaultSinkName || "").toLowerCase();
+        if (!activeSink && sysName === "") return "No Audio";
+        const nm = _pipewireMatchesDefault ? String(activeSink.name || "").toLowerCase() : sysName;
+        const rawDesc = _pipewireMatchesDefault ? String(
             (activeSink.properties && (activeSink.properties["device.alias"] || activeSink.properties["device.description"]))
             || activeSink.description
             || activeSink.nickname
             || ""
-        ).trim();
+        ).trim() : "";
         const full = nm + " " + rawDesc.toLowerCase();
         if (/easyeffects/.test(full)) return "EQ";
-        if (/bluez|bluetooth/.test(nm) && rawDesc !== "") {
-            return rawDesc.length > 16 ? rawDesc.slice(0, 15).trim() + "…" : rawDesc;
+        if (/bluez|bluetooth/.test(nm)) {
+            if (rawDesc !== "") return rawDesc.length > 16 ? rawDesc.slice(0, 15).trim() + "…" : rawDesc;
+            return "Bluetooth";
         }
         if (/hdmi|displayport|monitor/.test(full)) return "HDMI";
         if (/headphone|headset/.test(full)) return "Phones";
@@ -93,18 +120,25 @@ Item {
     }
 
     readonly property string sinkIcon: {
-        if (!activeSink) return "󰝟";
+        const sysName = String(SysBackend.defaultSinkName || "").toLowerCase();
+        if (!activeSink && sysName === "") return "󰝟";
         if (isMuted) return "󰝟";
-        const nm = String(activeSink.name || "").toLowerCase();
-        const props = activeSink.properties || {};
+        const nm = _pipewireMatchesDefault ? String(activeSink.name || "").toLowerCase() : sysName;
+        const props = (_pipewireMatchesDefault && activeSink.properties) ? activeSink.properties : {};
         const form = String(props["device.form_factor"] || "").toLowerCase();
         const iconName = String(props["device.icon-name"] || props["device.icon_name"] || "").toLowerCase();
-        if (/bluez|bluetooth/.test(nm)) {
-            if (/speaker/.test(form) || /speaker/.test(iconName)) return "󰓃";
-            if (/headset|headphone/.test(form) || /headset|headphone/.test(iconName)) return "󰋋";
+        const desc = _pipewireMatchesDefault ? String(
+            (props["device.alias"] || props["device.description"] || props["media.name"])
+            || activeSink.description
+            || activeSink.nickname
+            || ""
+        ).toLowerCase() : "";
+        if (/bluez|bluetooth/.test(nm) || String(props["device.api"] || "").toLowerCase() === "bluez5") {
+            if (/speaker/.test(form) || /speaker/.test(iconName) || /speaker|soundbar/.test(desc)) return "󰓃";
+            if (/headset|headphone/.test(form) || /headset|headphone/.test(iconName) || /headset|headphone|bud|ear|pod|airdopes/.test(desc)) return "󰋋";
             return "󰂯";
         }
-        if (/headset|headphone/.test(form) || /headset|headphone/.test(iconName)) return "󰋋";
+        if (/headset|headphone/.test(form) || /headset|headphone/.test(iconName) || /headset|headphone/.test(desc)) return "󰋋";
         if (/hdmi|displayport|monitor/.test(nm)) return "󰡁";
         if (/easyeffects|usb|dac/.test(nm)) return "󰓃";
         return volPct === 0 ? "󰕿" : (volPct < 45 ? "󰖀" : "󰕾");

@@ -16,11 +16,11 @@ Personal Arch Linux dotfiles organized by app/component at the top level. Driven
 ├── hyprimate/                # C++26 Hyprland compositor animation plugin (CMake + tools/dev.py)
 ├── quickshell/               # QuickShell QML/C++ desktop suite
 │   ├── dynamic_island/       # Dynamic Island overlay, C++ IslandBackend, Python lyrics/AI helpers, & Qt6 config-app
-│   ├── quickbar/             # Status bar + popups (Music, Weather, Battery, EventHorizonVault, shaders, KDE Connect scripts)
+│   ├── quickbar/             # Status bar (`shell.qml`, `qml/{effects,popups,vault}/`, `scripts/`, `shaders/`)
 │   ├── lockscreen/           # On-demand QuickShell lockscreen (lock.sh + media/timers island)
 │   ├── sidenotch/            # Side notch panel
 │   ├── notifcenter/          # Notification center
-│   ├── screenshot/           # Unified screenshot & recording overlay
+│   ├── screenshot/           # Unified screenshot & recording overlay (`shell.qml`, `settings.qml`, `qml/`, `scripts/`, `shaders/`)
 │   ├── screentime/           # Screen time manager UI (serpantinum-core)
 │   ├── clipboard/ & emoji/   # Clipboard history & emoji picker overlays
 │   ├── hyprquickpaper/       # Wallpaper switcher & layout settings
@@ -51,7 +51,8 @@ Personal Arch Linux dotfiles organized by app/component at the top level. Driven
 | Hyprland entry & keybinds | `hypr/hyprland.lua`, `hypr/bindings.lua` |
 | App autostart & window rules | `hypr/autostart.lua`, `hypr/rules.lua` |
 | Central theme source & generator | `theme/theme.json`, `theme/apply.py`, `theme/generated/` |
-| QuickShell status bar & phone scripts | `quickshell/quickbar/shell.qml`, `quickshell/quickbar/scripts/` |
+| QuickShell status bar & phone scripts | `quickshell/quickbar/shell.qml`, `quickshell/quickbar/qml/`, `quickshell/quickbar/scripts/` |
+| QuickShell screenshot & recorder | `quickshell/screenshot/shell.qml`, `quickshell/screenshot/settings.qml`, `quickshell/screenshot/qml/`, `quickshell/screenshot/scripts/` |
 | Dynamic Island QML & C++ backend | `quickshell/dynamic_island/qml/`, `quickshell/dynamic_island/backend/` |
 | Dynamic Island Settings App | `quickshell/dynamic_island/config-app/`, `quickshell/dynamic_island/open-settings.sh` |
 | QuickShell lockscreen | `quickshell/lockscreen/lock.sh`, `quickshell/lockscreen/shell.qml` |

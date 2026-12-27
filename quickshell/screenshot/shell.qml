@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import "."
+import "qml"
 
 // Entry point for unified capture overlay (screenshot + screen recording):
 //   quickshell -p "$HOME/.config/quickshell/screenshot/shell.qml"

@@ -329,7 +329,7 @@ ShellRoot {
                 label: "Timer",
                 time: fmtMMSS(timerRemaining),
                 progress: p,
-                color: "#cba6f7",
+                color: "#89dceb",
                 urgent: false
             });
         }

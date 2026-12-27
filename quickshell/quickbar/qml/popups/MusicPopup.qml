@@ -27,7 +27,7 @@ Item {
     readonly property color cOnAccent: "#10121a"
 
     implicitWidth: 500
-    implicitHeight: 395
+    implicitHeight: 420
     width: implicitWidth
     height: implicitHeight
 
@@ -68,7 +68,7 @@ Item {
     property string deviceIcon: "󰓃"
     property string deviceName: "Speaker"
 
-    readonly property string eqScript: Quickshell.env("HOME") + "/.config/quickshell/quickbar/eq-apply.sh"
+    readonly property string eqScript: Quickshell.env("HOME") + "/.config/quickshell/quickbar/scripts/eq-apply.sh"
 
     Process {
         id: sinkInfoProc

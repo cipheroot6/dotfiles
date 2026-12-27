@@ -20,6 +20,7 @@ ShellRoot {
     property color cSubtext: "#9ca3b8"
     property color cMuted: "#6c7388"
     property color cAccent: "#ffffff"
+    property color cOnAccent: "#0d1018"
     property color cDanger: "#f38ba8"
     property color cSuccess: "#a6e3a1"
     property color cWarn: "#f9e2af"
@@ -46,6 +47,7 @@ ShellRoot {
                 if (th.subtext) root.cSubtext = th.subtext;
                 if (th.muted) root.cMuted = th.muted;
                 if (th.accent) root.cAccent = th.accent;
+                if (th.onAccent) root.cOnAccent = th.onAccent;
                 if (th.danger) root.cDanger = th.danger;
                 if (th.success) root.cSuccess = th.success;
                 if (th.warn) root.cWarn = th.warn;
@@ -1055,7 +1057,7 @@ ShellRoot {
                                         id: lapBadge
                                         anchors.centerIn: parent
                                         text: root.laptopUnreadCount > 0 ? String(root.laptopUnreadCount) : String(root.laptopNotifs.length)
-                                        color: root.laptopUnreadCount > 0 ? "#11111b" : root.cText
+                                        color: root.laptopUnreadCount > 0 ? root.cOnAccent : root.cText
                                         font.pixelSize: 10
                                         font.weight: Font.Bold
                                     }
@@ -1098,7 +1100,7 @@ ShellRoot {
                                         id: phBadge
                                         anchors.centerIn: parent
                                         text: String(root.phoneNotifs.length)
-                                        color: "#11111b"
+                                        color: root.cOnAccent
                                         font.pixelSize: 10
                                         font.weight: Font.Bold
                                     }
@@ -1631,7 +1633,7 @@ ShellRoot {
                                         Rectangle {
                                             width: 24; height: 22; radius: 6
                                             color: root.cInfo
-                                            Text { anchors.centerIn: parent; text: "󰒊"; color: "#11111b"; font.pixelSize: 11 }
+                                            Text { anchors.centerIn: parent; text: "󰒊"; color: root.cOnAccent; font.pixelSize: 11 }
                                             MouseArea {
                                                 anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor

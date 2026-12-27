@@ -3,6 +3,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
+import "../effects"
 
 Item {
     id: vault
@@ -160,15 +161,15 @@ Item {
     function defaultColorForItem(item) {
         if (!item) return "#fab387";
         if (item.kind === "url") return "#89dceb";
-        if (item.kind === "text") return "#b4befe";
+        if (item.kind === "text") return "#c8d0e2";
         const ext = String(item.ext || "").toLowerCase();
         if (isImageExt(ext)) return "#f5c2e7";
         if (/^(mp4|mkv|webm|mov|avi|flv)$/.test(ext)) return "#fab387";
-        if (/^(mp3|flac|wav|ogg|m4a|opus)$/.test(ext)) return "#cba6f7";
+        if (/^(mp3|flac|wav|ogg|m4a|opus)$/.test(ext)) return "#dde3f0";
         if (ext === "pdf") return "#f38ba8";
         if (/^(zip|tar|gz|xz|zst|7z|rar|bz2)$/.test(ext)) return "#f9e2af";
         if (/^(js|ts|tsx|jsx|py|rs|go|cpp|c|h|hpp|qml|json|toml|yaml|yml|sh|lua|css|html|md)$/.test(ext)) return "#a6e3a1";
-        return "#89b4fa";
+        return "#89dceb";
     }
 
     function iconForItem(item) {

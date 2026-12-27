@@ -76,6 +76,18 @@ QString SysBackend::lyricsBackendStatus() const {
     return m_lyricsBackendStatus;
 }
 
+QString SysBackend::defaultSinkName() const {
+    return m_defaultSinkName;
+}
+
+int SysBackend::currentVolume() const {
+    return m_currentVolume;
+}
+
+bool SysBackend::isMuted() const {
+    return m_isMuted;
+}
+
 QString SysBackend::readSysfsTextFile(const QString &path) const {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return "";
@@ -406,6 +418,8 @@ void SysBackend::handleVolumeQueryFinished(int exitCode, QProcess::ExitStatus ex
         const int volPercentage = qRound(valStr.toDouble(&ok) * 100);
         if (!ok) return;
 
+        m_currentVolume = volPercentage;
+        m_isMuted = isMuted;
         emit volumeChanged(volPercentage, isMuted);
     }
 }
@@ -483,6 +497,10 @@ void SysBackend::handleDefaultSinkQueryFinished(int exitCode, QProcess::ExitStat
     if (!m_defaultSinkQueryProcess || exitStatus != QProcess::NormalExit || exitCode != 0) return;
 
     const QString sinkName = QString::fromUtf8(m_defaultSinkQueryProcess->readAllStandardOutput()).trimmed();
+    if (!sinkName.isEmpty() && sinkName != m_defaultSinkName) {
+        m_defaultSinkName = sinkName;
+        emit defaultSinkNameChanged(m_defaultSinkName);
+    }
     const bool isBtNow = sinkName.contains("bluez");
 
     if (isBtNow != m_isBluetoothAudio) {

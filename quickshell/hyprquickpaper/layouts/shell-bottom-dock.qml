@@ -343,7 +343,7 @@ PanelWindow {
                 Rectangle {
                     id: cardContent
                     anchors.fill: parent
-                    color: "#1e1e2e"
+                    color: "#0d1018"
                     visible: false
 
                     Text {

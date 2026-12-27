@@ -143,7 +143,12 @@ case "${1:-}" in
 
         args=(-w "$target")
         [ "$target" = "region" ] && [ -n "$geom" ] && args+=(-region "$geom")
-        args+=(-f "$fps" -q "$quality" -k "$codec" -c "$raw_ext" -cursor "$cursor")
+        case "$quality" in
+            *x*) args+=(-s "$quality" -q very_high) ;;
+            native | "") args+=(-q very_high) ;;
+            *) args+=(-q "$quality") ;;
+        esac
+        args+=(-f "$fps" -k "$codec" -c "$raw_ext" -cursor "$cursor")
 
         case "$audio" in
             output) args+=(-a default_output) ;;

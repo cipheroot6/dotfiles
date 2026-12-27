@@ -171,7 +171,7 @@ Item {
         property color mote4: orb.moteColorAt(4)
         property color mote5: orb.moteColorAt(5)
 
-        fragmentShader: Qt.resolvedUrl("shaders/blackhole.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("../../shaders/blackhole.frag.qsb")
     }
 
     // Subtle pin halo dot at top-right when pinned open (item counter moved above notifBtn)

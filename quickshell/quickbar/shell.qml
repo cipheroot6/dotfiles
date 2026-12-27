@@ -8,6 +8,9 @@ import Quickshell.Services.UPower
 import Quickshell.Wayland
 import QtQuick
 import QtQuick.Layouts
+import "qml/effects"
+import "qml/popups"
+import "qml/vault"
 
 ShellRoot {
     id: root
@@ -85,9 +88,12 @@ ShellRoot {
         return local.find(p => p.isPlaying) ?? remote.find(p => p.isPlaying) ?? local[0] ?? remote[0] ?? null;
     }
     readonly property string mprisStatus: activeMprisPlayer ? (activeMprisPlayer.isPlaying ? "Playing" : "Paused") : "Stopped"
-    readonly property string mprisText: (activeMprisPlayer && activeMprisPlayer.isPlaying && activeMprisPlayer.trackTitle)
-        ? String(activeMprisPlayer.trackTitle).trim().slice(0, 35)
-        : ""
+    readonly property string mprisText: {
+        if (!activeMprisPlayer || !activeMprisPlayer.isPlaying || !activeMprisPlayer.trackTitle) return "";
+        const raw = String(activeMprisPlayer.trackTitle).trim();
+        const cleaned = raw.replace(/\s*\([^)]*\)/g, "").trim();
+        return (cleaned !== "" ? cleaned : raw).slice(0, 35);
+    }
     readonly property string mprisArtist: (activeMprisPlayer && activeMprisPlayer.trackArtist) ? String(activeMprisPlayer.trackArtist).trim() : ""
     readonly property string mprisAlbum: (activeMprisPlayer && activeMprisPlayer.trackAlbum) ? String(activeMprisPlayer.trackAlbum).trim() : ""
 
@@ -1358,7 +1364,7 @@ ShellRoot {
             }
         }
 
-        // Seamless frame corner rounding: concave inner fillets below top bar (fill only; border is unified in frameBorderWin)
+        // Seamless frame corner rounding: concave inner fillets below top bar
         PanelWindow {
             id: leftCornerWin
             anchors { left: true; top: true }
@@ -2690,7 +2696,7 @@ ShellRoot {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: root.remoteActive
                     text: "󰒍"
-                    color: "#89b4fa"
+                    color: root.cInfo
                     font.pixelSize: 13
                     font.family: root.barFont
                 }
@@ -2710,7 +2716,7 @@ ShellRoot {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: root.clipActive
                     text: "󰅌"
-                    color: "#cba6f7"
+                    color: root.cAccent
                     font.pixelSize: 13
                     font.family: root.barFont
                 }
@@ -3814,36 +3820,6 @@ ShellRoot {
                     eventHorizon.handleDrop(drop, drop.x, eventHorizon.vortexH + drop.y);
                 }
             }
-        }
-    }
-
-    // ── Single unified click-through inner border (zero seams, zero steps) ──
-    PanelWindow {
-        id: frameBorderWin
-        visible: root.railsReady
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
-        color: "transparent"
-        mask: Region {}
-
-        WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.namespace: "quickshell:quickbar-border"
-        WlrLayershell.exclusiveZone: -1
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-
-        Rectangle {
-            x: 31
-            y: 31
-            width: Math.max(0, parent.width - 62)
-            height: Math.max(0, parent.height - 40)
-            radius: 17
-            color: "transparent"
-            border.width: 1
-            border.color: root.cPillBorder
         }
     }
 

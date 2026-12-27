@@ -5,7 +5,7 @@ import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import "."
+import "qml"
 
 // Standalone Screenshot Settings GUI mirroring lyne-dots's ScreenshotPage.qml
 // Launch / toggle with:
@@ -112,7 +112,7 @@ ShellRoot {
         Layout.fillWidth: true
         implicitHeight: outerCol.implicitHeight + 28
         radius: 14
-        color: "#242436"
+        color: "#12ffffff"
         border.width: 1
         border.color: Theme.surface1Color
 
@@ -191,7 +191,7 @@ ShellRoot {
                 Rectangle {
                     id: opt
                     required property var modelData
-                    readonly property bool active: opt.modelData.value === seg.currentValue
+                    readonly property bool active: String(opt.modelData.value) === seg.currentValue
 
                     Layout.fillHeight: true
                     Layout.preferredWidth: optRow.implicitWidth + 18
@@ -354,6 +354,8 @@ ShellRoot {
                         }
                     }
 
+                    Item { Layout.fillWidth: true }
+
                     ActionBtn {
                         text: "Reset"
                         size: 32
@@ -434,10 +436,10 @@ ShellRoot {
                                 SettingLabel {
                                     title: "Color format"
                                     description: "How color mode copies it, like " + ({
-                                        hex: "#89b4fa",
-                                        rgb: "rgb(137, 180, 250)",
-                                        hsl: "hsl(217, 92%, 76%)"
-                                    }[Theme.screenshotColorFormat] ?? "#89b4fa")
+                                        hex: "#e6eaf2",
+                                        rgb: "rgb(230, 234, 242)",
+                                        hsl: "hsl(220, 33%, 93%)"
+                                    }[Theme.screenshotColorFormat] ?? "#e6eaf2")
                                 }
 
                                 SegmentPicker {
@@ -745,7 +747,7 @@ ShellRoot {
                                         { label: "120", value: 120 }
                                     ]
                                     currentValue: Theme.recordFps
-                                    onSelected: v => Theme.setSetting("recordFps", v)
+                                    onPicked: v => Theme.setSetting("recordFps", Number(v))
                                 }
                             }
 
@@ -753,17 +755,18 @@ ShellRoot {
                                 Layout.fillWidth: true
                                 SettingLabel {
                                     title: "Quality"
-                                    description: "Encoding bitrate preset"
+                                    description: "Output resolution for gpu-screen-recorder"
                                 }
                                 SegmentPicker {
                                     options: [
-                                        { label: "Medium", value: "medium" },
-                                        { label: "High", value: "high" },
-                                        { label: "Very High", value: "very_high" },
-                                        { label: "Ultra", value: "ultra" }
+                                        { label: "Native", value: "native" },
+                                        { label: "720p", value: "1280x720" },
+                                        { label: "1080p", value: "1920x1080" },
+                                        { label: "1440p", value: "2560x1440" },
+                                        { label: "2160p", value: "3840x2160" }
                                     ]
                                     currentValue: Theme.recordQuality
-                                    onSelected: v => Theme.setSetting("recordQuality", v)
+                                    onPicked: v => Theme.setSetting("recordQuality", v)
                                 }
                             }
 
@@ -780,7 +783,7 @@ ShellRoot {
                                         { label: "AV1", value: "av1" }
                                     ]
                                     currentValue: Theme.recordCodec
-                                    onSelected: v => Theme.setSetting("recordCodec", v)
+                                    onPicked: v => Theme.setSetting("recordCodec", v)
                                 }
                             }
 
@@ -797,7 +800,7 @@ ShellRoot {
                                         { label: "GIF", value: "gif" }
                                     ]
                                     currentValue: Theme.recordContainer
-                                    onSelected: v => Theme.setSetting("recordContainer", v)
+                                    onPicked: v => Theme.setSetting("recordContainer", v)
                                 }
                             }
 
@@ -815,7 +818,7 @@ ShellRoot {
                                         { label: "Both", value: "both" }
                                     ]
                                     currentValue: Theme.recordAudio
-                                    onSelected: v => Theme.setSetting("recordAudio", v)
+                                    onPicked: v => Theme.setSetting("recordAudio", v)
                                 }
                             }
 
@@ -833,7 +836,7 @@ ShellRoot {
                                         { label: "10s", value: 10 }
                                     ]
                                     currentValue: Theme.recordCountdown
-                                    onSelected: v => Theme.setSetting("recordCountdown", v)
+                                    onPicked: v => Theme.setSetting("recordCountdown", Number(v))
                                 }
                             }
 
