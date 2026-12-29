@@ -28,6 +28,9 @@
 *.lai
 *.lo
 
+# Rust build artifacts
+**/target/
+
 # OS/System files
 .DS_Store
 Thumbs.db
