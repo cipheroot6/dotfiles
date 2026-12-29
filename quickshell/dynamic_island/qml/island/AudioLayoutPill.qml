@@ -54,13 +54,43 @@ Item {
     opacity: 1.0 - clampedProgress
 
     // ── Native PipeWire Active Audio Output (0 FPS event-driven) ────────────
+    readonly property string mixerScript: decodeURIComponent(String(Qt.resolvedUrl("../../bin/get_volume_mixer.py")).replace(/^file:\/\//, ""))
+    property string eeOutputDevice: ""
+    property string _pendingSinkName: ""
+
+    Timer {
+        id: pendingSinkTimer
+        interval: 3500
+        onTriggered: pill._pendingSinkName = ""
+    }
+
+    FileView {
+        id: eeConfigFile
+        path: Quickshell.env("HOME") + "/.config/easyeffects/db/easyeffectsrc"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            const raw = String(text() || "");
+            const m = raw.match(/^\s*outputDevice\s*=\s*(.+?)\s*$/m);
+            const dev = m ? m[1].trim() : "";
+            if (pill._pendingSinkName !== "") {
+                if (dev === pill._pendingSinkName) {
+                    pill.eeOutputDevice = dev;
+                }
+                return;
+            }
+            pill.eeOutputDevice = dev;
+        }
+    }
+
     readonly property var audioSinks: {
         if (!Pipewire.ready || !Pipewire.nodes) return [];
         const all = Pipewire.nodes.values || [];
         const out = [];
         for (let i = 0; i < all.length; i++) {
             const n = all[i];
-            if (n && n.isSink && !n.isStream) out.push(n);
+            if (n && n.isSink && !n.isStream && n.name !== "easyeffects_sink") out.push(n);
         }
         return out;
     }
@@ -77,6 +107,23 @@ Item {
         return Pipewire.defaultAudioSink;
     }
 
+    readonly property bool _isEasyeffectsActive: Boolean(
+        String(SysBackend.defaultSinkName || "") === "easyeffects_sink"
+        || (activeSink && activeSink.name === "easyeffects_sink")
+    )
+
+    readonly property var displaySink: {
+        const want = _pendingSinkName !== "" ? _pendingSinkName : (_isEasyeffectsActive ? eeOutputDevice : "");
+        if (want !== "" && Pipewire.ready && Pipewire.nodes) {
+            const all = Pipewire.nodes.values || [];
+            for (let i = 0; i < all.length; i++) {
+                const n = all[i];
+                if (n && n.name === want) return n;
+            }
+        }
+        return activeSink;
+    }
+
     PwObjectTracker {
         objects: {
             const list = pill.audioSinks.slice();
@@ -90,25 +137,25 @@ Item {
     readonly property bool _pipewireMatchesDefault: Boolean(
         activeSink && (!SysBackend.defaultSinkName || activeSink.name === SysBackend.defaultSinkName)
     )
-    readonly property bool isMuted: (_pipewireMatchesDefault && activeSink.audio)
-        ? Boolean(activeSink.audio.muted)
+    readonly property bool isMuted: (displaySink && displaySink.audio)
+        ? Boolean(displaySink.audio.muted)
         : Boolean(SysBackend.isMuted)
-    readonly property int volPct: (_pipewireMatchesDefault && activeSink.audio)
-        ? Math.round(Math.max(0, Math.min(1.5, activeSink.audio.volume)) * 100)
-        : Math.max(0, Math.min(150, Number(SysBackend.currentVolume || 0)))
+    readonly property int volPct: (displaySink && displaySink.audio)
+        ? Math.round(Math.max(0, Math.min(1.0, displaySink.audio.volume)) * 100)
+        : Math.max(0, Math.min(100, Number(SysBackend.currentVolume || 0)))
 
     readonly property string sinkMeta: {
         const sysName = String(SysBackend.defaultSinkName || "").toLowerCase();
-        if (!activeSink && sysName === "") return "No Audio";
-        const nm = _pipewireMatchesDefault ? String(activeSink.name || "").toLowerCase() : sysName;
-        const rawDesc = _pipewireMatchesDefault ? String(
-            (activeSink.properties && (activeSink.properties["device.alias"] || activeSink.properties["device.description"]))
-            || activeSink.description
-            || activeSink.nickname
+        if (!displaySink && sysName === "") return "No Audio";
+        const nm = displaySink ? String(displaySink.name || "").toLowerCase() : sysName;
+        const rawDesc = displaySink ? String(
+            (displaySink.properties && (displaySink.properties["device.alias"] || displaySink.properties["device.description"]))
+            || displaySink.description
+            || displaySink.nickname
             || ""
         ).trim() : "";
         const full = nm + " " + rawDesc.toLowerCase();
-        if (/easyeffects/.test(full)) return "EQ";
+        if (/easyeffects/.test(full)) return "Speakers";
         if (/bluez|bluetooth/.test(nm)) {
             if (rawDesc !== "") return rawDesc.length > 16 ? rawDesc.slice(0, 15).trim() + "…" : rawDesc;
             return "Bluetooth";
@@ -121,16 +168,16 @@ Item {
 
     readonly property string sinkIcon: {
         const sysName = String(SysBackend.defaultSinkName || "").toLowerCase();
-        if (!activeSink && sysName === "") return "󰝟";
+        if (!displaySink && sysName === "") return "󰝟";
         if (isMuted) return "󰝟";
-        const nm = _pipewireMatchesDefault ? String(activeSink.name || "").toLowerCase() : sysName;
-        const props = (_pipewireMatchesDefault && activeSink.properties) ? activeSink.properties : {};
+        const nm = displaySink ? String(displaySink.name || "").toLowerCase() : sysName;
+        const props = (displaySink && displaySink.properties) ? displaySink.properties : {};
         const form = String(props["device.form_factor"] || "").toLowerCase();
         const iconName = String(props["device.icon-name"] || props["device.icon_name"] || "").toLowerCase();
-        const desc = _pipewireMatchesDefault ? String(
+        const desc = displaySink ? String(
             (props["device.alias"] || props["device.description"] || props["media.name"])
-            || activeSink.description
-            || activeSink.nickname
+            || displaySink.description
+            || displaySink.nickname
             || ""
         ).toLowerCase() : "";
         if (/bluez|bluetooth/.test(nm) || String(props["device.api"] || "").toLowerCase() === "bluez5") {
@@ -140,34 +187,44 @@ Item {
         }
         if (/headset|headphone/.test(form) || /headset|headphone/.test(iconName) || /headset|headphone/.test(desc)) return "󰋋";
         if (/hdmi|displayport|monitor/.test(nm)) return "󰡁";
-        if (/easyeffects|usb|dac/.test(nm)) return "󰓃";
+        if (/usb|dac/.test(nm)) return "󰓃";
         return volPct === 0 ? "󰕿" : (volPct < 45 ? "󰖀" : "󰕾");
     }
 
     function cycleSink() {
         const list = audioSinks;
         if (list.length < 2) return;
-        const curName = activeSink ? activeSink.name : "";
+        const curName = displaySink ? displaySink.name : "";
         let idx = 0;
         for (let i = 0; i < list.length; i++) {
             if (list[i].name === curName) { idx = i; break; }
         }
         const next = list[(idx + 1) % list.length];
-        if (next) Pipewire.preferredDefaultAudioSink = next;
+        if (!next) return;
+        if (_isEasyeffectsActive) {
+            _pendingSinkName = next.name;
+            pendingSinkTimer.restart();
+            eeOutputDevice = next.name;
+            Quickshell.execDetached(["python3", mixerScript, "--set-sink", next.name]);
+        } else {
+            Pipewire.preferredDefaultAudioSink = next;
+        }
     }
 
     function toggleMute() {
-        if (activeSink && activeSink.audio) {
-            activeSink.audio.muted = !activeSink.audio.muted;
+        const target = displaySink || activeSink;
+        if (target && target.audio) {
+            target.audio.muted = !target.audio.muted;
         }
     }
 
     function adjustVolume(delta) {
-        if (!activeSink || !activeSink.audio) return;
-        const cur = Number(activeSink.audio.volume || 0);
+        const target = displaySink || activeSink;
+        if (!target || !target.audio) return;
+        const cur = Number(target.audio.volume || 0);
         const next = Math.max(0.0, Math.min(1.0, cur + delta));
-        activeSink.audio.volume = next;
-        if (next > 0 && activeSink.audio.muted) activeSink.audio.muted = false;
+        target.audio.volume = next;
+        if (next > 0 && target.audio.muted) target.audio.muted = false;
     }
 
     // ── Event-Driven Hyprland Layout / Submap Indicator (0 FPS idle) ────────
@@ -269,7 +326,7 @@ Item {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: pill.isMuted ? "Muted" : (pill.sinkMeta + " " + pill.volPct + "%")
+                    text: pill.sinkMeta + " " + (pill.isMuted ? "Muted" : (pill.volPct + "%"))
                     color: pill.isMuted ? pill.themeMuted : pill.themeText
                     opacity: pill.isMuted ? 0.65 : 1.0
                     font.family: pill.textFontFamily

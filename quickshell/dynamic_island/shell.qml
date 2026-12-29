@@ -478,8 +478,7 @@ Scope {
             return;
         }
         case "toggleCalendar": {
-            const w = shellRoot.targetWindow();
-            if (w && w.toggleCalendar) w.toggleCalendar();
+            Quickshell.execDetached(["qs", "-p", Quickshell.env("HOME") + "/.config/quickshell/quickbar/shell.qml", "ipc", "call", "quickbar", "openPanel", "calendar"]);
             return;
         }
         default:

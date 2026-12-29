@@ -315,6 +315,7 @@ ShellRoot {
         if (ringingAlarm !== null) {
             items.push({
                 type: "alarm",
+                state: "ringing",
                 label: ringingAlarm.label || "Alarm",
                 time: fmtAlarmTime(ringingAlarm.hour, ringingAlarm.minute),
                 progress: 1.0,
@@ -326,8 +327,12 @@ ShellRoot {
             const p = timerDuration > 0 ? Math.max(0, Math.min(1, timerRemaining / timerDuration)) : 0;
             items.push({
                 type: "timer",
+                state: "running",
                 label: "Timer",
                 time: fmtMMSS(timerRemaining),
+                duration: timerDuration,
+                remaining: timerRemaining,
+                endMs: Date.now() + timerRemaining * 1000,
                 progress: p,
                 color: "#89dceb",
                 urgent: false
@@ -338,8 +343,13 @@ ShellRoot {
             const p = total > 0 ? Math.max(0, Math.min(1, pomoRemaining / total)) : 0;
             items.push({
                 type: "pomodoro",
+                state: "running",
+                phase: pomoPhase,
                 label: pomoPhase === 0 ? "Focus" : (pomoPhase === 1 ? "Short Break" : "Long Break"),
                 time: fmtMMSS(pomoRemaining),
+                duration: total,
+                remaining: pomoRemaining,
+                endMs: Date.now() + pomoRemaining * 1000,
                 progress: p,
                 color: "#ffffff",
                 urgent: false
@@ -350,6 +360,7 @@ ShellRoot {
             const p = (secs % 60) / 60;
             items.push({
                 type: "stopwatch",
+                state: "running",
                 label: "Stopwatch",
                 time: fmtMMSS(secs),
                 decis: swDecis,
@@ -365,8 +376,12 @@ ShellRoot {
             const p = snoozeDurationMs > 0 ? Math.max(0, Math.min(1, remMs / snoozeDurationMs)) : 0;
             items.push({
                 type: "snooze",
+                state: "snoozed",
                 label: snoozeLabel || "Snooze",
                 time: fmtMMSS(remSecs),
+                duration: Math.ceil(snoozeDurationMs / 1000),
+                remaining: remSecs,
+                endMs: snoozeTargetMs,
                 progress: p,
                 color: "#f9e2af",
                 urgent: false
@@ -656,7 +671,81 @@ ShellRoot {
 
     IpcHandler {
         target: "sidenotch"
-        function toggle() { root.toggleExpand(); }
+        function toggle(): void { root.toggleExpand(); }
+        function openTab(tab: int): void {
+            const clamped = Math.max(0, Math.min(3, tab));
+            root.activeTab = clamped;
+            root.expanded = true;
+            if (clamped === 1) noteEdit.forceActiveFocus();
+            if (clamped === 3) root.checkAlarms();
+        }
+        function openFocus(mode: int): void {
+            root.focusMode = Math.max(0, Math.min(2, mode));
+            root.activeTab = 2;
+            root.expanded = true;
+        }
+        function timerStart(): void {
+            if (root.timerRemaining <= 0) root.timerRemaining = root.timerDuration;
+            root.timerRunning = true;
+            root.syncLiveState();
+        }
+        function timerPause(): void {
+            root.timerRunning = false;
+            root.syncLiveState();
+        }
+        function timerToggle(): void {
+            if (!root.timerRunning && root.timerRemaining <= 0)
+                root.timerRemaining = root.timerDuration;
+            root.timerRunning = !root.timerRunning;
+            root.syncLiveState();
+        }
+        function timerReset(): void {
+            root.timerRunning = false;
+            root.timerRemaining = root.timerDuration;
+            root.syncLiveState();
+        }
+        function timerSet(seconds: int): void {
+            const s = Math.max(1, seconds);
+            root.timerRunning = false;
+            root.timerDuration = s;
+            root.timerRemaining = s;
+            root.syncLiveState();
+        }
+        function pomoToggle(): void {
+            root.pomoRunning = !root.pomoRunning;
+            root.syncLiveState();
+        }
+        function pomoSkip(): void {
+            root.pomoRunning = false;
+            if (root.pomoPhase === 0) {
+                root.pomoDoneCount += 1;
+                root.setPomoPhase((root.pomoDoneCount % root.pomoSessions === 0) ? 2 : 1);
+            } else {
+                root.setPomoPhase(0);
+            }
+            root.syncLiveState();
+        }
+        function pomoReset(): void {
+            root.pomoRunning = false;
+            root.setPomoPhase(root.pomoPhase);
+            root.syncLiveState();
+        }
+        function swToggle(): void {
+            root.swRunning = !root.swRunning;
+            root.syncLiveState();
+        }
+        function swReset(): void {
+            root.swRunning = false;
+            root.swDecis = 0;
+            root.syncLiveState();
+        }
+        function alarmDismiss(): void {
+            root.dismissAlarm();
+            root.syncLiveState();
+        }
+        function alarmSnooze(mins: int): void {
+            root.snoozeAlarm(Math.max(1, mins));
+        }
     }
 
     Timer {
@@ -696,11 +785,11 @@ ShellRoot {
                     root.pomoDoneCount += 1;
                     const nextBreak = (root.pomoDoneCount % root.pomoSessions === 0) ? 2 : 1;
                     root.setPomoPhase(nextBreak);
-                    root.fireQuickbarPlasma("info", "top");
+                    root.fireQuickbarPlasma("info", "pomodoro");
                     root.notifyUser("Pomodoro", "Focus session complete! Time for a break.");
                 } else {
                     root.setPomoPhase(0);
-                    root.fireQuickbarPlasma("info", "top");
+                    root.fireQuickbarPlasma("info", "pomodoro");
                     root.notifyUser("Pomodoro", "Break over! Ready to focus?");
                 }
             }

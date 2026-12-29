@@ -51,11 +51,23 @@ ShellRoot {
     property string pendingIntruderPhoto: ""
     property bool capsLockOn: false
     signal intruderTriggered()
-    property int audioVolume: (Pipewire.defaultAudioSink && Pipewire.defaultAudioSink.audio)
-        ? Math.round(Pipewire.defaultAudioSink.audio.volume * 100)
+    property string eeOutputDevice: ""
+    readonly property var displayAudioSink: {
+        const def = Pipewire.defaultAudioSink;
+        if (def && def.name === "easyeffects_sink" && root.eeOutputDevice !== "" && Pipewire.ready && Pipewire.nodes) {
+            const all = Pipewire.nodes.values || [];
+            for (let i = 0; i < all.length; i++) {
+                const n = all[i];
+                if (n && n.name === root.eeOutputDevice) return n;
+            }
+        }
+        return def;
+    }
+    property int audioVolume: (root.displayAudioSink && root.displayAudioSink.audio)
+        ? Math.round(Math.max(0, Math.min(1.0, root.displayAudioSink.audio.volume)) * 100)
         : 0
-    property bool audioMuted: (Pipewire.defaultAudioSink && Pipewire.defaultAudioSink.audio)
-        ? Pipewire.defaultAudioSink.audio.muted
+    property bool audioMuted: (root.displayAudioSink && root.displayAudioSink.audio)
+        ? root.displayAudioSink.audio.muted
         : false
     property date now: new Date()
     property var snItems: []
@@ -118,9 +130,29 @@ ShellRoot {
     readonly property bool hasAvailableLyrics: isLyricsPlaying && (mediaBridge.hasPrimaryLyrics || mediaBridge.ytCaption !== "" || mediaBridge.displayText !== "")
     readonly property bool showLyricsCapsule: hasAvailableLyrics
     readonly property bool showTimersCapsule: orderedLiveItems.length > 0
+    readonly property bool hasRingingAlarm: orderedLiveItems.some(it => it && it.type === "alarm" && (it.urgent || it.state === "ringing"))
+
+    FileView {
+        id: eeConfigFile
+        path: root.homeDir + "/.config/easyeffects/db/easyeffectsrc"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            const raw = String(text() || "");
+            const m = raw.match(/^\s*outputDevice\s*=\s*(.+?)\s*$/m);
+            root.eeOutputDevice = m ? m[1].trim() : "";
+        }
+    }
 
     PwObjectTracker {
-        objects: Pipewire.defaultAudioSink ? [Pipewire.defaultAudioSink] : []
+        objects: {
+            const list = [];
+            if (Pipewire.defaultAudioSink) list.push(Pipewire.defaultAudioSink);
+            if (root.displayAudioSink && list.indexOf(root.displayAudioSink) === -1) list.push(root.displayAudioSink);
+            return list;
+        }
     }
 
     FontLoader {
@@ -181,140 +213,89 @@ ShellRoot {
         onTriggered: root.now = new Date()
     }
 
-    // System stats polling (mirrors quickbar rail, 10s interval)
-    Timer {
-        interval: 10000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            if (!statsProc.running)
-                statsProc.running = true;
+    // Shared system stats feed written by quickbar (0 extra spawns)
+    function parseSystemStats(rawText) {
+        const lines = String(rawText || "").trim().split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+            const p = lines[i].trim().split(/\s+/);
+            if (p.length < 2) continue;
+            if (p[0] === "cpu" && p.length >= 6) {
+                let total = 0;
+                for (let j = 1; j < p.length; j++) total += Number(p[j]) || 0;
+                const idle = (Number(p[4]) || 0) + (Number(p[5]) || 0);
+                if (root.prevCpuTotal > 0 && total > root.prevCpuTotal) {
+                    const dt = total - root.prevCpuTotal;
+                    const di = idle - root.prevCpuIdle;
+                    root.cpuUsage = Math.max(0, Math.min(100, ((dt - di) / dt) * 100));
+                }
+                root.prevCpuTotal = total;
+                root.prevCpuIdle = idle;
+            } else if (p[0] === "mem" && p.length >= 3) {
+                const totalMem = Number(p[1]) || 0;
+                const availMem = Number(p[2]) || 0;
+                if (totalMem > 0)
+                    root.ramUsage = Math.max(0, Math.min(100, ((totalMem - availMem) / totalMem) * 100));
+            } else if (p[0] === "disk" && p.length >= 3) {
+                const totalDisk = Number(p[1]) || 0;
+                const availDisk = Number(p[2]) || 0;
+                if (totalDisk > 0)
+                    root.diskUsage = Math.max(0, Math.min(100, ((totalDisk - availDisk) / totalDisk) * 100));
+            } else if (p[0] === "temp") {
+                const rawT = Number(p[1]);
+                if (!isNaN(rawT)) root.tempC = rawT;
+            } else if (p[0] === "fan") {
+                const rpm = Number(p[1]);
+                root.fanRpm = isNaN(rpm) ? -1 : rpm;
+            } else if (p[0] === "gpu") {
+                const gUsage = Number(p[1]);
+                if (!isNaN(gUsage)) root.gpuUsage = Math.max(0, Math.min(1, gUsage / 100));
+            } else if (p[0] === "gpu_rc6" && p.length >= 3) {
+                const rc6Ms = Number(p[1]);
+                const timeMs = Number(p[2]);
+                if (!isNaN(rc6Ms) && !isNaN(timeMs)) {
+                    if (root.prevGpuRc6Ms >= 0 && rc6Ms >= root.prevGpuRc6Ms && timeMs > root.prevGpuTimeMs) {
+                        const dt = timeMs - root.prevGpuTimeMs;
+                        const dRc6 = rc6Ms - root.prevGpuRc6Ms;
+                        root.gpuUsage = Math.max(0, Math.min(1, 1.0 - (dRc6 / dt)));
+                    }
+                    root.prevGpuRc6Ms = rc6Ms;
+                    root.prevGpuTimeMs = timeMs;
+                }
+            } else if (p[0] === "psys" && p.length >= 3) {
+                const energyUj = Number(p[1]);
+                const timeMs = Number(p[2]);
+                if (!isNaN(energyUj) && !isNaN(timeMs)) {
+                    if (root.prevPsysEnergyUj >= 0 && energyUj >= root.prevPsysEnergyUj && timeMs > root.prevPsysTimeMs) {
+                        root.psysWatts = ((energyUj - root.prevPsysEnergyUj) / 1000000.0) / ((timeMs - root.prevPsysTimeMs) / 1000.0);
+                    }
+                    root.prevPsysEnergyUj = energyUj;
+                    root.prevPsysTimeMs = timeMs;
+                }
+            } else if (p[0] === "bat" && p.length >= 4) {
+                const bw = Number(p[1]);
+                root.batteryWatts = isNaN(bw) ? -1 : bw;
+                root.acPlugged = p[p.length - 1] === "1";
+                root.batteryPowerStatus = p.slice(2, p.length - 1).join(" ");
+            }
+        }
+        const onBatteryDraw = (!root.acPlugged || root.batteryPowerStatus === "Discharging") && root.batteryWatts >= 0;
+        if (onBatteryDraw) {
+            root.powerWatts = root.batteryWatts.toFixed(1) + "W";
+        } else if (root.psysWatts >= 0) {
+            root.powerWatts = root.psysWatts.toFixed(1) + "W";
+        } else if (root.batteryWatts >= 0) {
+            root.powerWatts = root.batteryWatts.toFixed(1) + "W";
         }
     }
 
-    Process {
-        id: statsProc
-        command: ["sh", "-c",
-            "awk 'NR==1{print \"cpu\",$2,$3,$4,$5,$6,$7,$8,$9,$10} $1==\"MemTotal:\"{t=$2} $1==\"MemAvailable:\"{a=$2} END{print \"mem\",t,a}' /proc/stat /proc/meminfo; " +
-            "df -kP / | awk 'NR==2{print \"disk\",$2,$4}'; " +
-            "t=\"\"; " +
-            "for d in /sys/class/hwmon/hwmon*; do " +
-            "  case $(cat \"$d/name\" 2>/dev/null) in coretemp|k10temp|zenpower|acpitz) [ -r \"$d/temp1_input\" ] && t=\"$d/temp1_input\" && break;; esac; " +
-            "done; " +
-            "if [ -z \"$t\" ]; then " +
-            "  for z in /sys/class/thermal/thermal_zone*; do " +
-            "    case $(cat \"$z/type\" 2>/dev/null) in x86_pkg_temp|TCPU|acpitz) [ -r \"$z/temp\" ] && t=\"$z/temp\" && break;; esac; " +
-            "  done; " +
-            "fi; " +
-            "[ -n \"$t\" ] && awk '{print \"temp\", $1/1000}' \"$t\"; " +
-            "for f in /sys/class/hwmon/hwmon*/fan*_input; do " +
-            "  [ -r \"$f\" ] || continue; rpm=$(cat \"$f\" 2>/dev/null); [ -n \"$rpm\" ] || continue; " +
-            "  echo \"fan $rpm\"; break; " +
-            "done; " +
-            "if command -v nvidia-smi >/dev/null 2>&1; then " +
-            "  nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 | awk '{if(NF>=1) printf \"gpu %s\\n\", $1}'; " +
-            "else " +
-            "  gbusy=$(ls /sys/class/drm/card*/device/gpu_busy_percent 2>/dev/null | head -n1); " +
-            "  if [ -n \"$gbusy\" ] && [ -r \"$gbusy\" ]; then echo \"gpu $(cat \"$gbusy\")\"; " +
-            "  else " +
-            "    rc6=$(ls /sys/class/drm/card*/gt/gt0/rc6_residency_ms 2>/dev/null | head -n1); " +
-            "    if [ -n \"$rc6\" ] && [ -r \"$rc6\" ]; then echo \"gpu_rc6 $(cat \"$rc6\") $(date +%s%3N)\"; fi; " +
-            "  fi; " +
-            "fi; " +
-            "psys=$(grep -l '^psys$' /sys/class/powercap/intel-rapl:*/name 2>/dev/null | head -n1); " +
-            "if [ -n \"$psys\" ] && [ -r \"${psys%/*}/energy_uj\" ]; then " +
-            "  echo \"psys $(cat \"${psys%/*}/energy_uj\") $(date +%s%3N)\"; " +
-            "fi; " +
-            "for b in /sys/class/power_supply/BAT*; do " +
-            "  [ -d \"$b\" ] || continue; " +
-            "  st=$(cat \"$b/status\" 2>/dev/null); " +
-            "  ac=$(grep -h '^1$' /sys/class/power_supply/AC*/online /sys/class/power_supply/ucsi-source-psy-*/online 2>/dev/null | head -n1); " +
-            "  bw=\"0.00\"; " +
-            "  if [ -r \"$b/power_now\" ]; then " +
-            "    bw=$(awk '{w=$1/1000000; if(w<0)w=-w; printf \"%.2f\", w}' \"$b/power_now\"); " +
-            "  elif [ -r \"$b/current_now\" ] && [ -r \"$b/voltage_now\" ]; then " +
-            "    bw=$(awk 'NR==FNR{c=$1; next} {w=(c*$1)/1000000000000; if(w<0)w=-w; printf \"%.2f\", w}' \"$b/current_now\" \"$b/voltage_now\"); " +
-            "  fi; " +
-            "  echo \"bat $bw ${st:-Unknown} ${ac:-0}\"; break; " +
-            "done"
-        ]
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                const lines = text.trim().split(/\r?\n/);
-                for (let i = 0; i < lines.length; i++) {
-                    const p = lines[i].trim().split(/\s+/);
-                    if (p.length < 2) continue;
-                    if (p[0] === "cpu" && p.length >= 6) {
-                        let total = 0;
-                        for (let j = 1; j < p.length; j++) total += Number(p[j]) || 0;
-                        const idle = (Number(p[4]) || 0) + (Number(p[5]) || 0);
-                        if (root.prevCpuTotal > 0 && total > root.prevCpuTotal) {
-                            const dt = total - root.prevCpuTotal;
-                            const di = idle - root.prevCpuIdle;
-                            root.cpuUsage = Math.max(0, Math.min(100, ((dt - di) / dt) * 100));
-                        }
-                        root.prevCpuTotal = total;
-                        root.prevCpuIdle = idle;
-                    } else if (p[0] === "mem" && p.length >= 3) {
-                        const totalMem = Number(p[1]) || 0;
-                        const availMem = Number(p[2]) || 0;
-                        if (totalMem > 0)
-                            root.ramUsage = Math.max(0, Math.min(100, ((totalMem - availMem) / totalMem) * 100));
-                    } else if (p[0] === "disk" && p.length >= 3) {
-                        const totalDisk = Number(p[1]) || 0;
-                        const availDisk = Number(p[2]) || 0;
-                        if (totalDisk > 0)
-                            root.diskUsage = Math.max(0, Math.min(100, ((totalDisk - availDisk) / totalDisk) * 100));
-                    } else if (p[0] === "temp") {
-                        const rawT = Number(p[1]);
-                        if (!isNaN(rawT)) root.tempC = rawT;
-                    } else if (p[0] === "fan") {
-                        const rpm = Number(p[1]);
-                        root.fanRpm = isNaN(rpm) ? -1 : rpm;
-                    } else if (p[0] === "gpu") {
-                        const gUsage = Number(p[1]);
-                        if (!isNaN(gUsage)) root.gpuUsage = Math.max(0, Math.min(1, gUsage / 100));
-                    } else if (p[0] === "gpu_rc6" && p.length >= 3) {
-                        const rc6Ms = Number(p[1]);
-                        const timeMs = Number(p[2]);
-                        if (!isNaN(rc6Ms) && !isNaN(timeMs)) {
-                            if (root.prevGpuRc6Ms >= 0 && rc6Ms >= root.prevGpuRc6Ms && timeMs > root.prevGpuTimeMs) {
-                                const dt = timeMs - root.prevGpuTimeMs;
-                                const dRc6 = rc6Ms - root.prevGpuRc6Ms;
-                                root.gpuUsage = Math.max(0, Math.min(1, 1.0 - (dRc6 / dt)));
-                            }
-                            root.prevGpuRc6Ms = rc6Ms;
-                            root.prevGpuTimeMs = timeMs;
-                        }
-                    } else if (p[0] === "psys" && p.length >= 3) {
-                        const energyUj = Number(p[1]);
-                        const timeMs = Number(p[2]);
-                        if (!isNaN(energyUj) && !isNaN(timeMs)) {
-                            if (root.prevPsysEnergyUj >= 0 && energyUj >= root.prevPsysEnergyUj && timeMs > root.prevPsysTimeMs) {
-                                root.psysWatts = ((energyUj - root.prevPsysEnergyUj) / 1000000.0) / ((timeMs - root.prevPsysTimeMs) / 1000.0);
-                            }
-                            root.prevPsysEnergyUj = energyUj;
-                            root.prevPsysTimeMs = timeMs;
-                        }
-                    } else if (p[0] === "bat" && p.length >= 4) {
-                        const bw = Number(p[1]);
-                        root.batteryWatts = isNaN(bw) ? -1 : bw;
-                        root.acPlugged = p[p.length - 1] === "1";
-                        root.batteryPowerStatus = p.slice(2, p.length - 1).join(" ");
-                    }
-                }
-                const onBatteryDraw = (!root.acPlugged || root.batteryPowerStatus === "Discharging") && root.batteryWatts >= 0;
-                if (onBatteryDraw) {
-                    root.powerWatts = root.batteryWatts.toFixed(1) + "W";
-                } else if (root.psysWatts >= 0) {
-                    root.powerWatts = root.psysWatts.toFixed(1) + "W";
-                } else if (root.batteryWatts >= 0) {
-                    root.powerWatts = root.batteryWatts.toFixed(1) + "W";
-                }
-            }
-        }
+    FileView {
+        id: sharedStatsFile
+        path: root.homeDir + "/.local/state/quickshell/system-stats.txt"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: root.parseSystemStats(text())
     }
 
     Process {
@@ -640,6 +621,25 @@ ShellRoot {
                         maximumWidth: 640
                         transitionProgress: 0
                         showCondition: root.showTimersCapsule
+                    }
+                }
+
+                // =============================================================
+                // VIEW-ONLY BREATHING RIM WHEN AN ALARM IS RINGING
+                // =============================================================
+                Rectangle {
+                    anchors.fill: parent
+                    color: "transparent"
+                    visible: root.hasRingingAlarm
+                    border.width: 4
+                    border.color: root.cDanger
+                    z: 20
+
+                    SequentialAnimation on opacity {
+                        running: root.hasRingingAlarm
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0.18; to: 0.68; duration: 900; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: 0.68; to: 0.18; duration: 900; easing.type: Easing.InOutSine }
                     }
                 }
 

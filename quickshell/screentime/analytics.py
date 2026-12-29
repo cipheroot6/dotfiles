@@ -83,9 +83,9 @@ def main():
     day_total = sum(int(r[0] or 0) for r in day_apps_rows)
     day_top_share = round((int(day_apps_rows[0][0]) / day_total * 100.0), 1) if day_total > 0 and day_apps_rows else 0.0
 
-    # Week analytics (Mon-Sun containing target)
-    wk_start = target - dt.timedelta(days=target.weekday())
-    wk_end = wk_start + dt.timedelta(days=6)
+    # Week analytics (rolling 7 days ending on target)
+    wk_start = target - dt.timedelta(days=6)
+    wk_end = target
     prev_wk_start = wk_start - dt.timedelta(days=7)
     prev_wk_end = wk_start - dt.timedelta(days=1)
 
@@ -102,10 +102,16 @@ def main():
             (prev_wk_start.isoformat(), prev_wk_end.isoformat()) + app_params,
         ).fetchone()[0]
     )
-    wk_weekday_vals = [wk_daily.get((wk_start + dt.timedelta(days=i)).isoformat(), 0) for i in range(5)]
-    wk_weekend_vals = [wk_daily.get((wk_start + dt.timedelta(days=i)).isoformat(), 0) for i in range(5, 7)]
-    wk_wd_active = [v for v in wk_weekday_vals if v > 0]
-    wk_we_active = [v for v in wk_weekend_vals if v > 0]
+    wk_wd_active = []
+    wk_we_active = []
+    for i in range(7):
+        cd = wk_start + dt.timedelta(days=i)
+        v = wk_daily.get(cd.isoformat(), 0)
+        if v > 0:
+            if cd.weekday() >= 5:
+                wk_we_active.append(v)
+            else:
+                wk_wd_active.append(v)
     wk_best = max(wk_daily.items(), key=lambda kv: kv[1]) if wk_daily else ("", 0)
     wk_apps_count = int(
         con.execute(
@@ -115,12 +121,12 @@ def main():
     )
     wk_tod = tod_breakdown(wk_start.isoformat(), wk_end.isoformat())
 
-    # Month analytics
-    dim = calendar.monthrange(target.year, target.month)[1]
-    m_start = dt.date(target.year, target.month, 1)
-    m_end = dt.date(target.year, target.month, dim)
+    # Month analytics (rolling 30 days ending on target)
+    dim = 30
+    m_start = target - dt.timedelta(days=29)
+    m_end = target
     pm_end = m_start - dt.timedelta(days=1)
-    pm_start = dt.date(pm_end.year, pm_end.month, 1)
+    pm_start = pm_end - dt.timedelta(days=29)
 
     m_daily = {
         r[0]: int(r[1] or 0)
@@ -141,8 +147,9 @@ def main():
     m_we_active = []
     cur_m_streak = 0
     best_m_streak = 0
-    for d in range(1, dim + 1):
-        cur_date = dt.date(target.year, target.month, d)
+    for i in range(dim):
+        cur_date = m_start + dt.timedelta(days=i)
+        d = cur_date.day
         iso = cur_date.isoformat()
         secs = m_daily.get(iso, 0)
         is_we = cur_date.weekday() >= 5
@@ -186,13 +193,13 @@ def main():
     ).fetchone()
     m_peak_str = f"{int(m_peak_row[0]):02d}:00 - {(int(m_peak_row[0]) + 1) % 24:02d}:00" if m_peak_row and m_peak_row[1] else "N/A"
 
-    # Year analytics
+    # Year analytics (rolling 365 days ending on target)
     yr = target.year
-    y_start = dt.date(yr, 1, 1)
-    y_end = dt.date(yr, 12, 31)
-    days_in_year = 366 if calendar.isleap(yr) else 365
-    py_start = dt.date(yr - 1, 1, 1)
-    py_end = dt.date(yr - 1, 12, 31)
+    y_start = target - dt.timedelta(days=364)
+    y_end = target
+    days_in_year = 365
+    py_end = y_start - dt.timedelta(days=1)
+    py_start = py_end - dt.timedelta(days=364)
 
     y_daily = {
         r[0]: int(r[1] or 0)
@@ -211,15 +218,18 @@ def main():
     y_active_days = sum(1 for v in y_daily.values() if v > 0)
     y_best_day = max(y_daily.items(), key=lambda kv: kv[1]) if y_daily else ("", 0)
 
-    # Monthly buckets (Jan..Dec)
+    # Monthly buckets (rolling 12 months ending at target's month)
     month_names_short = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     y_months = []
     best_m = {"month": 0, "label": "—", "seconds": 0}
-    for m_idx in range(1, 13):
-        prefix = f"{yr:04d}-{m_idx:02d}-"
+    for back in range(11, -1, -1):
+        total_m = (target.year * 12 + target.month - 1) - back
+        my, mm = divmod(total_m, 12)
+        m_idx = mm + 1
+        prefix = f"{my:04d}-{m_idx:02d}-"
         ms = sum(v for k, v in y_daily.items() if k.startswith(prefix))
         mad = sum(1 for k, v in y_daily.items() if k.startswith(prefix) and v > 0)
-        y_months.append({"month": m_idx, "label": month_names_short[m_idx - 1], "date": f"{yr:04d}-{m_idx:02d}-01", "seconds": ms, "active_days": mad})
+        y_months.append({"month": m_idx, "label": month_names_short[m_idx - 1], "date": f"{my:04d}-{m_idx:02d}-01", "seconds": ms, "active_days": mad})
         if ms > best_m["seconds"]:
             best_m = {"month": m_idx, "label": month_names_short[m_idx - 1], "seconds": ms}
 
@@ -255,14 +265,14 @@ def main():
         for i in range(7)
     ]
 
-    # Contribution heatmap (53 cols x 7 rows, aligned to Monday of Jan 1 week)
+    # Contribution heatmap (53 cols x 7 rows, rolling 365 days ending on target)
     grid_start = y_start - dt.timedelta(days=y_start.weekday())
     y_heatmap = []
     for w_idx in range(53):
         col = []
         for r_idx in range(7):
             cd = grid_start + dt.timedelta(days=w_idx * 7 + r_idx)
-            if cd.year == yr:
+            if y_start <= cd <= y_end:
                 iso = cd.isoformat()
                 col.append({"date": iso, "seconds": y_daily.get(iso, 0), "valid": True})
             else:
@@ -339,6 +349,7 @@ def main():
             "apps_count": len(y_apps),
         },
     }
+    con.close()
     print(json.dumps(out))
 
 

@@ -13,9 +13,6 @@ import "../extras"
 
 
 PanelWindow {
-    // Timer restart is handled inside calendarShell which lives in
-    // islandContainer scope — see onCalendarOpenChanged Connections there.
-
     id: root
 
     property var shellRootController: null
@@ -49,16 +46,14 @@ PanelWindow {
         return islandExpanded
             || root.wifiConnectivityDetailOpen
             || root.bluetoothConnectivityDetailOpen
-            || root.calendarOpen
             || root.appLauncherOpen;
     }
     readonly property bool anyActiveUiHovered: {
         const capsuleHovered = typeof capsuleHoverHandler !== "undefined" && capsuleHoverHandler && capsuleHoverHandler.hovered;
         const wifiHovered = wifiConnectivityDetailShell.visible && wifiConnectivityDetailShell.hovered;
         const bluetoothHovered = bluetoothConnectivityDetailShell.visible && bluetoothConnectivityDetailShell.hovered;
-        const calendarHovered = calendarShell.visible && calendarShell.hovered;
         const launcherHovered = appLauncherShell.visible && appLauncherShell.hovered;
-        return capsuleHovered || wifiHovered || bluetoothHovered || calendarHovered || launcherHovered;
+        return capsuleHovered || wifiHovered || bluetoothHovered || launcherHovered;
     }
     readonly property bool activeWorkspaceHasFullscreen: globalHyprlandData.activeWorkspace ? !!globalHyprlandData.activeWorkspace.hasfullscreen : false
     readonly property var vmWindowClassNeedles: [
@@ -154,10 +149,6 @@ PanelWindow {
             const it = snItemAt(parseInt(type.slice(3), 10));
             return (it && it.color) ? it.color : "#ffffff";
         }
-        if (type === "timer")
-            return (timerLoader.item && timerLoader.item.finished) ? "#f38ba8" : "#ffffff";
-        if (type === "pomodoro")
-            return root.pomodoroIsOnBreak ? "#a6e3a1" : "#ffffff";
         return "#ffffff";
     }
 
@@ -166,11 +157,7 @@ PanelWindow {
             const it = snItemAt(parseInt(type.slice(3), 10));
             return (it && typeof it.progress === "number") ? it.progress : 0;
         }
-        if (type === "timer")
-            return timerLoader.item ? timerLoader.item.ringProgress : 0;
-        if (type === "pomodoro")
-            return pomodoroLoader.item ? pomodoroLoader.item.ringProgress : 0;
-        return stopwatchLoader.item ? stopwatchLoader.item.ringProgress : 0;
+        return 0;
     }
 
     function ringTimeFor(type) {
@@ -178,16 +165,9 @@ PanelWindow {
             const it = snItemAt(parseInt(type.slice(3), 10));
             return (it && it.time) ? it.time : "";
         }
-        if (type === "timer")
-            return timerLoader.item ? timerLoader.item.timeString : "";
-        if (type === "pomodoro")
-            return pomodoroLoader.item ? pomodoroLoader.item.timeString : "";
-        return stopwatchLoader.item ? stopwatchLoader.item.timeString : "";
+        return "";
     }
 
-    readonly property bool swActive: root.stopwatchMounted && stopwatchLoader.item && stopwatchLoader.item.isRunning
-    readonly property bool tmActive: root.timerMounted && timerLoader.item && (timerLoader.item.running || timerLoader.item.finished)
-    readonly property bool pmActive: pomodoroLoader.item && pomodoroLoader.item.active
     // Permanent left-to-right slot order (never reordered by urgent/dynamic filters)
     readonly property var fixedLiveTypeOrder: ["timer", "pomodoro", "stopwatch", "snooze", "alarm"]
     // When the lyrics layer runs out of ring slots (max 2), prefer timer & stopwatch over pomodoro
@@ -208,12 +188,6 @@ PanelWindow {
 
     readonly property var activeRingList: {
         const list = [];
-        if (tmActive)
-            list.push("timer");
-        if (swActive)
-            list.push("stopwatch");
-        if (pmActive)
-            list.push("pomodoro");
         for (let i = 0; i < snItems.length; i++) {
             if (snItems[i])
                 list.push("sn:" + i);
@@ -274,31 +248,34 @@ PanelWindow {
     property bool wifiConnectivityDetailMounted: false
     property bool bluetoothConnectivityDetailOpen: false
     property bool bluetoothConnectivityDetailMounted: false
-    property bool calendarOpen: false
-    property bool calendarMounted: false
     property bool aiPromptOpen: false
     property bool aiPromptMounted: false
     property string pendingAiPromptText: ""
     property bool appLauncherOpen: false
     property bool appLauncherMounted: false
-    property bool stopwatchMounted: false
-    property bool timerMounted: false
-    property bool pomodoroIsOnBreak: false
     property bool overviewWallpaperRefreshPending: false
     readonly property bool anyConnectivityDetailMounted: wifiConnectivityDetailMounted || bluetoothConnectivityDetailMounted
     readonly property real connectivityDetailWidth: 318
     readonly property real connectivityDetailHeight: 336
     readonly property real connectivityDetailGap: 16
     readonly property int connectivityDetailAnimationDuration: 360
-    readonly property real calendarPanelWidth: 320
-    readonly property real calendarPanelHeight: 348
-    readonly property int calendarAnimationDuration: 360
     readonly property string overviewWallpaperSource: overviewWallpaperCacheLoader.item ? overviewWallpaperCacheLoader.item.effectiveSource : UserConfig.wallpaperPath
 
-    function togglePomodoro() {
-        if (pomodoroLoader.item)
-            pomodoroLoader.item.toggle();
+    function callSideNotch(args) {
+        const cmd = [
+            "qs", "ipc", "-p",
+            Quickshell.env("HOME") + "/.config/quickshell/sidenotch/shell.qml",
+            "call", "sidenotch"
+        ].concat(args);
+        Quickshell.execDetached(cmd);
+    }
 
+    function openSideNotchFocus(mode) {
+        callSideNotch(["openFocus", String(mode)]);
+    }
+
+    function togglePomodoro() {
+        callSideNotch(["pomoToggle"]);
     }
 
 
@@ -329,10 +306,7 @@ PanelWindow {
     }
 
     function showTimer() {
-        if (islandContainer.islandState === "timer")
-            islandContainer.smartRestoreState();
-        else
-            islandContainer.showTimer();
+        openSideNotchFocus(0);
     }
 
     function swipeRight() {
@@ -362,6 +336,54 @@ PanelWindow {
             islandContainer.showLiveTimersCapsule();
         } else {
             islandContainer.showTimeCapsule();
+        }
+    }
+
+    property bool dndEnabled: false
+
+    FileView {
+        id: dndStateFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/notifcenter-dnd.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                if (parsed && typeof parsed.dnd === "boolean")
+                    root.dndEnabled = parsed.dnd;
+            } catch (e) {}
+        }
+    }
+
+    function toggleDnd() {
+        Quickshell.execDetached([
+            "qs", "ipc", "-p",
+            Quickshell.env("HOME") + "/.config/quickshell/notifcenter/shell.qml",
+            "call", "notifcenter", "toggleDnd"
+        ]);
+    }
+
+    IpcHandler {
+        target: "dynamic_island"
+        function setState(name: string): void {
+            if (!islandContainer) return;
+            if (name === "normal" || name === "collapse") islandContainer.smartRestoreState();
+            else if (name === "live_timers") islandContainer.showLiveTimersCapsule();
+            else if (name === "lyrics") islandContainer.showLyricsCapsule();
+            else if (name === "custom") islandContainer.showCustomCapsule();
+            else if (name === "expanded") islandContainer.islandState = "expanded";
+            else if (name === "control_center") islandContainer.islandState = "control_center";
+        }
+        function collapse(): void {
+            if (islandContainer) islandContainer.smartRestoreState();
+        }
+        function toggleVisibility(): void {
+            root.toggleIslandVisibility();
+        }
+        function toggleDnd(): void {
+            root.toggleDnd();
         }
     }
 
@@ -506,28 +528,6 @@ PanelWindow {
         setConnectivityDetailVisible("bluetooth", false);
     }
 
-    function setCalendarVisible(open) {
-        const nextOpen = !!open;
-        if (nextOpen) {
-            calendarCleanupTimer.stop();
-            calendarMounted = true;
-            calendarOpen = true;
-        } else {
-            if (!calendarMounted && !calendarOpen)
-                return ;
-
-            calendarOpen = false;
-            calendarCleanupTimer.restart();
-        }
-    }
-
-    function toggleCalendar() {
-        if (calendarOpen)
-            setCalendarVisible(false);
-        else
-            setCalendarVisible(true);
-    }
-
     function setAiPromptVisible(open, initialPrompt) {
         const nextOpen = !!open;
         if (nextOpen) {
@@ -563,7 +563,6 @@ PanelWindow {
         const nextOpen = !!open;
         if (nextOpen) {
             setAiPromptVisible(false);
-            setCalendarVisible(false);
             if (islandContainer && (islandContainer.islandState === "control_center" || islandContainer.islandState === "expanded"))
                 islandContainer.smartRestoreState();
             appLauncherCleanupTimer.stop();
@@ -591,7 +590,6 @@ PanelWindow {
 
         root.wifiConnectivityDetailOpen = false;
         root.bluetoothConnectivityDetailOpen = false;
-        root.setCalendarVisible(false);
         root.setAiPromptVisible(false);
         root.setAppLauncherVisible(false);
     }
@@ -712,9 +710,6 @@ PanelWindow {
 
         let height = Math.max(Math.ceil(topMargin + root.connectivityDetailHeight + 24), 0);
 
-        if (root.calendarMounted) {
-            height = Math.max(height, Math.ceil(topMargin + pillHeight + 8 + root.calendarPanelHeight + 8));
-        }
         if (root.aiPromptMounted) {
             height = Math.max(height, Math.ceil(topMargin + pillHeight + 8 + 340 + 8));
         }
@@ -729,7 +724,7 @@ PanelWindow {
     focusable: root.monitorFocused && (root.overviewVisible || root.connectivityPromptActive || root.aiPromptOpen || root.appLauncherOpen)
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: {
-        const needsKeys = root.monitorFocused && (root.overviewVisible || root.connectivityPromptActive || root.aiPromptOpen || root.appLauncherOpen || (islandContainer && islandContainer.islandState === "timer" && timerLoader.item && timerLoader.item.inputMode));
+        const needsKeys = root.monitorFocused && (root.overviewVisible || root.connectivityPromptActive || root.aiPromptOpen || root.appLauncherOpen);
         return needsKeys ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None;
     }
     WlrLayershell.onKeyboardFocusChanged: {
@@ -834,14 +829,6 @@ PanelWindow {
         interval: root.connectivityDetailAnimationDuration
         repeat: false
         onTriggered: root.bluetoothConnectivityDetailMounted = false
-    }
-
-    Timer {
-        id: calendarCleanupTimer
-
-        interval: root.calendarAnimationDuration
-        repeat: false
-        onTriggered: root.calendarMounted = false
     }
 
     Timer {
@@ -1484,7 +1471,7 @@ PanelWindow {
         }
 
         function showNotificationCapsule(appName, summary, body) {
-            if (root.overviewVisible || islandState === "control_center" || islandState === "expanded")
+            if (root.dndEnabled || root.overviewVisible || islandState === "control_center" || islandState === "expanded")
                 return ;
 
             const cleanedAppName = cleanNotificationText(appName);
@@ -1550,7 +1537,6 @@ PanelWindow {
             islandState = "expanded";
             mainCapsule.displayedWidth = mainCapsule.baseTargetWidth;
             expandedByPlayerAutoOpen = autoOpened;
-            root.setCalendarVisible(false);
             if (autoOpened)
                 restartAutoHideTimer();
             else
@@ -1563,7 +1549,6 @@ PanelWindow {
             clearTransientCapsule();
             islandState = "control_center";
             mainCapsule.displayedWidth = mainCapsule.baseTargetWidth;
-            root.setCalendarVisible(false);
             restartAutoHideTimer(10000);
         }
 
@@ -1581,7 +1566,6 @@ PanelWindow {
             clearTransientCapsule();
             islandState = "aiprompt";
             mainCapsule.displayedWidth = mainCapsule.baseTargetWidth;
-            root.setCalendarVisible(false);
             stopAutoHideTimer();
         }
 
@@ -1591,7 +1575,6 @@ PanelWindow {
             clearTransientCapsule();
             islandState = "clipboard";
             mainCapsule.displayedWidth = mainCapsule.baseTargetWidth;
-            root.setCalendarVisible(false);
             stopAutoHideTimer();
         }
 
@@ -1601,7 +1584,6 @@ PanelWindow {
             clearTransientCapsule();
             islandState = "volume_mixer";
             mainCapsule.displayedWidth = mainCapsule.baseTargetWidth;
-            root.setCalendarVisible(false);
             stopAutoHideTimer();
         }
 
@@ -1627,29 +1609,15 @@ PanelWindow {
         }
 
         function showStopwatch() {
-            root.stopwatchMounted = true;
-            clearTransientCapsule();
-            islandState = "stopwatch";
-            swipeTransitionProgress = 0;
-            autoHideTimer.interval = 10000;
-            autoHideTimer.restart();
+            root.openSideNotchFocus(1);
         }
 
         function showTimer() {
-            root.timerMounted = true;
-            clearTransientCapsule();
-            islandState = "timer";
-            swipeTransitionProgress = 0;
-            autoHideTimer.interval = 10000;
-            autoHideTimer.restart();
+            root.openSideNotchFocus(0);
         }
 
         function showPomodoro() {
-            clearTransientCapsule();
-            islandState = "pomodoro";
-            swipeTransitionProgress = 0;
-            autoHideTimer.interval = 10000;
-            autoHideTimer.restart();
+            root.openSideNotchFocus(2);
         }
 
         function showWorkspaceCapsule(wsId) {
@@ -1832,7 +1800,6 @@ PanelWindow {
                 const s = islandContainer.islandState;
                 if (s === "notification" || s === "split" || s === "long_capsule") {
                     islandContainer.smartRestoreState();
-                    root.setCalendarVisible(false);
                 }
             }
         }
@@ -2148,7 +2115,7 @@ PanelWindow {
                 property bool suppressNextClick: false
                 property bool preparedOverviewOnPress: false
                 // Delays primary-button single-click action by a short window so
-                // a double-click can intercept it and open the calendar instead.
+                // Single-click action waits briefly so a double-click can take priority.
                 property string _pendingClickKind: ""
                 // "primary" | "secondary" | ""
                 property var lastClickTime: 0
@@ -2184,6 +2151,14 @@ PanelWindow {
                         deltaX = wheel.pixelDelta.x;
                     else if (Math.abs(wheel.angleDelta.x) > 0)
                         deltaX = wheel.angleDelta.x / 3;
+                    if (Math.abs(deltaY) > 10 && Math.abs(deltaY) >= Math.abs(deltaX)) {
+                        if (deltaY > 0)
+                            root.openSideNotchFocus(1);
+                        else
+                            root.openSideNotchFocus(0);
+                        wheel.accepted = true;
+                        return ;
+                    }
                     if (Math.abs(deltaY) > 2 && Math.abs(deltaY) >= Math.abs(deltaX)) {
                         wheel.accepted = false;
                         return ;
@@ -2376,7 +2351,7 @@ PanelWindow {
                             }
                         } else {
                             // First click of potential double/triple click
-                            _pendingClickKind = "calendar";
+                            _pendingClickKind = "";
                             singleClickDelayTimer.restart();
                         }
                         return ;
@@ -2444,9 +2419,7 @@ PanelWindow {
                     onTriggered: {
                         const kind = capsuleMouseArea._pendingClickKind;
                         capsuleMouseArea._pendingClickKind = "";
-                        if (kind === "calendar") {
-                            root.toggleCalendar();
-                        } else if (kind === "primary") {
+                        if (kind === "primary") {
                             const blockingStates = ["stopwatch", "timer", "pomodoro", "aiprompt", "clipboard", "volume_mixer"];
                             if (blockingStates.indexOf(islandContainer.islandState) === -1)
                                 islandContainer.handleConfiguredClickAction(UserConfig.dynamicIslandPrimaryAction);
@@ -2575,6 +2548,7 @@ PanelWindow {
                 sourceComponent: Component {
                     SwipeLiveTimersLayer {
                         items: root.orderedLiveItems
+                        interactive: true
                         iconFontFamily: root.iconFontFamily
                         timeFontFamily: root.timeFontFamily
                         textPixelSize: UserConfig.bodyFontSize
@@ -2749,9 +2723,7 @@ PanelWindow {
 
                         }
                         onPomodoroToggle: function() {
-                            if (pomodoroLoader.item)
-                                pomodoroLoader.item.toggle();
-
+                            root.togglePomodoro();
                         }
                         onClipboardToggle: function() {
                             root.toggleClipboard();
@@ -2851,26 +2823,6 @@ PanelWindow {
 
             }
 
-            // ── Stopwatch layer (disabled; moved to sidenotch) ───────────────
-            Loader {
-                id: stopwatchLoader
-
-                anchors.fill: parent
-                active: false
-                asynchronous: false
-                visible: active && islandContainer.islandState === "stopwatch"
-
-                sourceComponent: Component {
-                    StopwatchLayer {
-                        textFontFamily: root.textFontFamily
-                        heroFontFamily: root.heroFontFamily
-                        showCondition: islandContainer.islandState === "stopwatch"
-                    }
-
-                }
-
-            }
-
             Loader {
                 id: dropzoneLayerLoader
 
@@ -2886,53 +2838,6 @@ PanelWindow {
                         iconFontFamily: root.iconFontFamily
                     }
                 }
-            }
-
-            // ── Timer layer (disabled; moved to sidenotch) ───────────────────
-            Loader {
-                id: timerLoader
-
-                anchors.fill: parent
-                active: false
-                asynchronous: false
-                visible: active && islandContainer.islandState === "timer"
-
-                sourceComponent: Component {
-                    TimerLayer {
-                        textFontFamily: root.textFontFamily
-                        heroFontFamily: root.heroFontFamily
-                        showCondition: islandContainer.islandState === "timer"
-                    }
-
-                }
-
-            }
-
-            // ── Pomodoro layer (disabled; moved to sidenotch) ────────────────
-            Loader {
-                id: pomodoroLoader
-
-                anchors.fill: parent
-                active: false
-                asynchronous: false
-                visible: active && islandContainer.islandState === "pomodoro"
-
-                sourceComponent: Component {
-                    PomodoroLayer {
-                        textFontFamily: root.textFontFamily
-                        heroFontFamily: root.heroFontFamily
-                        iconFontFamily: root.iconFontFamily
-                        showCondition: islandContainer.islandState === "pomodoro"
-                        onOnBreakChanged: root.pomodoroIsOnBreak = onBreak
-                        onActiveChanged: {
-                            if (active && islandContainer.islandState !== "pomodoro")
-                                islandContainer.showPomodoro();
-
-                        }
-                    }
-
-                }
-
             }
 
             PersistentTimerRing {
@@ -3140,81 +3045,6 @@ PanelWindow {
             }
         }
 
-        Connections {
-            target: root
-
-            function onCalendarOpenChanged() {
-                if (root.calendarOpen) {
-                    autoHideTimer.interval = 10000;
-                    autoHideTimer.restart();
-                }
-            }
-        }
-
-        // Liquid Mercury bridge for Calendar panel oozing straight down out of mainCapsule
-        MetaballBridge {
-            id: calendarMetaball
-            x: Math.round((root.width - root.calendarPanelWidth) / 2) - 36
-            y: mainCapsule.y + mainCapsule.height
-            width: root.calendarPanelWidth + 72
-            height: Math.max(1, root.height - y)
-            z: 2
-            edge: 0
-            gap: 10
-            open: root.calendarOpen
-            targetWidth: root.calendarPanelWidth
-            targetHeight: root.calendarPanelHeight
-            targetCenter: width * 0.5
-            anchorPos: width * 0.5
-            anchorHalfWidth: 46
-            cardRadius: 28
-            fillColor: Qt.rgba(
-                mainCapsule.themePanelBg.r,
-                mainCapsule.themePanelBg.g,
-                mainCapsule.themePanelBg.b,
-                Math.max(mainCapsule.themePanelBg.a, 0.72)
-            )
-            borderColor: mainCapsule.themeBorder
-            accentColor: mainCapsule.themeAccent
-            visible: root.calendarMounted || isVisible
-        }
-
-        FloatingPopupShell {
-            id: calendarShell
-
-            open: root.calendarOpen
-            mounted: root.calendarMounted
-            width: root.calendarPanelWidth
-            height: root.calendarPanelHeight
-            shownX: Math.round((root.width - width) / 2)
-            hiddenX: shownX
-            shownY: mainCapsule.y + mainCapsule.height + 10
-            hiddenY: shownY
-            scaleOriginX: width / 2
-            scaleOriginY: 0
-            openOvershoot: 0.25
-            z: 3
-
-            onContentLoaded: {
-                if (item) {
-                    item.userInteracted.connect(function() {
-                        autoHideTimer.interval = 10000;
-                        autoHideTimer.restart();
-                    });
-                }
-            }
-
-            sourceComponent: Component {
-                CalendarLayer {
-                    externalSurface: true
-                    textFontFamily: root.textFontFamily
-                    heroFontFamily: root.heroFontFamily
-                    iconFontFamily: root.iconFontFamily
-                    presentationProgress: calendarMetaball.contentOpacity
-                }
-            }
-        }
-
         FloatingPopupShell {
             id: aiPromptShell
 
@@ -3330,7 +3160,7 @@ PanelWindow {
                                 root.shellRootController.toggleTodo();
                             break;
                         case "__pomodoro__":
-                            if (pomodoroLoader.item) pomodoroLoader.item.toggle();
+                            root.togglePomodoro();
                             break;
                         case "__overview__":
                             root.openOverviewEverywhere();
@@ -3428,14 +3258,6 @@ PanelWindow {
             y: Math.floor(bluetoothConnectivityDetailShell.y)
             width: bluetoothConnectivityDetailShell.visible ? Math.ceil(bluetoothConnectivityDetailShell.width) : 0
             height: bluetoothConnectivityDetailShell.visible ? Math.ceil(bluetoothConnectivityDetailShell.height) : 0
-        }
-
-        Region {
-            intersection: Intersection.Combine
-            x: Math.floor(calendarShell.x)
-            y: Math.floor(calendarShell.y)
-            width: calendarShell.visible ? Math.ceil(calendarShell.width) : 0
-            height: calendarShell.visible ? Math.ceil(calendarShell.height) : 0
         }
 
         Region {

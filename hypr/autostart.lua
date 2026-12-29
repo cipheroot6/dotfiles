@@ -10,7 +10,7 @@ hl.on("hyprland.start", function()
     -- Replaced by transparent event-driven hot corners in quickshell/quickbar/shell.qml
     -- hl.exec_cmd("$HOME/.config/hypr/scripts/hot-corners.sh")
     hl.exec_cmd("$HOME/.config/hypr/scripts/vpn.sh connect")
-    hl.exec_cmd("/usr/bin/kdeconnectd")
+    hl.exec_cmd("systemctl --user start app-org.kde.kdeconnect.daemon@autostart.service || /usr/bin/kdeconnectd")
     hl.exec_cmd("sleep 3 && kdeconnect-indicator")
     hl.exec_cmd('quickshell -p "$HOME/.config/quickshell/quickbar/shell.qml"')
     hl.exec_cmd('QML2_IMPORT_PATH="$HOME/.config/quickshell/dynamic_island" quickshell -p "$HOME/.config/quickshell/dynamic_island/shell.qml"')

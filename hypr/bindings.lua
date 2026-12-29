@@ -36,9 +36,9 @@ hl.bind("SUPER + M",                  hl.dsp.exec_cmd("$HOME/.local/bin/spotify-
 -- Music control keybinds
 hl.bind("CTRL + ALT + right",         hl.dsp.exec_cmd("$HOME/.local/bin/playerctl next"), { locked = true })
 hl.bind("CTRL + ALT + left",          hl.dsp.exec_cmd("$HOME/.local/bin/playerctl previous"), { locked = true })
-hl.bind("CTRL + ALT + up",            hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +5%"), { locked = true, repeating = true })
-hl.bind("CTRL + ALT + down",          hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -5%"), { locked = true, repeating = true })
-hl.bind("CTRL + ALT + M",             hl.dsp.exec_cmd("pactl set-sink-mute @DEFAULT_SINK@ toggle"), { locked = true })
+hl.bind("CTRL + ALT + up",            hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/volume.sh up 5"), { locked = true, repeating = true })
+hl.bind("CTRL + ALT + down",          hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/volume.sh down 5"), { locked = true, repeating = true })
+hl.bind("CTRL + ALT + M",             hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/volume.sh mute"), { locked = true })
 hl.bind("CTRL + SPACE",               hl.dsp.exec_cmd("$HOME/.local/bin/playerctl play-pause"), { locked = true })
 hl.bind("SUPER + Z",                  hl.dsp.exec_cmd("$HOME/.local/bin/playerctl play-pause"), { locked = true })
 
@@ -73,9 +73,9 @@ hl.gesture({
             if step ~= 0 then
                 vol_acc = vol_acc - step
                 if step > 0 then
-                    hl.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ " .. step .. "%+")
+                    hl.exec_cmd("$HOME/.config/hypr/scripts/volume.sh up " .. step)
                 else
-                    hl.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ " .. (-step) .. "%-")
+                    hl.exec_cmd("$HOME/.config/hypr/scripts/volume.sh down " .. (-step))
                 end
             end
         end,
@@ -134,9 +134,9 @@ hl.gesture({
 })
 
 -- Media / hardware keys
-hl.bind("XF86AudioRaiseVolume",       hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +5%"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume",       hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -5%"), { locked = true, repeating = true })
-hl.bind("XF86AudioMute",              hl.dsp.exec_cmd("pactl set-sink-mute @DEFAULT_SINK@ toggle"), { locked = true, repeating = true })
+hl.bind("XF86AudioRaiseVolume",       hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/volume.sh up 5"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume",       hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/volume.sh down 5"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute",              hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/volume.sh mute"), { locked = true, repeating = true })
 hl.bind("XF86AudioMicMute",           hl.dsp.exec_cmd("pactl set-source-mute @DEFAULT_SOURCE@ toggle"), { locked = true, repeating = true })
 hl.bind("XF86AudioNext",              hl.dsp.exec_cmd("$HOME/.local/bin/playerctl next"), { locked = true })
 hl.bind("XF86AudioPrev",              hl.dsp.exec_cmd("$HOME/.local/bin/playerctl previous"), { locked = true })

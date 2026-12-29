@@ -397,6 +397,16 @@ void SysBackend::handleVolumeEvent() {
 }
 
 void SysBackend::fetchCurrentVolume() {
+    const QString script = QDir::homePath() + QStringLiteral("/.config/hypr/scripts/volume.sh");
+    if (QFileInfo::exists(script)) {
+        startTimedProcess(
+            m_volumeQueryProcess,
+            m_volumeQueryTimeoutTimer,
+            script,
+            QStringList() << QStringLiteral("get")
+        );
+        return;
+    }
     startTimedProcess(
         m_volumeQueryProcess,
         m_volumeQueryTimeoutTimer,

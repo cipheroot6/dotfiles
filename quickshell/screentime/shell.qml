@@ -50,6 +50,7 @@ ShellRoot {
     // Navigation & UI state
     property date activeDate: new Date()
     property string activeTab: "day" // "day" | "week" | "month"
+    property bool isBatteryMode: false
     property bool isSettingsView: false
     property string appPickerMode: "" // "" | "limit" | "exclude"
     property string pickerQuery: ""
@@ -406,10 +407,19 @@ ShellRoot {
         let todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
         let d;
         if (activeTab === "year") {
-            d = new Date(activeDate.getFullYear() + dir, activeDate.getMonth(), Math.min(activeDate.getDate(), 28));
+            let ty = activeDate.getFullYear() + dir;
+            let tm = activeDate.getMonth();
+            let lastDay = new Date(ty, tm + 1, 0).getDate();
+            d = new Date(ty, tm, Math.min(activeDate.getDate(), lastDay));
+            if (dir > 0 && ty === todayStart.getFullYear() && tm === todayStart.getMonth()) d = todayStart;
             if (d.getTime() > todayStart.getTime() && dir > 0) d = todayStart;
         } else if (activeTab === "month") {
-            d = new Date(activeDate.getFullYear(), activeDate.getMonth() + dir, Math.min(activeDate.getDate(), 28));
+            let base = new Date(activeDate.getFullYear(), activeDate.getMonth() + dir, 1);
+            let ty = base.getFullYear();
+            let tm = base.getMonth();
+            let lastDay = new Date(ty, tm + 1, 0).getDate();
+            d = new Date(ty, tm, Math.min(activeDate.getDate(), lastDay));
+            if (dir > 0 && ty === todayStart.getFullYear() && tm === todayStart.getMonth()) d = todayStart;
             if (d.getTime() > todayStart.getTime() && dir > 0) d = todayStart;
         } else {
             let delta = activeTab === "week" ? dir * 7 : dir;
@@ -1003,6 +1013,16 @@ ShellRoot {
             border.color: "#24e6eaf2"
             focus: true
 
+            Keys.onTabPressed: event => {
+                root.isSettingsView = false;
+                root.isBatteryMode = !root.isBatteryMode;
+                event.accepted = true;
+            }
+            Keys.onBacktabPressed: event => {
+                root.isSettingsView = false;
+                root.isBatteryMode = !root.isBatteryMode;
+                event.accepted = true;
+            }
             Keys.onEscapePressed: {
                 if (root.appPickerMode !== "") {
                     root.appPickerMode = "";
@@ -1044,6 +1064,42 @@ ShellRoot {
                         }
                     }
 
+                    // Screen Time / Battery mode switch
+                    Rectangle {
+                        visible: !root.isSettingsView
+                        height: 34; width: 78; radius: 10
+                        color: root.cMantle
+                        Row {
+                            anchors.fill: parent; anchors.margins: 3; spacing: 3
+                            Rectangle {
+                                width: 34; height: 28; radius: 8
+                                color: !root.isBatteryMode ? root.cAccent : "transparent"
+                                Text {
+                                    anchors.centerIn: parent; text: "󰔛"
+                                    color: !root.isBatteryMode ? root.cCrust : root.cSubtext
+                                    font.family: root.fontMain; font.pixelSize: 14
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.isBatteryMode = false
+                                }
+                            }
+                            Rectangle {
+                                width: 34; height: 28; radius: 8
+                                color: root.isBatteryMode ? root.cAccent : "transparent"
+                                Text {
+                                    anchors.centerIn: parent; text: "󱐋"
+                                    color: root.isBatteryMode ? root.cCrust : root.cSubtext
+                                    font.family: root.fontMain; font.pixelSize: 14
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.isBatteryMode = true
+                                }
+                            }
+                        }
+                    }
+
                     // Day / Week / Month / Year switch
                     Rectangle {
                         visible: !root.isSettingsView
@@ -1081,7 +1137,7 @@ ShellRoot {
                         visible: root.isSettingsView || root.selectedAppClass !== ""
                         Layout.maximumWidth: 200
                         elide: Text.ElideRight
-                        text: root.isSettingsView ? "Screen Time Settings" : root.selectedAppName
+                        text: root.isSettingsView ? (root.isBatteryMode ? "Battery Settings" : "Screen Time Settings") : root.selectedAppName
                         color: root.cText
                         font.family: root.fontMain; font.pixelSize: 14; font.weight: Font.Bold
                     }
@@ -1186,10 +1242,31 @@ ShellRoot {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
+                    // ═══════════════ BATTERY WELLBEING VIEW ═══════════════
+                    BatteryView {
+                        anchors.fill: parent
+                        visible: !root.isSettingsView && root.isBatteryMode
+                        active: visible
+                        activeTab: root.activeTab
+                        activeDate: root.activeDate
+                        cSurface0: root.cSurface0
+                        cSurface1: root.cSurface1
+                        cMantle: root.cMantle
+                        cCrust: root.cCrust
+                        cText: root.cText
+                        cSubtext: root.cSubtext
+                        cAccent: root.cAccent
+                        cDanger: root.cRed
+                        cSuccess: root.cGreen
+                        cInfo: root.cBlue
+                        cWarn: root.cPeach
+                        fontMain: root.fontMain
+                    }
+
                     // ═══════════════ DAY VIEW ═══════════════
                     ColumnLayout {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && root.activeTab === "day"
+                        visible: !root.isSettingsView && !root.isBatteryMode && root.activeTab === "day"
                         spacing: 10
 
                         // Stats row
@@ -1418,7 +1495,7 @@ ShellRoot {
                     // ═══════════════ WEEK VIEW (FIXED HEATMAP) ═══════════════
                     ColumnLayout {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && root.activeTab === "week"
+                        visible: !root.isSettingsView && !root.isBatteryMode && root.activeTab === "week"
                         spacing: 10
 
                         Rectangle {
@@ -1431,6 +1508,11 @@ ShellRoot {
                             property int hoverDay: -1
                             property int hoverHour: -1
 
+                            function dayLabelFor(idx) {
+                                const map = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
+                                const item = root.weekData[idx];
+                                return (item && item.day && map[item.day]) ? map[item.day] : (root.dayNamesFull[idx] || "");
+                            }
                             function cellVal(d, h) {
                                 let row = root.weekHeatmap[d];
                                 return (Array.isArray(row) && row[h]) ? Number(row[h]) : 0;
@@ -1463,7 +1545,7 @@ ShellRoot {
                                                     width: wkDayLabels.width
                                                     height: (wkDayLabels.height - weekHeatCard.gap * 6) / 7
                                                     verticalAlignment: Text.AlignVCenter
-                                                    text: root.dayNamesFull[index]
+                                                    text: weekHeatCard.dayLabelFor(index)
                                                     color: (isTarget || weekHeatCard.hoverDay === index) ? root.cText : root.cSubtext
                                                     font.family: root.fontMain; font.pixelSize: 10
                                                     font.weight: (isTarget || weekHeatCard.hoverDay === index) ? Font.Bold : Font.Normal
@@ -1525,7 +1607,7 @@ ShellRoot {
                                                     id: tipTxt; anchors.centerIn: parent
                                                     color: root.cText; font.family: root.fontMain; font.pixelSize: 10; font.weight: Font.DemiBold
                                                     text: parent.active
-                                                        ? (root.dayNamesFull[weekHeatCard.hoverDay] + "  " + root.formatHour(weekHeatCard.hoverHour) + " - " + root.formatHour(weekHeatCard.hoverHour + 1) + "  " + root.formatTime(parent.val)
+                                                        ? (weekHeatCard.dayLabelFor(weekHeatCard.hoverDay) + "  " + root.formatHour(weekHeatCard.hoverHour) + " - " + root.formatHour(weekHeatCard.hoverHour + 1) + "  " + root.formatTime(parent.val)
                                                             + (root.weekData[weekHeatCard.hoverDay] ? ("  ·  Day: " + root.formatTime(Number(root.weekData[weekHeatCard.hoverDay].total) || 0)) : ""))
                                                         : ""
                                                 }
@@ -1666,7 +1748,7 @@ ShellRoot {
                     // ═══════════════ MONTH VIEW ═══════════════
                     ColumnLayout {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && root.activeTab === "month"
+                        visible: !root.isSettingsView && !root.isBatteryMode && root.activeTab === "month"
                         spacing: 10
 
                         // 5 Monthly stat cards
@@ -1852,7 +1934,7 @@ ShellRoot {
                     // ═══════════════ YEAR VIEW ═══════════════
                     ColumnLayout {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && root.activeTab === "year"
+                        visible: !root.isSettingsView && !root.isBatteryMode && root.activeTab === "year"
                         spacing: 10
 
                         // 5 Yearly stat cards
@@ -2062,10 +2144,29 @@ ShellRoot {
                         }
                     }
 
+                    // ═══════════════ BATTERY SETTINGS VIEW ═══════════════
+                    BatterySettingsView {
+                        anchors.fill: parent
+                        visible: root.isSettingsView && root.isBatteryMode
+                        active: visible
+                        cSurface0: root.cSurface0
+                        cSurface1: root.cSurface1
+                        cMantle: root.cMantle
+                        cCrust: root.cCrust
+                        cText: root.cText
+                        cSubtext: root.cSubtext
+                        cAccent: root.cAccent
+                        cDanger: root.cRed
+                        cSuccess: root.cGreen
+                        cInfo: root.cBlue
+                        cWarn: root.cPeach
+                        fontMain: root.fontMain
+                    }
+
                     // ═══════════════ SETTINGS VIEW ═══════════════
                     Flickable {
                         anchors.fill: parent
-                        visible: root.isSettingsView
+                        visible: root.isSettingsView && !root.isBatteryMode
                         contentHeight: settingsCol.implicitHeight + 16
                         clip: true
 

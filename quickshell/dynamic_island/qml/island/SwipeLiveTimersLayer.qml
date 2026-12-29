@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import IslandBackend
 import "../core"
 
@@ -9,6 +10,7 @@ Item {
     id: root
 
     property var items: []
+    property bool interactive: false
     property string iconFontFamily: UserConfig.iconFontFamily
     property string timeFontFamily: UserConfig.timeFontFamily
     property int textPixelSize: 16
@@ -59,6 +61,59 @@ Item {
             return "󰒲";
         default:
             return "󰔛";
+        }
+    }
+
+    function callSideNotch(args) {
+        const cmd = [
+            "qs", "ipc", "-p",
+            Quickshell.env("HOME") + "/.config/quickshell/sidenotch/shell.qml",
+            "call", "sidenotch"
+        ].concat(args);
+        Quickshell.execDetached(cmd);
+    }
+
+    function toggleItem(type) {
+        switch (type) {
+        case "timer":
+            callSideNotch(["timerToggle"]);
+            break;
+        case "pomodoro":
+            callSideNotch(["pomoToggle"]);
+            break;
+        case "stopwatch":
+            callSideNotch(["swToggle"]);
+            break;
+        case "alarm":
+            callSideNotch(["openTab", "3"]);
+            break;
+        case "snooze":
+            callSideNotch(["openTab", "3"]);
+            break;
+        default:
+            callSideNotch(["toggle"]);
+            break;
+        }
+    }
+
+    function openItemInSideNotch(type) {
+        switch (type) {
+        case "timer":
+            callSideNotch(["openFocus", "0"]);
+            break;
+        case "stopwatch":
+            callSideNotch(["openFocus", "1"]);
+            break;
+        case "pomodoro":
+            callSideNotch(["openFocus", "2"]);
+            break;
+        case "alarm":
+        case "snooze":
+            callSideNotch(["openTab", "3"]);
+            break;
+        default:
+            callSideNotch(["toggle"]);
+            break;
         }
     }
 
@@ -146,6 +201,9 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
 
+                    readonly property string itemType: itemEntry.modelData ? String(itemEntry.modelData.type || "") : ""
+                    readonly property bool isRingingAlarm: itemType === "alarm" && itemEntry.isUrgent
+
                     SequentialAnimation on opacity {
                         running: itemEntry.isUrgent && root.showCondition
                         loops: Animation.Infinite
@@ -164,24 +222,82 @@ Item {
                         }
                     }
 
-                    Text {
+                    Item {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.iconForType(itemEntry.modelData ? itemEntry.modelData.type : "")
-                        color: itemEntry.itemColor
-                        font.family: root.iconFontFamily
-                        font.pixelSize: Math.max(12, root.textPixelSize - 1)
+                        width: innerBadgeRow.implicitWidth
+                        height: Math.max(20, innerBadgeRow.implicitHeight)
+
+                        Row {
+                            id: innerBadgeRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.iconForType(badgeContent.itemType)
+                                color: itemEntry.itemColor
+                                font.family: root.iconFontFamily
+                                font.pixelSize: Math.max(12, root.textPixelSize - 1)
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.formatItemTime(itemEntry.modelData)
+                                color: itemEntry.itemColor
+                                font.family: root.timeFontFamily
+                                font.pixelSize: root.textPixelSize + 1
+                                font.weight: Font.Bold
+                                font.letterSpacing: -0.2
+                                font.features: ({ "tnum": 1 })
+                                wrapMode: Text.NoWrap
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -3
+                            enabled: root.interactive && !badgeContent.isRingingAlarm
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: mouse => {
+                                if (mouse.button === Qt.RightButton)
+                                    root.openItemInSideNotch(badgeContent.itemType);
+                                else
+                                    root.toggleItem(badgeContent.itemType);
+                            }
+                        }
                     }
 
                     Text {
+                        visible: root.interactive && badgeContent.isRingingAlarm
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.formatItemTime(itemEntry.modelData)
-                        color: itemEntry.itemColor
-                        font.family: root.timeFontFamily
-                        font.pixelSize: root.textPixelSize + 1
-                        font.weight: Font.Bold
-                        font.letterSpacing: -0.2
-                        font.features: ({ "tnum": 1 })
-                        wrapMode: Text.NoWrap
+                        text: "󰒲"
+                        color: "#f9e2af"
+                        font.family: root.iconFontFamily
+                        font.pixelSize: Math.max(12, root.textPixelSize - 1)
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.callSideNotch(["alarmSnooze", "5"])
+                        }
+                    }
+
+                    Text {
+                        visible: root.interactive && badgeContent.isRingingAlarm
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "󰅖"
+                        color: "#f38ba8"
+                        font.family: root.iconFontFamily
+                        font.pixelSize: Math.max(12, root.textPixelSize - 1)
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.callSideNotch(["alarmDismiss"])
+                        }
                     }
                 }
             }

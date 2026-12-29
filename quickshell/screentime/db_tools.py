@@ -29,14 +29,21 @@ def main():
         if not cls or not new_name:
             print("Invalid rename arguments")
             sys.exit(1)
-        backup_db()
         restart_service("stop")
+        con = None
         try:
+            backup_db()
             con = sqlite3.connect(DB)
             cur = con.execute("UPDATE focus_log SET app_title = ? WHERE app_class = ?", (new_name, cls))
             con.commit()
             print(f"Renamed {cls} -> {new_name} ({cur.rowcount} rows)")
+        except Exception:
+            if con is not None:
+                con.rollback()
+            raise
         finally:
+            if con is not None:
+                con.close()
             restart_service("start")
 
     elif cmd == "merge" and len(sys.argv) >= 4:
@@ -45,9 +52,10 @@ def main():
         if not src or not dst or src == dst:
             print("Source and destination classes must differ")
             sys.exit(1)
-        backup_db()
         restart_service("stop")
+        con = None
         try:
+            backup_db()
             con = sqlite3.connect(DB)
             cur = con.cursor()
             cur.execute("BEGIN IMMEDIATE")
@@ -84,7 +92,13 @@ def main():
                 cur.execute(f"DELETE FROM {tbl} WHERE app_class = ?", (src,))
             con.commit()
             print(f"Merged {src} into {dst} ({dst_name})")
+        except Exception:
+            if con is not None:
+                con.rollback()
+            raise
         finally:
+            if con is not None:
+                con.close()
             restart_service("start")
     else:
         print("Unknown command")

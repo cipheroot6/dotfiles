@@ -122,7 +122,7 @@ Item {
             brightnessSnapshot.exec(["brightnessctl", "-m"]);
 
         if (currentVolume < 0 && !volumeSnapshot.running)
-            volumeSnapshot.exec(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]);
+            volumeSnapshot.exec([Quickshell.env("HOME") + "/.config/hypr/scripts/volume.sh", "get"]);
 
         if (usesSystemStatsModule && !systemStatsSnapshot.running)
             systemStatsSnapshot.exec(systemStatsSnapshot.command);
@@ -453,9 +453,30 @@ Item {
         }
     }
 
+    property string _lastEeOutputDevice: ""
+    property string _lastDefaultSink: ""
+
+    FileView {
+        id: eeOutputWatcher
+        path: Quickshell.env("HOME") + "/.config/easyeffects/db/easyeffectsrc"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            const raw = String(text() || "");
+            const m = raw.match(/^\s*outputDevice\s*=\s*(.+?)\s*$/m);
+            const dev = m ? m[1].trim() : "";
+            if (root._lastEeOutputDevice !== "" && dev !== "" && dev !== root._lastEeOutputDevice) {
+                root.btJustConnected = true;
+                btBlockVolTimer.restart();
+            }
+            root._lastEeOutputDevice = dev;
+        }
+    }
+
     Timer {
         id: btBlockVolTimer
-        interval: 2000
+        interval: 3500
         onTriggered: root.btJustConnected = false
     }
 
@@ -463,8 +484,11 @@ Item {
         id: volDebounce
         interval: 16
         onTriggered: {
-            if (root.btJustConnected)
+            if (root.btJustConnected) {
+                root._lastVolType = root._pendingVolType;
+                root._lastVolVal = root._pendingVolVal;
                 return;
+            }
 
             if (root._pendingVolType !== root._lastVolType || Math.abs(root._pendingVolVal - root._lastVolVal) > 0.001) {
                 root._lastVolType = root._pendingVolType;
@@ -490,6 +514,12 @@ Item {
         target: SysBackend
 
         function onVolumeChanged(volPercentage, muted) {
+            const curSink = String(SysBackend.defaultSinkName || "");
+            if (root._lastDefaultSink !== "" && curSink !== "" && curSink !== root._lastDefaultSink) {
+                root.btJustConnected = true;
+                btBlockVolTimer.restart();
+            }
+            root._lastDefaultSink = curSink;
             root._pendingVolType = muted ? "MUTE" : "VOL";
             root._pendingVolVal = volPercentage / 100;
             root.currentVolume = volPercentage / 100;

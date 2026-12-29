@@ -7,13 +7,13 @@ prev=""
 cava -p <(cat <<'CAVAEOF'
 [general]
 bars = 12
-framerate = 20
-sensitivity = 250
+framerate = 60
+sensitivity = 280
 
 [smoothing]
 monstercat = 0
-gravity = 200
-noise_reduction = 0.3
+gravity = 120
+noise_reduction = 0.20
 
 [output]
 method = raw

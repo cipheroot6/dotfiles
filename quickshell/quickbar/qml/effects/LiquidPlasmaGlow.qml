@@ -30,11 +30,11 @@ Item {
     property color infoColorB: "#e6eaf2" // silver-white text
     property color infoColorC: "#ffffff" // bright frosted core
 
-    // Timing (seconds)
-    property real normalDuration: 2.8
-    property real criticalDuration: 3.8
-    property real surgeDuration: 0.70
-    property real cooldownDuration: 1.15
+    // Timing (seconds) — slow, silky ripple
+    property real normalDuration: 3.4
+    property real criticalDuration: 4.0
+    property real surgeDuration: 2.6
+    property real cooldownDuration: 1.2
 
     // ── Live animation state ────────────────────────────────────────────────
     property bool active: false
@@ -57,6 +57,7 @@ Item {
     property real currentIntensity: 0.0
     property real currentWaveFront: 0.0
     property real currentWaveFade: 0.0
+    property real curMode: 0.0
 
     readonly property bool isVisible: active || currentIntensity > 0.002
 
@@ -87,10 +88,12 @@ Item {
         return                          { a: normalColorA,   b: normalColorB,   c: normalColorC,   urg: 0.0, baseDur: normalDuration };
     }
 
-    function triggerEvent(tone, ox, oy, durationScale) {
+    function triggerEvent(tone, ox, oy, durationScale, mode) {
         const cleanTone = (tone === "critical" || tone === "success" || tone === "info") ? tone : "normal";
         const pal = paletteForTone(cleanTone);
         const scale = (typeof durationScale === "number" && durationScale > 0.25) ? durationScale : 1.0;
+        const nextMode = (typeof mode === "number" && mode > 0.5) ? 1.0 : 0.0;
+        curMode = nextMode;
 
         const nextOx = (typeof ox === "number" && isFinite(ox)) ? Math.max(0, Math.min(width > 0 ? width : 9999, ox)) : originX;
         const nextOy = (typeof oy === "number" && isFinite(oy)) ? Math.max(0, Math.min(height > 0 ? height : 9999, oy)) : originY;
@@ -146,6 +149,7 @@ Item {
         currentWaveFront = 0.0;
         currentWaveFade = 0.0;
         activeTone = "normal";
+        curMode = 0.0;
     }
 
     FrameAnimation {
@@ -212,6 +216,7 @@ Item {
         property real waveFront: plasma.currentWaveFront
         property real waveFade: plasma.currentWaveFade
         property real urgency: plasma.urgencyBlend
+        property real mode: plasma.curMode
         property vector2d itemSize: Qt.vector2d(Math.max(1, width), Math.max(1, height))
         property vector2d originPx: Qt.vector2d(plasma.curOriginX, plasma.curOriginY)
         property vector4d innerFrame: Qt.vector4d(

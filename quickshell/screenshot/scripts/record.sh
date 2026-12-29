@@ -6,8 +6,35 @@ set -uo pipefail
 
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/screenrecord"
 STATE_FILE="$CACHE_DIR/active.state"
-mkdir -p "$CACHE_DIR"
+QS_STATE_DIR="$HOME/.local/state/quickshell"
+REC_JSON="$QS_STATE_DIR/recording-state.json"
+mkdir -p "$CACHE_DIR" "$QS_STATE_DIR"
 find "$CACHE_DIR" -name 'thumb-*.png' -mmin +1440 -delete 2>/dev/null || true
+
+write_rec_state() {
+    local active="$1"
+    local paused="$2"
+    local mode="${3:-record}"
+    local out_path="${4:-}"
+    local started_at="${5:-0}"
+    python3 -c '
+import json, os, sys, tempfile
+dst = sys.argv[1]
+payload = {
+    "active": sys.argv[2] == "true",
+    "paused": sys.argv[3] == "true",
+    "mode": sys.argv[4],
+    "outputPath": sys.argv[5],
+    "startedAt": int(sys.argv[6]) if sys.argv[6].isdigit() else 0,
+}
+d = os.path.dirname(dst)
+os.makedirs(d, exist_ok=True)
+fd, tmp = tempfile.mkstemp(dir=d, prefix=".rec-", suffix=".tmp")
+with os.fdopen(fd, "w") as f:
+    json.dump(payload, f)
+os.replace(tmp, dst)
+' "$REC_JSON" "$active" "$paused" "$mode" "$out_path" "$started_at" 2>/dev/null || true
+}
 
 unique_path() {
     local path="$1"
@@ -171,16 +198,24 @@ case "${1:-}" in
         sleep 0.25
 
         if kill -0 "$rec_pid" 2>/dev/null; then
+            started_at="$(date +%s)"
+            rec_mode="record"
+            [ "$replay_sec" -gt 0 ] 2>/dev/null && rec_mode="replay"
             cat >"$STATE_FILE" <<EOF
 OUT_FILE=$(printf '%q' "$out_file")
 FINAL_EXT=$(printf '%q' "$container")
 COPY_CLIP=$(printf '%q' "$copy_clip")
 REPLAY_SEC=$(printf '%q' "$replay_sec")
 FOLDER=$(printf '%q' "$folder")
+PAUSED=0
+STARTED_AT=$started_at
+MODE=$(printf '%q' "$rec_mode")
 EOF
+            write_rec_state true false "$rec_mode" "$out_file" "$started_at"
             pkill -SIGRTMIN+8 waybar 2>/dev/null || true
             exit 0
         else
+            write_rec_state false false "idle" "" 0
             pkill -SIGRTMIN+8 waybar 2>/dev/null || true
             notify-send -a "Screen Recorder" "Recording failed" "gpu-screen-recorder exited on startup"
             exit 1
@@ -188,7 +223,38 @@ EOF
         ;;
 
     pause)
+        if ! pgrep -f "^gpu-screen-recorder " >/dev/null 2>&1; then
+            rm -f "$STATE_FILE"
+            write_rec_state false false "idle" "" 0
+            exit 0
+        fi
         pkill -SIGUSR2 -f "^gpu-screen-recorder " 2>/dev/null || true
+        if [ -f "$STATE_FILE" ]; then
+            OUT_FILE=""
+            PAUSED=0
+            STARTED_AT=0
+            MODE="record"
+            # shellcheck disable=SC1090
+            source "$STATE_FILE"
+            if [ "${PAUSED:-0}" = "1" ]; then
+                PAUSED=0
+                paused_json="false"
+            else
+                PAUSED=1
+                paused_json="true"
+            fi
+            cat >"$STATE_FILE" <<EOF
+OUT_FILE=$(printf '%q' "${OUT_FILE:-}")
+FINAL_EXT=$(printf '%q' "${FINAL_EXT:-mp4}")
+COPY_CLIP=$(printf '%q' "${COPY_CLIP:-1}")
+REPLAY_SEC=$(printf '%q' "${REPLAY_SEC:-0}")
+FOLDER=$(printf '%q' "${FOLDER:-}")
+PAUSED=$PAUSED
+STARTED_AT=${STARTED_AT:-0}
+MODE=$(printf '%q' "${MODE:-record}")
+EOF
+            write_rec_state true "$paused_json" "${MODE:-record}" "${OUT_FILE:-}" "${STARTED_AT:-0}"
+        fi
         ;;
 
     save-replay)
@@ -204,6 +270,7 @@ EOF
                 sleep 0.2
             done
         fi
+        write_rec_state false false "idle" "" 0
         pkill -SIGRTMIN+8 waybar 2>/dev/null || true
 
         OUT_FILE=""
@@ -230,5 +297,15 @@ EOF
         else
             notify-send -a "Screen Recorder" "Recording stopped" "Saved in ~/Videos/Recordings"
         fi
+        ;;
+
+    status)
+        if pgrep -f "^gpu-screen-recorder " >/dev/null 2>&1; then
+            echo "active"
+            exit 0
+        fi
+        rm -f "$STATE_FILE"
+        write_rec_state false false "idle" "" 0
+        echo "idle"
         ;;
 esac

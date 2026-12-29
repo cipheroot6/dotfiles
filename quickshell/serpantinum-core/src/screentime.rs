@@ -279,11 +279,11 @@ pub fn known_apps(conn: &Connection) -> Vec<Json> {
 pub fn stats(conn: &Connection, target: Date, label: &str, app: Option<&str>, current: &str) -> Json {
     let f = Filter(app);
     let day = |d: Date| vec![d.iso()];
-    let monday = target.add(-(target.weekday() as i64));
-    let sunday = monday.add(6);
-    let week = vec![monday.iso(), sunday.iso()];
-    let (_, ms, ds) = monday.ymd();
-    let (_, me, de) = sunday.ymd();
+    let week_start = target.add(-6);
+    let week_end = target;
+    let week = vec![week_start.iso(), week_end.iso()];
+    let (_, ms, ds) = week_start.ymd();
+    let (_, me, de) = week_end.ymd();
     let week_range = format!("{} {ds} - {} {de}", MONTHS[ms as usize - 1], MONTHS[me as usize - 1]);
 
     let yesterday = f.sum(conn, "SELECT SUM(seconds) FROM focus_log WHERE log_date = ?", &day(target.add(-1)));
@@ -343,18 +343,18 @@ pub fn stats(conn: &Connection, target: Date, label: &str, app: Option<&str>, cu
     let week_map = per_day(&week);
     let week_data: Vec<Json> = (0..7)
         .map(|i| {
-            let d = monday.add(i).iso();
-            json!({"date": d, "day": WEEKDAYS[i as usize], "total": week_map.get(&d).copied().unwrap_or(0), "is_target": d == label})
+            let dt = week_start.add(i);
+            let d = dt.iso();
+            json!({"date": d, "day": WEEKDAYS[dt.weekday()], "total": week_map.get(&d).copied().unwrap_or(0), "is_target": d == label})
         })
         .collect();
 
-    let (y, m, _) = target.ymd();
-    let first = Date::from_ymd(y, m, 1);
-    let month_map = per_day(&[first.iso(), first.add(i64::from(target.month_length()) - 1).iso()]);
+    let m_start = target.add(-29);
+    let month_map = per_day(&[m_start.iso(), target.iso()]);
     let mut month_data: Vec<Json> =
-        (0..first.weekday()).map(|_| json!({"date": "", "total": -1, "is_target": false})).collect();
-    for i in 0..target.month_length() {
-        let d = first.add(i64::from(i)).iso();
+        (0..m_start.weekday()).map(|_| json!({"date": "", "total": -1, "is_target": false})).collect();
+    for i in 0..30 {
+        let d = m_start.add(i).iso();
         month_data.push(json!({"date": d, "total": month_map.get(&d).copied().unwrap_or(0), "is_target": d == label}));
     }
 
@@ -394,7 +394,10 @@ pub fn stats(conn: &Connection, target: Date, label: &str, app: Option<&str>, cu
         if let Some(d) = Date::parse(&date)
             && (0..=23).contains(&hour)
         {
-            heatmap[d.weekday()][hour as usize] += secs;
+            let offset = d.0 - week_start.0;
+            if (0..7).contains(&offset) {
+                heatmap[offset as usize][hour as usize] += secs;
+            }
         }
     }
 
@@ -431,7 +434,7 @@ pub fn stats(conn: &Connection, target: Date, label: &str, app: Option<&str>, cu
 pub fn peak(minutes: &[i64]) -> String {
     let (mut best, mut max) = (None, 0);
     let mut sum: i64 = minutes[..60].iter().sum();
-    for i in 0..1440 - 60 {
+    for i in 0..=1440 - 60 {
         if i > 0 {
             sum += minutes[i + 59] - minutes[i - 1];
         }
@@ -555,7 +558,8 @@ impl Tracker {
             if let Some(slot) = d["hourly"].get_mut(half) {
                 *slot = (slot.as_i64().unwrap_or(0) + seconds).into();
             }
-            if let Some(slot) = d["week_heatmap"].get_mut(at.date.weekday()).and_then(|h| h.get_mut(at.hour as usize)) {
+            // week_heatmap is a rolling 7-day window ending on `target` (= at.date), so today is always index 6
+            if let Some(slot) = d["week_heatmap"].get_mut(6).and_then(|h| h.get_mut(at.hour as usize)) {
                 *slot = (slot.as_i64().unwrap_or(0) + seconds).into();
             }
         }
@@ -787,6 +791,7 @@ mod tests {
         let hourly_sum: i64 = fresh["hourly"].as_array().unwrap().iter().filter_map(|v| v.as_i64()).sum();
         assert_eq!(hourly_sum, 6);
         assert_eq!(fresh["apps"], cached["apps"]);
+        assert_eq!(fresh["week_heatmap"][6], cached["week_heatmap"][6]);
         let filtered = stats(&tracker.conn, today, &today.iso(), Some("firefox"), "firefox");
         assert_eq!(filtered["total"], 1);
         assert_eq!(fresh["all_known_apps"].as_array().unwrap().len(), 2);

@@ -312,7 +312,9 @@ PanelWindow {
         width: dimLabel.implicitWidth + Theme.spacing * 2
         height: dimLabel.implicitHeight + Theme.spacing
         radius: Theme.radiusSmall
-        color: Qt.alpha(Theme.surface0Color, 0.9)
+        color: Qt.rgba(0.05, 0.06, 0.09, 0.85)
+        border.width: 1
+        border.color: Theme.surface2Color
 
         Text {
             id: dimLabel

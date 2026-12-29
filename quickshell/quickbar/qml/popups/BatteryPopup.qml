@@ -21,7 +21,7 @@ Item {
     readonly property color cOnAccent: "#10121a"
 
     implicitWidth: 480
-    implicitHeight: 288
+    implicitHeight: 356
     width: implicitWidth
     height: implicitHeight
 
@@ -52,6 +52,51 @@ Item {
         return icons[Math.max(0, Math.min(9, Math.floor(cap / 10)))];
     }
 
+    property real lastHourWh: 0
+    property real lastHourAvgW: 0
+    property int lastHourMins: 0
+    property var lastHourSpark: []
+    property string sharedProfileLabel: ""
+
+    FileView {
+        id: powerHistoryFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/power-history.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                if (parsed) {
+                    if (typeof parsed.wh === "number") root.lastHourWh = parsed.wh;
+                    if (typeof parsed.avgW === "number") root.lastHourAvgW = parsed.avgW;
+                    if (typeof parsed.mins === "number") root.lastHourMins = parsed.mins;
+                    if (Array.isArray(parsed.spark)) root.lastHourSpark = parsed.spark;
+                    if (root.active) sparkCanvas.requestPaint();
+                }
+            } catch (e) {}
+        }
+    }
+
+    FileView {
+        id: sharedPowerProfileFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/power-profile.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                if (parsed && typeof parsed.label === "string" && parsed.label.length > 0) {
+                    root.sharedProfileLabel = parsed.label.trim().toUpperCase();
+                    root.modeLabel = root.sharedProfileLabel;
+                }
+            } catch (e) {}
+        }
+    }
+
     Process {
         id: batInfoProc
         command: ["sh", "-c",
@@ -62,15 +107,17 @@ Item {
             "ac=${ac:-0}; " +
             "cyc=$(cat $B/cycle_count 2>/dev/null || echo '—'); " +
             "cur=$(cat $B/current_now 2>/dev/null || echo 0); " +
+            "cur=${cur#-}; " +
+            "cur=${cur:-0}; " +
             "volt=$(cat $B/voltage_now 2>/dev/null || echo 0); " +
             "cf=$(cat $B/charge_full 2>/dev/null || cat $B/energy_full 2>/dev/null || echo 0); " +
             "cfd=$(cat $B/charge_full_design 2>/dev/null || cat $B/energy_full_design 2>/dev/null || echo 0); " +
             "cn=$(cat $B/charge_now 2>/dev/null || cat $B/energy_now 2>/dev/null || echo 0); " +
-            "w=$(awk -v c=$cur -v v=$volt 'BEGIN{printf \"%.1fW\", (c*v)/1e12}'); " +
+            "w=$(awk -v c=$cur -v v=$volt 'BEGIN{if(c<0)c=-c; printf \"%.1fW\", (c*v)/1e12}'); " +
             "vw=$(awk -v v=$volt 'BEGIN{printf \"%.1fV\", v/1e6}'); " +
             "hp=$(awk -v f=$cf -v d=$cfd 'BEGIN{if(d>0) printf \"%d%%\", int((f/d)*100+0.5); else print \"—\"}'); " +
             "est='N/A'; " +
-            "if [ \"$cur\" -gt 10000 ]; then " +
+            "if [ \"$cur\" -gt 10000 ] 2>/dev/null; then " +
             "  if [ \"$st\" = Discharging ]; then est=$(awk -v n=$cn -v c=$cur 'BEGIN{h=n/c; printf \"%dh %dm\", int(h), int((h-int(h))*60)}'); " +
             "  elif [ \"$st\" = Charging ]; then est=$(awk -v f=$cf -v n=$cn -v c=$cur 'BEGIN{h=(f-n)/c; if(h<0)h=0; printf \"%dh %dm\", int(h), int((h-int(h))*60)}'); fi; " +
             "fi; " +
@@ -99,7 +146,7 @@ Item {
                     root.cap = parseInt(l[0], 10) || 0;
                     root.statusText = l[1].trim();
                     root.acOnline = l[2].trim() === "1";
-                    root.modeLabel = l[3].trim().toUpperCase();
+                    root.modeLabel = root.sharedProfileLabel !== "" ? root.sharedProfileLabel : l[3].trim().toUpperCase();
                     root.cycles = l[4].trim();
                     root.remaining = l[5].trim();
                     root.voltage = l[6].trim();
@@ -337,6 +384,104 @@ Item {
                             font.pixelSize: 8
                             font.bold: true
                             font.letterSpacing: 0.8
+                        }
+                    }
+                }
+            }
+
+            // ── LAST 1H USAGE: Exact Wh + sparkline ──
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 56
+                radius: 12
+                color: root.cCardBg
+                border.width: 1
+                border.color: root.cBorder
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 12
+
+                    Column {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 2
+
+                        Text {
+                            text: "LAST 1H USED" + (root.lastHourMins > 0 && root.lastHourMins < 55 ? " (" + root.lastHourMins + "m)" : "")
+                            color: root.cMuted
+                            font.family: root.barFont
+                            font.pixelSize: 8
+                            font.bold: true
+                            font.letterSpacing: 0.8
+                        }
+
+                        Row {
+                            spacing: 8
+                            Text {
+                                text: root.lastHourMins > 0 ? (root.lastHourWh.toFixed(2) + " Wh") : "—"
+                                color: root.cAccent
+                                font.family: root.barFont
+                                font.pixelSize: 15
+                                font.bold: true
+                            }
+                            Text {
+                                anchors.baseline: parent.children[0].baseline
+                                text: root.lastHourMins > 0 ? (root.lastHourAvgW.toFixed(1) + "W avg") : "collecting..."
+                                color: root.cMuted
+                                font.family: root.barFont
+                                font.pixelSize: 10
+                            }
+                        }
+                    }
+
+                    Canvas {
+                        id: sparkCanvas
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 34
+                        Layout.alignment: Qt.AlignVCenter
+                        onPaint: {
+                            const ctx = getContext("2d");
+                            ctx.clearRect(0, 0, width, height);
+                            const pts = root.lastHourSpark || [];
+                            if (pts.length < 2) return;
+                            let maxV = 1.0;
+                            for (let i = 0; i < pts.length; i++) {
+                                if (pts[i] > maxV) maxV = pts[i];
+                            }
+                            maxV = Math.max(maxV * 1.12, 5.0);
+                            const pad = 2;
+                            const gw = Math.max(1, width - pad * 2);
+                            const gh = Math.max(1, height - pad * 2);
+
+                            ctx.beginPath();
+                            for (let i = 0; i < pts.length; i++) {
+                                const x = pad + (i / (pts.length - 1)) * gw;
+                                const y = pad + gh - (pts[i] / maxV) * gh;
+                                if (i === 0) ctx.moveTo(x, y);
+                                else ctx.lineTo(x, y);
+                            }
+                            ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
+                            ctx.lineWidth = 1.5;
+                            ctx.lineJoin = "round";
+                            ctx.lineCap = "round";
+                            ctx.stroke();
+
+                            ctx.lineTo(pad + gw, pad + gh);
+                            ctx.lineTo(pad, pad + gh);
+                            ctx.closePath();
+                            ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+                            ctx.fill();
+                        }
+                        Connections {
+                            target: root
+                            function onActiveChanged() {
+                                if (root.active) sparkCanvas.requestPaint();
+                            }
+                            function onLastHourSparkChanged() {
+                                if (root.active) sparkCanvas.requestPaint();
+                            }
                         }
                     }
                 }

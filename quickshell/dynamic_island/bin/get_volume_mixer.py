@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
+import configparser
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 
 
 COMBINE_SINK_NAME = "multi_bt"
+EASYEFFECTS_SINK_NAME = "easyeffects_sink"
+EASYEFFECTS_RC = os.path.expanduser(
+    os.path.join(os.environ.get("XDG_CONFIG_HOME", "~/.config"), "easyeffects/db/easyeffectsrc")
+)
 PACTL_ENV = {**os.environ, "LC_ALL": "C"}
 VOLUME_RE = re.compile(r"/\s*(\d+)\s*%")
 
@@ -29,8 +36,64 @@ def get_default_sink():
         return ""
 
 
-def get_sinks():
-    default_sink = get_default_sink()
+def get_easyeffects_output_device():
+    if not os.path.exists(EASYEFFECTS_RC):
+        return ""
+    cfg = configparser.ConfigParser(interpolation=None)
+    cfg.optionxform = str
+    try:
+        cfg.read(EASYEFFECTS_RC, encoding="utf-8")
+        return cfg.get("StreamOutputs", "outputDevice", fallback="").strip()
+    except Exception:
+        return ""
+
+
+def set_easyeffects_output_device(sink_name):
+    os.makedirs(os.path.dirname(EASYEFFECTS_RC), exist_ok=True)
+    if shutil.which("kwriteconfig6"):
+        subprocess.run(
+            [
+                "kwriteconfig6",
+                "--file",
+                EASYEFFECTS_RC,
+                "--group",
+                "StreamOutputs",
+                "--key",
+                "useDefaultOutputDevice",
+                "false",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            [
+                "kwriteconfig6",
+                "--file",
+                EASYEFFECTS_RC,
+                "--group",
+                "StreamOutputs",
+                "--key",
+                "outputDevice",
+                sink_name,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+
+    cfg = configparser.ConfigParser(interpolation=None)
+    cfg.optionxform = str
+    if os.path.exists(EASYEFFECTS_RC):
+        cfg.read(EASYEFFECTS_RC, encoding="utf-8")
+    if not cfg.has_section("StreamOutputs"):
+        cfg.add_section("StreamOutputs")
+    cfg.set("StreamOutputs", "useDefaultOutputDevice", "false")
+    cfg.set("StreamOutputs", "outputDevice", sink_name)
+    with open(EASYEFFECTS_RC, "w", encoding="utf-8") as f:
+        cfg.write(f, space_around_delimiters=False)
+
+
+def _list_raw_sinks():
     try:
         output = run(["pactl", "list", "sinks"])
     except Exception:
@@ -55,9 +118,36 @@ def get_sinks():
 
     if cur and cur.get("name"):
         sinks.append(cur)
+    return sinks
+
+
+def has_easyeffects_sink(raw_sinks=None):
+    if raw_sinks is None:
+        raw_sinks = _list_raw_sinks()
+    return any(s.get("name") == EASYEFFECTS_SINK_NAME for s in raw_sinks)
+
+
+def get_sinks():
+    default_sink = get_default_sink()
+    sinks = _list_raw_sinks()
+    ee_active = has_easyeffects_sink(sinks)
+    visible_sinks = [s for s in sinks if s["name"] != EASYEFFECTS_SINK_NAME] if ee_active else sinks
+
+    active_sink_name = default_sink
+    if ee_active and default_sink == EASYEFFECTS_SINK_NAME:
+        ee_out = get_easyeffects_output_device()
+        visible_names = {s["name"] for s in visible_sinks}
+        if ee_out in visible_names:
+            active_sink_name = ee_out
+        else:
+            bt_names = [s["name"] for s in visible_sinks if s["name"].startswith("bluez_output.")]
+            if bt_names:
+                active_sink_name = bt_names[0]
+            elif visible_sinks:
+                active_sink_name = visible_sinks[0]["name"]
 
     result = []
-    for s in sinks:
+    for s in visible_sinks:
         name = s["name"]
         desc = s.get("description", name)
         if desc.startswith("Built-in Audio"):
@@ -69,7 +159,7 @@ def get_sinks():
         result.append({
             "name": name,
             "label": label,
-            "is_default": name == default_sink,
+            "is_default": name == active_sink_name,
             "is_bt": name.startswith("bluez_output."),
             "is_combine": name == COMBINE_SINK_NAME,
             "volume": s.get("volume", 100),
@@ -110,6 +200,8 @@ def get_sink_inputs():
 
 def move_all_inputs_to(sink_name):
     for app in get_sink_inputs():
+        if "easy effects" in app.get("name", "").lower():
+            continue
         subprocess.run(
             ["pactl", "move-sink-input", app["id"], sink_name],
             stdout=subprocess.DEVNULL,
@@ -132,11 +224,67 @@ def unload_combine_modules():
             )
 
 
+def _restart_easyeffects():
+    if not shutil.which("easyeffects"):
+        return
+    subprocess.run(
+        ["easyeffects", "--quit"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    for _ in range(20):
+        if not has_easyeffects_sink():
+            break
+        time.sleep(0.1)
+    subprocess.Popen(
+        ["easyeffects", "--service-mode", "--hide-window"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    for _ in range(40):
+        if has_easyeffects_sink():
+            return
+        time.sleep(0.1)
+
+
+def _route_output(sink_name):
+    if has_easyeffects_sink():
+        prev_out = get_easyeffects_output_device()
+        set_easyeffects_output_device(sink_name)
+        if prev_out != sink_name:
+            _restart_easyeffects()
+        subprocess.run(
+            ["pactl", "set-default-sink", EASYEFFECTS_SINK_NAME],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=PACTL_ENV,
+        )
+        move_all_inputs_to(EASYEFFECTS_SINK_NAME)
+    else:
+        subprocess.run(
+            ["pactl", "set-default-sink", sink_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=PACTL_ENV,
+        )
+        move_all_inputs_to(sink_name)
+
+
 def set_sink(sink_name):
+    if sink_name == EASYEFFECTS_SINK_NAME:
+        subprocess.run(
+            ["pactl", "set-default-sink", EASYEFFECTS_SINK_NAME],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=PACTL_ENV,
+        )
+        move_all_inputs_to(EASYEFFECTS_SINK_NAME)
+        return
     if sink_name != COMBINE_SINK_NAME:
         unload_combine_modules()
-    subprocess.run(["pactl", "set-default-sink", sink_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    move_all_inputs_to(sink_name)
+    _route_output(sink_name)
 
 
 def toggle_combine():
@@ -147,8 +295,7 @@ def toggle_combine():
         bt_sinks = [s["name"] for s in sinks if s["is_bt"]]
         fallback = bt_sinks[0] if bt_sinks else (sinks[0]["name"] if sinks else "")
         if fallback:
-            subprocess.run(["pactl", "set-default-sink", fallback], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            move_all_inputs_to(fallback)
+            _route_output(fallback)
     else:
         bt_sinks = [s["name"] for s in sinks if s["is_bt"]]
         if len(bt_sinks) >= 2:
@@ -166,8 +313,7 @@ def toggle_combine():
                 stderr=subprocess.DEVNULL,
                 env=PACTL_ENV,
             )
-            subprocess.run(["pactl", "set-default-sink", COMBINE_SINK_NAME], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=PACTL_ENV)
-            move_all_inputs_to(COMBINE_SINK_NAME)
+            _route_output(COMBINE_SINK_NAME)
 
 
 def main():

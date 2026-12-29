@@ -53,11 +53,45 @@ Item {
     property string bluetoothPendingSecretValue: ""
     readonly property var bluetoothPairingAgent: BluetoothPairingAgent
 
-    property string powerProfileName: "performance"
+    property string powerProfileName: ""
     property var powerProfileChoices: ["performance", "power-saver", "ultra-saver"]
+
+    FileView {
+        id: sharedPowerProfileFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/power-profile.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                if (parsed && typeof parsed.profile === "string" && parsed.profile.length > 0)
+                    controlCenter.powerProfileName = parsed.profile.trim().toLowerCase();
+            } catch (e) {}
+        }
+    }
     property bool nightLightActive: false
     property bool localScreenRecActive: false
-    readonly property bool isScreenRecording: SystemServices.screenRecordingActive || localScreenRecActive
+    property bool sharedScreenRecActive: false
+    readonly property bool isScreenRecording: SystemServices.screenRecordingActive || localScreenRecActive || sharedScreenRecActive
+
+    FileView {
+        id: sharedRecordingStateFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/recording-state.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                controlCenter.sharedScreenRecActive = Boolean(parsed && parsed.active);
+            } catch (e) {
+                controlCenter.sharedScreenRecActive = false;
+            }
+        }
+    }
     readonly property string nightLightShaderPath: decodeURIComponent(String(Qt.resolvedUrl("../../shaders/nightlight.glsl")).replace(/^file:\/\//, ""))
 
     readonly property var wifiNetworks: WifiController.networks
@@ -640,12 +674,32 @@ Item {
     function refreshSystemToggles() {
         powerProfileGetter.exec(["sh", "-c", "if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-saver.active\" ]; then echo ultra-saver; elif [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-perf.active\" ]; then echo performance; elif command -v powerprofilesctl >/dev/null 2>&1; then powerprofilesctl get; elif [ -r /sys/firmware/acpi/platform_profile ]; then cat /sys/firmware/acpi/platform_profile; fi"]);
         nightLightGetter.exec(["sh", "-c", "hyprctl getoption decoration:screen_shader 2>/dev/null | grep -q nightlight.glsl && echo on || echo off"]);
-        screenRecGetter.exec(["sh", "-c", "(pgrep -x wl-screenrec >/dev/null 2>&1 || pgrep -x wf-recorder >/dev/null 2>&1) && echo on || echo off"]);
+        screenRecGetter.exec(["sh", "-c", "(pgrep -f '^gpu-screen-recorder ' >/dev/null 2>&1 || pgrep -x wl-screenrec >/dev/null 2>&1 || pgrep -x wf-recorder >/dev/null 2>&1) && echo on || echo off"]);
+    }
+
+    function labelForPowerProfile(name) {
+        if (name === "performance") return "Performance";
+        if (name === "ultra-saver") return "Battery Saver";
+        return "Balanced";
+    }
+
+    function writeSharedPowerProfile(name) {
+        const clean = String(name || "power-saver").trim().toLowerCase();
+        const label = labelForPowerProfile(clean);
+        const payload = JSON.stringify({ profile: clean, label: label });
+        Quickshell.execDetached([
+            "sh", "-c",
+            "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1.tmp\" && mv -f \"$1.tmp\" \"$1\"",
+            "sh",
+            Quickshell.env("HOME") + "/.local/state/quickshell/power-profile.json",
+            payload
+        ]);
     }
 
     function setPowerProfile(next) {
         const acpiNext = next === "power-saver" ? "quiet" : next;
         powerProfileName = next;
+        writeSharedPowerProfile(next);
         if (next === "ultra-saver") {
             powerProfileSetter.exec(["sh", "-c",
                 "if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-perf.active\" ]; then ULTRA_PERF_GUI=1 \"$HOME/.local/bin/ultra-perf\" off >/dev/null 2>&1 || true; fi; " +
@@ -692,7 +746,11 @@ Item {
     function toggleScreenRecording() {
         if (isScreenRecording) {
             localScreenRecActive = false;
-            screenRecToggleProcess.exec(["sh", "-c", "pkill -INT wl-screenrec 2>/dev/null || true; pkill -INT wf-recorder 2>/dev/null || true; notify-send 'Screen Recording' 'Saved to ~/Videos/Recordings' 2>/dev/null || true"]);
+            sharedScreenRecActive = false;
+            screenRecToggleProcess.exec(["sh", "-c",
+                "if pgrep -f '^gpu-screen-recorder ' >/dev/null 2>&1; then \"$HOME/.config/quickshell/screenshot/scripts/record.sh\" stop; " +
+                "else pkill -INT wl-screenrec 2>/dev/null || true; pkill -INT wf-recorder 2>/dev/null || true; notify-send 'Screen Recording' 'Saved to ~/Videos/Recordings' 2>/dev/null || true; fi"
+            ]);
             return;
         }
         screenRecToggleProcess.exec(["sh", "-c",
@@ -711,8 +769,10 @@ Item {
             onStreamFinished: {
                 const raw = controlCenter.trimString(text).toLowerCase();
                 const val = (raw === "quiet" || raw === "cool" || raw === "low-power") ? "power-saver" : raw;
-                if (val.length > 0)
+                if (val.length > 0) {
                     controlCenter.powerProfileName = val;
+                    controlCenter.writeSharedPowerProfile(val);
+                }
             }
         }
     }

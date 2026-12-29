@@ -56,7 +56,7 @@ ShellRoot {
                 if (th.fontUi) root.barFont = th.fontUi;
 
                 if (root.prevThemeJson !== "" && raw !== root.prevThemeJson && root.plasmaEventsReady) {
-                    root.firePlasma("normal", "top", 1.05);
+                    // Theme reload: no flashy plasma burst
                 }
                 root.prevThemeJson = raw;
             } catch (e) {}
@@ -64,12 +64,12 @@ ShellRoot {
     }
 
     // Module state
-    property string activePanel: "" // "" | "mpris" | "weather" | "traffic" | "vpn" | "network" | "battery" | "phone" | "earbuds" | "mirror"
+    property string activePanel: "" // "" | "mpris" | "weather" | "traffic" | "vpn" | "network" | "battery" | "phone" | "earbuds" | "mirror" | "calendar"
     property bool panelShown: false
     property real popupAnchorX: 140
     property real rightPopupAnchorY: 600
     function isRightPanel(name) {
-        return name === "phone" || name === "earbuds" || name === "mirror";
+        return name === "phone" || name === "earbuds" || name === "mirror" || name === "calendar";
     }
     function runPhoneCmd(args, label) {
         root.runCmd(
@@ -221,7 +221,28 @@ ShellRoot {
     property int masterTick: 0
     property double _lastKdeHealMs: 0
 
-    readonly property bool showRec: privacyPreview ? true : (shellRecActive || pwRecActive)
+    property bool sharedRecActive: false
+    property bool sharedRecPaused: false
+    readonly property bool showRec: privacyPreview ? true : (shellRecActive || pwRecActive || sharedRecActive)
+
+    FileView {
+        id: sharedRecordingStateFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/recording-state.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                root.sharedRecActive = Boolean(parsed && parsed.active);
+                root.sharedRecPaused = Boolean(parsed && parsed.paused);
+            } catch (e) {
+                root.sharedRecActive = false;
+                root.sharedRecPaused = false;
+            }
+        }
+    }
     readonly property bool showMic: privacyPreview ? true : (shellMicActive || pwMicActive)
 
     function refreshPrivacyChecks() {
@@ -351,8 +372,10 @@ ShellRoot {
         case "privacy": return { x: Math.max(0, w - 16), y: 48 };
         case "earbuds": return { x: Math.max(0, w - 16), y: Math.max(0, h - 96) };
         case "phone":   return { x: Math.max(0, w - 16), y: Math.max(0, h - 135) };
-        case "top":     return { x: w * 0.5, y: 16 };
-        case "alarm":   return { x: Math.max(0, w - 16), y: h * 0.5 };
+        case "top":      return { x: w * 0.5, y: 16 };
+        case "pomodoro": return { x: w * 0.5, y: 16 };
+        case "timer":
+        case "alarm":    return { x: Math.max(0, w - 16), y: h * 0.5 };
         case "usb":     return { x: w * 0.5, y: Math.max(0, h - 6) };
         case "singularity": return { x: 16, y: Math.max(0, h - 66) };
         case "bell":
@@ -361,8 +384,15 @@ ShellRoot {
     }
 
     function firePlasma(tone, where, durationScale) {
+        if (isBatterySaver) return;
         const pt = plasmaOrigin(where);
-        plasmaGlow.triggerEvent(tone || "normal", pt.x, pt.y, typeof durationScale === "number" ? durationScale : 1.0);
+        const w = String(where || "");
+        const isAlertPulse = (w === "alarm" || w === "timer" || w === "pomodoro");
+        const baseScale = (typeof durationScale === "number" && durationScale > 0.25) ? durationScale : 1.0;
+        const scale = isAlertPulse
+            ? Math.max(baseScale, w === "pomodoro" ? 1.55 : 1.75)
+            : baseScale;
+        plasmaGlow.triggerEvent(tone || "normal", pt.x, pt.y, scale, isAlertPulse ? 1.0 : 0.0);
     }
 
     function triggerPlasmaGlow(urgencyLevel) {
@@ -400,24 +430,39 @@ ShellRoot {
         }
     }
 
-    // 1. Charger plugged/unplugged & battery thresholds
+    // 1. Charger plugged/unplugged & battery thresholds (critical low battery only)
     onAcPluggedChanged: {
-        if (!plasmaEventsReady) { prevAcPlugged = acPlugged; return; }
-        if (acPlugged && !prevAcPlugged) {
-            firePlasma("success", "battery", 0.95);
-        } else if (!acPlugged && prevAcPlugged) {
-            firePlasma("normal", "battery", 0.78);
-        }
         prevAcPlugged = acPlugged;
+    }
+
+    property int batLowThreshold: 20
+    property int batCritThreshold: 10
+    property bool batLowRippleEnabled: true
+
+    FileView {
+        id: batterySettingsFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/battery-settings.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const p = JSON.parse(String(text() || "").trim() || "{}");
+                if (typeof p.lowThreshold === "number") root.batLowThreshold = p.lowThreshold;
+                if (typeof p.critThreshold === "number") root.batCritThreshold = p.critThreshold;
+                if (typeof p.lowBatRipple === "boolean") root.batLowRippleEnabled = p.lowBatRipple;
+            } catch (e) {}
+        }
     }
 
     onBatCapChanged: {
         if (!plasmaEventsReady) { prevBatCap = batCap; return; }
         const discharging = !acPlugged || batStatus === "Discharging";
-        if (discharging && ((prevBatCap > 20 && batCap <= 20) || (prevBatCap > 10 && batCap <= 10))) {
+        const lowT = root.batLowThreshold;
+        const critT = root.batCritThreshold;
+        if (root.batLowRippleEnabled && discharging && ((prevBatCap > lowT && batCap <= lowT) || (prevBatCap > critT && batCap <= critT))) {
             firePlasma("critical", "battery", 1.0);
-        } else if (!discharging && prevBatCap < 100 && batCap >= 100) {
-            firePlasma("success", "battery", 1.0);
         }
         prevBatCap = batCap;
     }
@@ -468,16 +513,169 @@ ShellRoot {
         prevVpnActive = active;
     }
 
-    // 5. Track change (MPRIS)
-    onMprisTextChanged: {
-        if (!plasmaEventsReady) { prevMprisTrack = mprisText; return; }
-        if (mprisText !== "" && mprisText !== prevMprisTrack) {
-            firePlasma("normal", "mpris", 0.68);
+    readonly property bool mprisIsRemote: !!(activeMprisPlayer && (activeMprisPlayer.dbusName || "").includes("kdeconnect."))
+    // Rolling 1-hour exact power usage tracker (Wh) — piggybacks on existing 10s master poll
+    readonly property string powerHistoryPath: Quickshell.env("HOME") + "/.local/state/quickshell/power-history.json"
+    property var powerSamples: []
+    property real powerLastSaveMs: 0
+    property real powerLastSampleMs: 0
+    property bool powerHistoryLoaded: false
+    // Exact accumulators for battery.db so ZERO energy is lost between 30s flushes
+    property real pendingDbWh: 0
+    property real pendingDbBatWh: 0
+    property real pendingDbAcWh: 0
+    property int pendingDbSamples: 0
+    property real pendingDbWSum: 0
+    property real pendingDbWMax: 0
+
+    FileView {
+        id: powerHistorySeedFile
+        path: root.powerHistoryPath
+        preload: true
+        printErrors: false
+        onLoaded: {
+            if (root.powerHistoryLoaded) return;
+            root.powerHistoryLoaded = true;
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                const cutoff = Date.now() - 3600000;
+                if (parsed && Array.isArray(parsed.samples)) {
+                    root.powerSamples = parsed.samples.filter(s => s && typeof s.ts === "number" && s.ts >= cutoff && typeof s.w === "number" && s.w >= 0);
+                }
+            } catch (e) {}
         }
+        onLoadFailed: { root.powerHistoryLoaded = true; }
+    }
+
+    function recordPowerSample(watts) {
+        if (typeof watts !== "number" || isNaN(watts) || watts < 0 || watts > 250) return;
+        const now = Date.now();
+        const cutoff = now - 3600000;
+        let dtSec = root.powerLastSampleMs > 0 ? (now - root.powerLastSampleMs) / 1000.0 : 10.0;
+        if (dtSec <= 0.5) return;
+        // Cap gap so suspend/restart doesn't fabricate energy usage
+        if (dtSec > 60.0) dtSec = 10.0;
+        root.powerLastSampleMs = now;
+
+        const next = [];
+        for (let i = 0; i < root.powerSamples.length; i++) {
+            const s = root.powerSamples[i];
+            if (s && s.ts >= cutoff) next.push(s);
+        }
+        next.push({ ts: now, w: Math.round(watts * 100) / 100, dt: Math.round(dtSec * 10) / 10 });
+        root.powerSamples = next;
+
+        // Accumulate EVERY single 10s sample into exact pending DB batch (no lost energy!)
+        const sampleWh = watts * (dtSec / 3600.0);
+        const isOnBattery = root.powerSource === "battery" || (!root.acPlugged || root.batteryPowerStatus === "Discharging");
+        root.pendingDbWh += sampleWh;
+        if (isOnBattery) root.pendingDbBatWh += sampleWh;
+        else root.pendingDbAcWh += sampleWh;
+        root.pendingDbSamples += 1;
+        root.pendingDbWSum += watts;
+        if (watts > root.pendingDbWMax) root.pendingDbWMax = watts;
+
+        // Persist every ~30s (and immediately on first sample)
+        if (now - root.powerLastSaveMs < 30000 && next.length > 1) return;
+        root.powerLastSaveMs = now;
+
+        let wh = 0.0;
+        let totalSec = 0.0;
+        const spark = [];
+        const step = Math.max(1, Math.floor(next.length / 48));
+        for (let i = 0; i < next.length; i++) {
+            const dt = (typeof next[i].dt === "number" && next[i].dt > 0) ? next[i].dt : 10.0;
+            wh += next[i].w * (dt / 3600.0);
+            totalSec += dt;
+            if (i % step === 0 || i === next.length - 1) spark.push(next[i].w);
+        }
+        const avgW = totalSec > 0 ? wh / (totalSec / 3600.0) : watts;
+        const payload = JSON.stringify({
+            wh: Math.round(wh * 100) / 100,
+            avgW: Math.round(avgW * 100) / 100,
+            mins: Math.round(totalSec / 60.0),
+            updatedAt: now,
+            spark: spark,
+            samples: next
+        });
+        Quickshell.execDetached([
+            "sh", "-c",
+            "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1.tmp\" && mv -f \"$1.tmp\" \"$1\"",
+            "sh",
+            root.powerHistoryPath,
+            payload
+        ]);
+
+        // Flush exact accumulated batch into battery.db for Digital Wellbeing Battery view
+        if (root.pendingDbSamples > 0 && root.pendingDbWh > 0) {
+            const loggerPath = Quickshell.env("HOME") + "/.config/quickshell/screentime/battery_logger.py";
+            Quickshell.execDetached([
+                "python3", loggerPath, "--batch",
+                root.pendingDbWh.toFixed(6),
+                root.pendingDbBatWh.toFixed(6),
+                root.pendingDbAcWh.toFixed(6),
+                String(root.pendingDbSamples),
+                root.pendingDbWSum.toFixed(4),
+                root.pendingDbWMax.toFixed(4),
+                String(root.batCap || 0),
+                String(parseInt(root.batHealth, 10) || 0)
+            ]);
+            root.pendingDbWh = 0;
+            root.pendingDbBatWh = 0;
+            root.pendingDbAcWh = 0;
+            root.pendingDbSamples = 0;
+            root.pendingDbWSum = 0;
+            root.pendingDbWMax = 0;
+        }
+    }
+
+    property string powerProfileName: ""
+    readonly property bool isBatterySaver: powerProfileName === "ultra-saver"
+    onIsBatterySaverChanged: {
+        if (isBatterySaver) clearPlasmaGlow();
+    }
+
+    FileView {
+        id: sharedPowerProfileFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/power-profile.json"
+        watchChanges: true
+        preload: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                if (parsed && typeof parsed.profile === "string" && parsed.profile.length > 0)
+                    root.powerProfileName = parsed.profile.trim().toLowerCase();
+            } catch (e) {}
+        }
+    }
+    property real remoteBpm: 0
+    property string lastBpmKey: ""
+
+    function maybeFetchRemoteBpm() {
+        if (!mprisIsRemote || mprisText === "" || isBatterySaver) return;
+        const key = mprisArtist + "::" + mprisText;
+        if (key === lastBpmKey) return;
+        lastBpmKey = key;
+        remoteBpm = 0;
+        if (bpmProc.running) bpmProc.running = false;
+        bpmProc.command = ["python3", root.wbDir + "/fetch_bpm.py", root.mprisArtist, root.mprisText];
+        bpmProc.running = true;
+    }
+
+    onMprisIsRemoteChanged: {
+        if (mprisIsRemote) maybeFetchRemoteBpm();
+        else lastBpmKey = "";
+    }
+
+    // 5. Track change (MPRIS — no plasma glow, handled by wave border)
+    onMprisTextChanged: {
+        if (mprisIsRemote && mprisText !== "") maybeFetchRemoteBpm();
         prevMprisTrack = mprisText;
     }
 
-    // 6. Phone connected / low phone battery (KDE Connect)
+    // 6. Phone connected / low phone battery (KDE Connect — low battery only)
     onPhoneBatTextChanged: {
         const connected = phoneBatText !== "";
         const pct = parsePhonePct(phoneBatText);
@@ -489,9 +687,7 @@ ShellRoot {
             prevPhonePct = pct;
             return;
         }
-        if (connected && !prevPhoneConnected) {
-            firePlasma("info", "phone", 0.88);
-        } else if (connected && pct >= 0 && prevPhonePct > 15 && pct <= 15) {
+        if (connected && pct >= 0 && prevPhonePct > 15 && pct <= 15) {
             firePlasma("critical", "phone", 1.0);
         }
         prevPhoneConnected = connected;
@@ -641,6 +837,10 @@ ShellRoot {
             "  echo \"bat $bw ${st:-Unknown} ${ac:-0}\"; break; " +
             "done; " +
             "awk '{print \"proc\", $4}' /proc/loadavg; " +
+            "if [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-saver.active\" ]; then echo \"pwr ultra-saver\"; " +
+            "elif [ -f \"${XDG_RUNTIME_DIR:-/tmp}/ultra-perf.active\" ]; then echo \"pwr performance\"; " +
+            "elif command -v powerprofilesctl >/dev/null 2>&1; then echo \"pwr $(powerprofilesctl get 2>/dev/null)\"; " +
+            "elif [ -r /sys/firmware/acpi/platform_profile ]; then echo \"pwr $(cat /sys/firmware/acpi/platform_profile 2>/dev/null)\"; fi; " +
             "cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq 2>/dev/null | awk '{s+=$1; c++} END{if(c>0) printf \"freq %.2f\\n\", s/c/1000000; else exit 1}' || awk '/cpu MHz/{s+=$4; c++} END{if(c>0) printf \"freq %.2f\\n\", s/c/1000}' /proc/cpuinfo" +
             "); " +
             "printf '%s\\n' \"$out\"; " +
@@ -746,6 +946,8 @@ ShellRoot {
                         root.batteryWatts = isNaN(bw) ? -1 : bw;
                         root.acPlugged = p[p.length - 1] === "1";
                         root.batteryPowerStatus = p.slice(2, p.length - 1).join(" ");
+                    } else if (p[0] === "pwr" && p.length >= 2) {
+                        root.powerProfileName = p[1].toLowerCase();
                     } else if (p[0] === "neticon" && p.length >= 2) {
                         root.netIcon = p[1];
                     } else if (p[0] === "vpn") {
@@ -756,6 +958,14 @@ ShellRoot {
                         root.phoneMirrorTooltip = root.parseJsonTooltip(rawM);
                     } else if (p[0] === "priv" && p.length >= 7 && !root.privacyPreview) {
                         root.shellRecActive = p[1] === "1";
+                        if (!root.shellRecActive && root.sharedRecActive) {
+                            root.sharedRecActive = false;
+                            root.sharedRecPaused = false;
+                            Quickshell.execDetached([
+                                Quickshell.env("HOME") + "/.config/quickshell/screenshot/scripts/record.sh",
+                                "status"
+                            ]);
+                        }
                         root.shellMicActive = p[2] === "1";
                         root.remoteActive = p[4] === "1";
                         root.clipActive = p[6] === "1";
@@ -776,6 +986,9 @@ ShellRoot {
                     root.powerWatts = root.batteryWatts.toFixed(1) + "W";
                     root.powerSource = "battery";
                 }
+                const onAcIdle = root.acPlugged && (root.batteryPowerStatus === "Not charging" || root.batteryPowerStatus === "Full");
+                if (root.systemWatts >= 0 && !(onAcIdle && root.powerSource !== "psys"))
+                    root.recordPowerSample(root.systemWatts);
             }
         }
     }
@@ -1117,6 +1330,7 @@ ShellRoot {
             else if (name === "network") root.togglePanel("network", netItem);
             else if (name === "traffic") root.togglePanel("traffic", trafficItem);
             else if (name === "vpn") root.togglePanel("vpn", vpnItem);
+            else if (name === "calendar") root.togglePanel("calendar", clockCol);
         }
         function closePanel(): void {
             root.closePanel();
@@ -1180,16 +1394,28 @@ ShellRoot {
         }
     }
 
-    // Streaming: cava visualizer (only runs while music is playing)
+    // Streaming: cava visualizer (only runs while local music is playing and not on battery saver)
     Process {
         id: cavaProc
         command: [root.wbDir + "/cava.sh"]
-        running: root.mprisText !== ""
+        running: root.mprisText !== "" && !root.mprisIsRemote && !root.isBatterySaver
         stdout: SplitParser {
             onRead: (line) => {
                 const s = String(line || "").trim();
                 if (s !== "" && s !== root.cavaText)
                     root.cavaText = s;
+            }
+        }
+    }
+
+    // One-shot BPM lookup for remote phone playback (cached in ~/.cache/quickshell/bpm-cache.json)
+    Process {
+        id: bpmProc
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
+                const val = parseInt(String(text || "").trim(), 10);
+                root.remoteBpm = (!isNaN(val) && val >= 40 && val <= 240) ? val : 0;
             }
         }
     }
@@ -1328,6 +1554,49 @@ ShellRoot {
         }
     }
 
+    // ── Single unified seamless frame background (1 blur surface, 0 seams!) ──
+    PanelWindow {
+        id: frameBgWin
+        visible: root.railsReady
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+        color: "transparent"
+        mask: Region {}
+
+        WlrLayershell.layer: WlrLayer.Bottom
+        WlrLayershell.namespace: "quickshell:quickbar"
+        WlrLayershell.exclusiveZone: -1
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        ShaderEffect {
+            anchors.fill: parent
+            property real time: audioWave.clock
+            property real intensity: audioWave.curIntensity
+            property real bass: audioWave.curBass
+            property real mid: audioWave.curMid
+            property real treble: audioWave.curTreble
+            property real energy: audioWave.curEnergy
+            property real beat: audioWave.curBeat
+            property real fillAlpha: root.cPillBg.a
+            property vector2d itemSize: Qt.vector2d(Math.max(1, width), Math.max(1, height))
+            property vector4d innerFrame: {
+                const sideW = 32.0;
+                const topH = 32.0;
+                const botH = 10.0;
+                const halfW = Math.max(1, (width - 2.0 * sideW) * 0.5);
+                const halfH = Math.max(1, (height - topH - botH) * 0.5);
+                return Qt.vector4d(sideW + halfW, topH + halfH, halfW, halfH);
+            }
+            property vector4d frameParams: Qt.vector4d(16.0, 32.0, 10.0, 32.0)
+            property vector3d fillRgb: Qt.vector3d(root.cPillBg.r, root.cPillBg.g, root.cPillBg.b)
+            fragmentShader: Qt.resolvedUrl("shaders/audio_wave_border.frag.qsb")
+        }
+    }
+
     PanelWindow {
         id: bar
         anchors {
@@ -1339,7 +1608,7 @@ ShellRoot {
         color: "transparent"
 
         WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.namespace: "quickshell:quickbar"
+        WlrLayershell.namespace: "quickshell:quickbar-ui"
         WlrLayershell.exclusiveZone: 32
 
         // Only sampled while the resources card is open (0% idle CPU / 0 wakeups when closed)
@@ -1364,73 +1633,9 @@ ShellRoot {
             }
         }
 
-        // Seamless frame corner rounding: concave inner fillets below top bar
-        PanelWindow {
-            id: leftCornerWin
-            anchors { left: true; top: true }
-            margins { left: 32; top: 32 }
-            implicitWidth: 16
-            implicitHeight: 16
-            color: "transparent"
-            WlrLayershell.layer: WlrLayer.Top
-            WlrLayershell.namespace: "quickshell:quickbar"
-            WlrLayershell.exclusiveZone: -1
-
-            Canvas {
-                id: topLeftCornerCanvas
-                anchors.fill: parent
-                property color fillCol: root.cPillBg
-                onFillColChanged: requestPaint()
-                onPaint: {
-                    const ctx = getContext("2d");
-                    ctx.clearRect(0, 0, width, height);
-                    ctx.beginPath();
-                    ctx.moveTo(0, 0);
-                    ctx.lineTo(16, 0);
-                    ctx.arc(16, 16, 16, -Math.PI / 2, Math.PI, true);
-                    ctx.closePath();
-                    ctx.fillStyle = fillCol;
-                    ctx.fill();
-                }
-                Component.onCompleted: requestPaint()
-            }
-        }
-
-        PanelWindow {
-            id: rightCornerWin
-            anchors { right: true; top: true }
-            margins { right: 32; top: 32 }
-            implicitWidth: 16
-            implicitHeight: 16
-            color: "transparent"
-            WlrLayershell.layer: WlrLayer.Top
-            WlrLayershell.namespace: "quickshell:quickbar"
-            WlrLayershell.exclusiveZone: -1
-
-            Canvas {
-                id: topRightCornerCanvas
-                anchors.fill: parent
-                property color fillCol: root.cPillBg
-                onFillColChanged: requestPaint()
-                onPaint: {
-                    const ctx = getContext("2d");
-                    ctx.clearRect(0, 0, width, height);
-                    ctx.beginPath();
-                    ctx.moveTo(16, 0);
-                    ctx.lineTo(0, 0);
-                    ctx.arc(0, 16, 16, -Math.PI / 2, 0, false);
-                    ctx.closePath();
-                    ctx.fillStyle = fillCol;
-                    ctx.fill();
-                }
-                Component.onCompleted: requestPaint()
-            }
-        }
-
-        // Continuous seamless top stripe (joins left & right rails at corners)
-        Rectangle {
+        // Transparent icon container (background + corners live in unified frameBgWin)
+        Item {
             anchors.fill: parent
-            color: root.cPillBg
         }
 
         // Left items directly inside topBar (flush to left edge, never behind bar)
@@ -1492,22 +1697,6 @@ ShellRoot {
                     anchors.margins: -4
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.togglePanel("weather", weatherPill)
-                }
-            }
-
-            // Cava (hidden when music is not playing)
-            Item {
-                visible: root.mprisText !== "" && root.cavaText !== ""
-                height: 24
-                width: cavaLabel.implicitWidth
-
-                Text {
-                    id: cavaLabel
-                    anchors.centerIn: parent
-                    text: root.cavaText
-                    color: root.cText
-                    font.pixelSize: root.barTextSize
-                    font.family: root.barFont
                 }
             }
         }
@@ -1915,10 +2104,10 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "quickshell:quickbar-right-popup"
         WlrLayershell.exclusiveZone: -1
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: (root.activePanel === "calendar" && calendarPopupCard.needsKeyboard) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-        readonly property real activeCardWidth: rightPanelCard.cardWidth
-        readonly property real activeCardHeight: rightPanelCard.implicitHeight
+        readonly property real activeCardWidth: root.activePanel === "calendar" ? calendarPopupCard.width : rightPanelCard.cardWidth
+        readonly property real activeCardHeight: root.activePanel === "calendar" ? calendarPopupCard.height : rightPanelCard.implicitHeight
         readonly property real activeCardCenterY: {
             const winH = rightPopupWin.height > 100 ? rightPopupWin.height : rightRail.height;
             const minCY = 12 + activeCardHeight / 2;
@@ -1960,9 +2149,30 @@ ShellRoot {
             }
         }
 
+        // Calendar popup oozing leftward from the right rail clock module
+        CalendarPopup {
+            id: calendarPopupCard
+            visible: root.activePanel === "calendar"
+            active: root.activePanel === "calendar" && root.panelShown
+            externalSurface: true
+            barFont: root.barFont
+            x: rightMetaball.contentX + rightMetaball.contentOffsetX
+            y: rightMetaball.contentY
+            transformOrigin: Item.Right
+            scale: rightMetaball.contentScale
+            opacity: rightMetaball.contentOpacity
+
+            // Absorb clicks inside the popup so they don't dismiss it
+            MouseArea {
+                anchors.fill: parent
+                z: -1
+                onClicked: {}
+            }
+        }
+
         Rectangle {
             id: rightPanelCard
-            visible: root.isRightPanel(root.activePanel) || rightMetaball.isVisible
+            visible: (root.isRightPanel(root.activePanel) && root.activePanel !== "calendar") || (rightMetaball.isVisible && root.activePanel !== "calendar")
             readonly property real cardWidth: root.activePanel === "phone" ? 304 : 280
             width: cardWidth
             implicitHeight: rightPanelCol.implicitHeight + 28
@@ -2309,12 +2519,11 @@ ShellRoot {
         color: "transparent"
 
         WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.namespace: "quickshell:quickbar"
+        WlrLayershell.namespace: "quickshell:quickbar-ui"
         WlrLayershell.exclusiveZone: 32
 
-        Rectangle {
+        Item {
             anchors.fill: parent
-            color: root.cPillBg
 
             // Sleek Arch Linux emblem at top of leftRail (left-click locks session)
             Item {
@@ -2620,7 +2829,7 @@ ShellRoot {
         color: "transparent"
 
         WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.namespace: "quickshell:quickbar"
+        WlrLayershell.namespace: "quickshell:quickbar-ui"
         WlrLayershell.exclusiveZone: 32
 
         SystemClock {
@@ -2634,9 +2843,8 @@ ShellRoot {
         readonly property string hourText: String(nowDate.getHours() % 12 || 12)
         readonly property string minText: String(nowDate.getMinutes()).padStart(2, "0")
 
-        Rectangle {
+        Item {
             anchors.fill: parent
-            color: root.cPillBg
 
             // Top-right vertical privacy indicators: screen capture, mic, camera, remote, input, clipboard
             Column {
@@ -2663,9 +2871,9 @@ ShellRoot {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: mouse => {
                             if (mouse.button === Qt.RightButton) {
-                                root.runCmd("$HOME/.config/quickshell/screenshot/record.sh pause");
+                                root.runCmd("$HOME/.config/quickshell/screenshot/scripts/record.sh pause");
                             } else {
-                                root.runCmd("if pgrep -f '^gpu-screen-recorder ' >/dev/null 2>&1; then $HOME/.config/quickshell/screenshot/record.sh stop; else pkill -INT -x wl-screenrec; pkill -INT -x wf-recorder; pkill -INT -x kooha; pkill -INT -f '(^|/)[s]implescreenrecorder( |$)'; fi");
+                                root.runCmd("if pgrep -f '^gpu-screen-recorder ' >/dev/null 2>&1; then $HOME/.config/quickshell/screenshot/scripts/record.sh stop; else pkill -INT -x wl-screenrec; pkill -INT -x wf-recorder; pkill -INT -x kooha; pkill -INT -f '(^|/)[s]implescreenrecorder( |$)'; fi");
                             }
                         }
                     }
@@ -2723,6 +2931,7 @@ ShellRoot {
             }
 
             Column {
+                id: clockCol
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: -15
                 spacing: 0
@@ -2777,6 +2986,15 @@ ShellRoot {
                     font.weight: Font.Bold
                     font.family: root.barFont
                 }
+            }
+
+            MouseArea {
+                id: clockMouse
+                anchors.fill: clockCol
+                anchors.margins: -4
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.togglePanel("calendar", clockCol)
             }
 
             // Bottom-right vertical stack: bluetooth/earbuds, phone battery, phone storage, mirror
@@ -3703,71 +3921,6 @@ ShellRoot {
         }
     }
 
-    // ── Bottom 10px strip + concave corner fillets to complete the rounded loop ──
-    PanelWindow {
-        id: bottomLeftCornerWin
-        visible: root.railsReady
-        anchors { left: true; bottom: true }
-        margins { left: 32; bottom: 10 }
-        implicitWidth: 16
-        implicitHeight: 16
-        color: "transparent"
-        WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.namespace: "quickshell:quickbar"
-        WlrLayershell.exclusiveZone: -1
-
-        Canvas {
-            id: bottomLeftCornerCanvas
-            anchors.fill: parent
-            property color fillCol: root.cPillBg
-            onFillColChanged: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.clearRect(0, 0, width, height);
-                ctx.beginPath();
-                ctx.moveTo(0, 16);
-                ctx.lineTo(16, 16);
-                ctx.arc(16, 0, 16, Math.PI / 2, Math.PI, false);
-                ctx.closePath();
-                ctx.fillStyle = fillCol;
-                ctx.fill();
-            }
-            Component.onCompleted: requestPaint()
-        }
-    }
-
-    PanelWindow {
-        id: bottomRightCornerWin
-        visible: root.railsReady
-        anchors { right: true; bottom: true }
-        margins { right: 32; bottom: 10 }
-        implicitWidth: 16
-        implicitHeight: 16
-        color: "transparent"
-        WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.namespace: "quickshell:quickbar"
-        WlrLayershell.exclusiveZone: -1
-
-        Canvas {
-            id: bottomRightCornerCanvas
-            anchors.fill: parent
-            property color fillCol: root.cPillBg
-            onFillColChanged: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.clearRect(0, 0, width, height);
-                ctx.beginPath();
-                ctx.moveTo(16, 16);
-                ctx.lineTo(0, 16);
-                ctx.arc(0, 0, 16, Math.PI / 2, 0, true);
-                ctx.closePath();
-                ctx.fillStyle = fillCol;
-                ctx.fill();
-            }
-            Component.onCompleted: requestPaint()
-        }
-    }
-
     PanelWindow {
         id: bottomRail
         visible: root.railsReady
@@ -3784,13 +3937,8 @@ ShellRoot {
         color: "transparent"
 
         WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.namespace: "quickshell:quickbar"
+        WlrLayershell.namespace: "quickshell:quickbar-ui"
         WlrLayershell.exclusiveZone: 10
-
-        Rectangle {
-            anchors.fill: parent
-            color: root.cPillBg
-        }
 
         // Bottom-left magnetic Event Horizon capture strip (L-shape with leftRail!)
         DropArea {
@@ -3823,10 +3971,19 @@ ShellRoot {
         }
     }
 
+    // Shared music-reactive wave state driving unified quickbar frame (0 FPS when idle or on battery saver)
+    AudioWaveBorder {
+        id: audioWave
+        active: root.mprisText !== "" && !root.isBatterySaver
+        cavaText: root.cavaText
+        remoteMode: root.mprisIsRemote
+        bpm: root.remoteBpm
+    }
+
     // ── Click-through liquid plasma notification glow across the entire frame ──
     PanelWindow {
         id: plasmaWin
-        visible: root.railsReady && plasmaGlow.isVisible
+        visible: root.railsReady && !root.isBatterySaver && plasmaGlow.isVisible
         anchors {
             top: true
             bottom: true

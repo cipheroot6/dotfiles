@@ -868,11 +868,17 @@ void SystemServices::setBrightness(double value) {
 }
 
 void SystemServices::requestVolume() {
-    startCommand(QStringLiteral("wpctl"),
-                 {QStringLiteral("get-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@")},
+    const QString script = QDir::homePath() + QStringLiteral("/.config/hypr/scripts/volume.sh");
+    const bool hasScript = QFileInfo::exists(script);
+    const QString program = hasScript ? script : QStringLiteral("wpctl");
+    const QStringList args = hasScript
+        ? QStringList{QStringLiteral("get")}
+        : QStringList{QStringLiteral("get-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@")};
+    startCommand(program,
+                 args,
                  1000,
-                 [this](const CommandResult &result) {
-        const QString errorText = commandErrorText(QStringLiteral("wpctl"), result);
+                 [this, program](const CommandResult &result) {
+        const QString errorText = commandErrorText(program, result);
         if (!errorText.isEmpty()) {
             emit volumeSnapshotReady(-1.0, false, errorText);
             return;
@@ -888,11 +894,17 @@ void SystemServices::requestVolume() {
 
 void SystemServices::setVolume(double value) {
     const double nextValue = std::clamp(value, 0.0, 1.0);
-    startCommand(QStringLiteral("wpctl"),
-                 {QStringLiteral("set-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@"), QString::number(nextValue, 'f', 2)},
+    const QString script = QDir::homePath() + QStringLiteral("/.config/hypr/scripts/volume.sh");
+    const bool hasScript = QFileInfo::exists(script);
+    const QString program = hasScript ? script : QStringLiteral("wpctl");
+    const QStringList args = hasScript
+        ? QStringList{QStringLiteral("set"), QString::number(qRound(nextValue * 100.0))}
+        : QStringList{QStringLiteral("set-volume"), QStringLiteral("@DEFAULT_AUDIO_SINK@"), QString::number(nextValue, 'f', 2)};
+    startCommand(program,
+                 args,
                  1000,
-                 [this, nextValue](const CommandResult &result) {
-        const QString errorText = commandErrorText(QStringLiteral("wpctl"), result);
+                 [this, nextValue, program](const CommandResult &result) {
+        const QString errorText = commandErrorText(program, result);
         emit volumeSetFinished(nextValue, errorText.isEmpty(), errorText);
         if (errorText.isEmpty())
             requestVolume();

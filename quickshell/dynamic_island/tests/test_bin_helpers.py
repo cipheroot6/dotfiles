@@ -125,6 +125,59 @@ Sink Input #42
         self.assertEqual(len(load_calls), 1)
         self.assertIn("slaves=bluez_output.AA_BB_CC.1,bluez_output.11_22_33.1", load_calls[0])
 
+    def test_easyeffects_integrated_output_routing(self):
+        sinks_out = """
+Sink #10
+\tName: alsa_output.pci-0000.analog-stereo
+\tDescription: Built-in Audio Analog Stereo
+\tMute: no
+\tVolume: front-left: 32768 /  50% / -18.0 dB
+Sink #11
+\tName: bluez_output.AA_BB_CC.1
+\tDescription: Headphones One
+\tMute: no
+\tVolume: front-left: 52428 /  80% / -5.8 dB
+Sink #88
+\tName: easyeffects_sink
+\tDescription: Easy Effects Sink
+\tMute: no
+\tVolume: front-left: 40000 /  61% / -12.0 dB
+"""
+
+        def fake_run(cmd):
+            if cmd == ["pactl", "get-default-sink"]:
+                return "easyeffects_sink\n"
+            if cmd == ["pactl", "list", "sinks"]:
+                return sinks_out
+            if cmd == ["pactl", "list", "sink-inputs"]:
+                return ""
+            if cmd == ["pactl", "list", "short", "modules"]:
+                return ""
+            return ""
+
+        with mock.patch("get_volume_mixer.run", side_effect=fake_run), \
+             mock.patch("get_volume_mixer.get_easyeffects_output_device", return_value="bluez_output.AA_BB_CC.1"):
+            sinks = get_volume_mixer.get_sinks()
+
+        self.assertEqual([s["name"] for s in sinks], [
+            "alsa_output.pci-0000.analog-stereo",
+            "bluez_output.AA_BB_CC.1",
+        ])
+        self.assertFalse(sinks[0]["is_default"])
+        self.assertTrue(sinks[1]["is_default"])
+
+        with mock.patch("get_volume_mixer.run", side_effect=fake_run), \
+             mock.patch("get_volume_mixer.get_easyeffects_output_device", return_value="alsa_output.pci-0000.analog-stereo"), \
+             mock.patch("get_volume_mixer.set_easyeffects_output_device") as set_ee, \
+             mock.patch("get_volume_mixer._restart_easyeffects") as restart_ee, \
+             mock.patch("get_volume_mixer.subprocess.run") as sub_run:
+            get_volume_mixer.set_sink("bluez_output.AA_BB_CC.1")
+
+        set_ee.assert_called_once_with("bluez_output.AA_BB_CC.1")
+        restart_ee.assert_called_once()
+        default_calls = [c.args[0] for c in sub_run.call_args_list if c.args[0][:2] == ["pactl", "set-default-sink"]]
+        self.assertEqual(default_calls, [["pactl", "set-default-sink", "easyeffects_sink"]])
+
 
 class TestAppendClip(unittest.TestCase):
     def test_dedup_and_limit_atomic_write(self):

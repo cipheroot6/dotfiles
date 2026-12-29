@@ -8,16 +8,17 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     float time;         // animation clock in seconds
     float intensity;    // global envelope (0..1)
-    float waveFront;    // 0..1.25 tide front distance from origin
+    float waveFront;    // 0..1.25 expanding distance from origin
     float waveFade;     // 1 while flowing outward, 0 once filled
     float urgency;      // 0 = normal plasma, 1 = critical plasma
+    float mode;         // 0 = origin ripple, 1 = repeating alarm/timer/pomodoro pulse
     vec2 itemSize;      // window width, height in px
-    vec2 originPx;      // ignition origin in px (bottom-left notif bell)
+    vec2 originPx;      // ignition origin in px
     vec4 innerFrame;    // xy = center, zw = halfSize of inner rounded viewport cutout
     vec4 frameParams;   // x = inner corner radius, y = top h, z = bottom h, w = side w
-    vec4 colorA;        // primary plasma color
-    vec4 colorB;        // secondary plasma color
-    vec4 colorC;        // tertiary plasma color
+    vec4 colorA;        // primary color
+    vec4 colorB;        // secondary color
+    vec4 colorC;        // tertiary color
 };
 
 float sdRoundBox(vec2 p, vec2 b, float r) {
@@ -36,78 +37,64 @@ void main() {
     }
 
     vec2 p = qt_TexCoord0 * itemSize;
-
-    // Exact signed distance to quickbar's rounded inner bezel
-    // Hard-clipped at d = 0 so ZERO pixels ever outflow into the viewport
+    vec2 rel = p - innerFrame.xy;
     float r = max(0.0, frameParams.x);
-    float d = sdRoundBox(p - innerFrame.xy, max(innerFrame.zw, vec2(1.0)), r);
 
+    // Strictly inside the quickbar glass (d >= 0)
+    float d = sdRoundBox(rel, max(innerFrame.zw, vec2(1.0)), r);
     if (d < 0.0) {
         fragColor = vec4(0.0);
         return;
     }
 
-    // Crisp anti-aliased edge strictly inside the bar glass
-    float insideBar = smoothstep(0.0, 1.1, d);
-    if (insideBar <= 0.001) {
+    float insideBar = smoothstep(0.0, 1.0, d);
+
+    // Normalized radial distance from the event origin
+    float maxDist = max(length(itemSize), 1.0);
+    float dist = length(p - originPx) / maxDist;
+
+    float ripple = 0.0;
+    float rimBoost = 1.0 + exp(-d * 0.45) * 0.45;
+    float distFade = 1.0 - smoothstep(0.65, 1.15, dist);
+
+    if (mode > 0.5) {
+        // Repeating concentric pulse + breathing inner rim for alarms, timers, and pomodoro
+        float pulseSpeed = 0.48 + 0.14 * clamp(urgency, 0.0, 1.0);
+        float p1 = fract(time * pulseSpeed);
+        float p2 = fract(time * pulseSpeed + 0.5);
+        float w = 0.06;
+        float r1 = exp(-pow((dist - p1 * 1.15) / w, 2.0)) * (1.0 - p1 * 0.65);
+        float r2 = exp(-pow((dist - p2 * 1.15) / w, 2.0)) * (1.0 - p2 * 0.65) * 0.72;
+        float breath = 0.5 + 0.5 * sin(time * (2.6 + 1.4 * clamp(urgency, 0.0, 1.0)));
+        float rimGlow = exp(-d * 0.35) * (0.28 + 0.34 * breath);
+        ripple = max(r1 + r2, rimGlow);
+        distFade = 1.0;
+        rimBoost = 1.18;
+    } else {
+        // Standard slow single-pass expanding origin ripple + trailing echo ring
+        float ringPos = clamp(waveFront, 0.0, 1.25);
+        float width1 = 0.045;
+        float ring1 = exp(-pow((dist - ringPos) / width1, 2.0));
+        float echoPos = ringPos - 0.11;
+        float ring2 = echoPos > 0.0 ? exp(-pow((dist - echoPos) / (width1 * 1.4), 2.0)) * 0.42 : 0.0;
+        ripple = ring1 + ring2;
+    }
+
+    if (ripple <= 0.004) {
         fragColor = vec4(0.0);
         return;
     }
 
-    // Minimal, slow liquid-plasma currents inside the bar
-    vec2 q = (p - innerFrame.xy) * 0.0048;
-    float t = time * 0.85;
-
-    vec2 w = q;
-    w.x += 0.50 * sin(w.y * 1.8 + t * 0.72) + 0.22 * cos(w.x * 1.4 - t * 0.50);
-    w.y += 0.50 * cos(w.x * 1.7 - t * 0.68) + 0.22 * sin(w.y * 1.3 + t * 0.52);
-
-    vec2 w2 = w * 1.35 + vec2(t * 0.22, -t * 0.18);
-    float f1 = sin(w.x * 2.0 + w.y * 1.7 + t * 0.8) * 0.5 + 0.5;
-    float f2 = sin(w2.x * 1.8 - w2.y * 2.0 - t * 0.85 + sin(w.x * 2.0 + t * 0.5)) * 0.5 + 0.5;
-
-    float nebula = mix(f1, f2, 0.5);
-    float ribbon = pow(1.0 - abs(f2 * 2.0 - 1.0), 2.2);
-
-    // Gentle tide originating from the bottom-left notification bell
-    float maxDist = max(itemSize.x + itemSize.y, 1.0);
-    float travel = length(p - originPx) / maxDist + (nebula - 0.5) * 0.04;
-    float surgeMask = mix(1.0, smoothstep(waveFront + 0.08, waveFront - 0.20, travel), waveFade);
-
-    float env = clamp(intensity, 0.0, 1.0) * surgeMask;
-    if (env <= 0.001) {
-        fragColor = vec4(0.0);
-        return;
-    }
-
-    // Subtle glass-contained layers:
-    // 1. Brighter hairline iridescent edge kissing the inside of the border seam (d ~ 0..3px)
-    float innerRim = exp(-d * 0.90) * (0.85 + 0.45 * ribbon);
-    // 2. Luminous translucent wash floating through the frosted bar glass
-    float barWash = (0.22 + 0.30 * nebula + 0.22 * ribbon);
-
-    // Smooth plasma color ramp
     vec3 colA = straightRgb(colorA);
     vec3 colB = straightRgb(colorB);
     vec3 colC = straightRgb(colorC);
 
-    float phase = fract(nebula * 0.72 + f1 * 0.28 + sin(t * 0.4 + (q.x - q.y) * 0.3) * 0.12 + t * 0.05);
-    vec3 plasmaCol;
-    if (phase < 0.333) {
-        plasmaCol = mix(colA, colB, phase * 3.0);
-    } else if (phase < 0.666) {
-        plasmaCol = mix(colB, colC, (phase - 0.333) * 3.0);
-    } else {
-        plasmaCol = mix(colC, colA, (phase - 0.666) * 3.0);
-    }
+    vec3 ringCol = mix(colC, mix(colB, colA, clamp(ripple, 0.0, 1.0)), clamp(ripple, 0.0, 1.0));
+    vec3 coreWhite = mix(vec3(0.95, 0.98, 1.0), vec3(1.0, 0.94, 0.87), clamp(urgency, 0.0, 1.0));
+    vec3 rgb = mix(ringCol, coreWhite, clamp(ripple * 0.38, 0.0, 0.40));
 
-    // Brighter luminous lift on the inner seam & liquid ribbons
-    vec3 softCore = mix(vec3(0.94, 0.98, 1.0), vec3(1.0, 0.95, 0.88), clamp(urgency, 0.0, 1.0));
-    vec3 rgb = mix(plasmaCol, softCore, clamp((innerRim * 0.38 + ribbon * 0.12) * env, 0.0, 0.55));
-    rgb = clamp(rgb * 1.18, 0.0, 1.0);
-
-    // Brighter while staying strictly inside the bar glass and keeping text readable
-    float outA = clamp((barWash * 0.78 + innerRim * 0.56) * env, 0.0, 0.62) * insideBar;
+    float env = clamp(intensity, 0.0, 1.0) * distFade;
+    float outA = clamp(ripple * rimBoost * 0.54 * env, 0.0, 0.58) * insideBar;
 
     fragColor = vec4(rgb * outA, outA) * qt_Opacity;
 }

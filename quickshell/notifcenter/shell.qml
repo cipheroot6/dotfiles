@@ -477,13 +477,13 @@ ShellRoot {
 
     // ── Quick Controls ──────────────────────────────────────────────────────
     function refreshAudioMute() {
-        audioCheckProc.command = ["sh", "-c", "wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || true"];
+        audioCheckProc.command = ["sh", "-c", "\"$HOME/.config/hypr/scripts/volume.sh\" get 2>/dev/null || true"];
         audioCheckProc.running = false;
         audioCheckProc.running = true;
     }
 
     function toggleAudioMute() {
-        audioToggleProc.command = ["sh", "-c", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle 2>/dev/null && wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || true"];
+        audioToggleProc.command = ["sh", "-c", "\"$HOME/.config/hypr/scripts/volume.sh\" mute 2>/dev/null && \"$HOME/.config/hypr/scripts/volume.sh\" get 2>/dev/null || true"];
         audioToggleProc.running = false;
         audioToggleProc.running = true;
     }

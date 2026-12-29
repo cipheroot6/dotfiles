@@ -66,9 +66,15 @@ ensure_easyeffects() {
         for _ in $(seq 1 40); do
             if pactl list short sinks 2>/dev/null | grep -q 'easyeffects_sink'; then
                 easyeffects --hide-window >/dev/null 2>&1 || true
-                return 0
+                break
             fi
             sleep 0.15
+        done
+    fi
+    if pactl list short sinks 2>/dev/null | grep -q 'easyeffects_sink'; then
+        pactl set-default-sink easyeffects_sink >/dev/null 2>&1 || true
+        pactl list short sink-inputs 2>/dev/null | awk '{print $1}' | while read -r sid; do
+            [ -n "$sid" ] && pactl move-sink-input "$sid" easyeffects_sink >/dev/null 2>&1 || true
         done
     fi
     return 0
