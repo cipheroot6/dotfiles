@@ -8,6 +8,7 @@ Item {
     // 0 = top bar (oozes down), 1 = left edge (oozes right),
     // 2 = right edge (oozes left), 3 = bottom edge (oozes up)
     property int edge: 0
+    property bool renderShader: true
     property real gap: 10
     property real targetWidth: 360
     property real targetHeight: 160
@@ -240,7 +241,7 @@ Item {
 
     ShaderEffect {
         anchors.fill: parent
-        visible: bridge.isVisible
+        visible: bridge.renderShader && bridge.isVisible
 
         property real smoothK: bridge.dynamicSmoothK
         property real cardRadius: bridge.dynamicRadius

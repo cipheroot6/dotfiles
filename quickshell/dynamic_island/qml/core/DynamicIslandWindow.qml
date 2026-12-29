@@ -1880,8 +1880,7 @@ PanelWindow {
             }
         }
 
-        // Liquid Mercury / Metaball SDF surface oozing straight down from the top edge
-        // Settled position matches the exact original UserConfig.islandTopMargin (no shift).
+        // Unified frame sync — quickbar's frameBgWin renders the glass surface
         MetaballBridge {
             id: islandMetaball
             anchors.left: parent.left
@@ -1891,6 +1890,7 @@ PanelWindow {
             anchors.bottom: parent.bottom
             z: 4
             edge: 0
+            renderShader: false
             gap: Math.max(0, UserConfig.islandTopMargin)
             open: !mainCapsule.isBarIdle && !root.overviewVisible && !root.overviewContentVisible && !root.shouldHideClockPill
             targetWidth: mainCapsule.baseTargetWidth
@@ -1911,6 +1911,55 @@ PanelWindow {
             )
             borderColor: mainCapsule.themeBorder
             accentColor: mainCapsule.themeAccent
+            onOpenChanged: islandFrameSyncTimer.restart()
+            onTargetWidthChanged: if (open) islandFrameSyncTimer.restart()
+            onTargetHeightChanged: if (open) islandFrameSyncTimer.restart()
+            onTargetCenterChanged: if (open) islandFrameSyncTimer.restart()
+            onCardRadiusChanged: if (open) islandFrameSyncTimer.restart()
+            Component.onCompleted: islandFrameSyncTimer.restart()
+        }
+
+        Timer {
+            id: islandFrameSyncTimer
+            interval: 16
+            repeat: false
+            onTriggered: {
+                const winW = parent.width > 100 ? parent.width : root.width;
+                const baseLeft = islandMetaball.targetCenter - islandMetaball.targetWidth * 0.5;
+                const baseRight = islandMetaball.targetCenter + islandMetaball.targetWidth * 0.5;
+                const wOpen = root.wifiConnectivityDetailOpen;
+                const bOpen = root.bluetoothConnectivityDetailOpen;
+                const aOpen = root.appLauncherOpen;
+                const aiOpen = root.aiPromptOpen;
+                const wifiLeft = wOpen ? Math.max(16, baseLeft - root.connectivityDetailWidth - root.connectivityDetailGap) : baseLeft;
+                const btRight = bOpen ? Math.min(winW - 16, baseRight + root.connectivityDetailWidth + root.connectivityDetailGap) : baseRight;
+                const subW = aOpen ? 540 : (aiOpen ? 420 : 0);
+                const subH = aOpen ? (mainCapsule.targetHeight + 10 + 430) : (aiOpen ? (mainCapsule.targetHeight + 10 + 340) : 0);
+                const subLeft = subW > 0 ? Math.round((winW - subW) * 0.5) : baseLeft;
+                const subRight = subW > 0 ? (subLeft + subW) : baseRight;
+                const mergedLeft = Math.min(baseLeft, wifiLeft, subLeft);
+                const mergedRight = Math.max(baseRight, btRight, subRight);
+                const mergedH = Math.max(islandMetaball.targetHeight, (wOpen || bOpen) ? root.connectivityDetailHeight : 0, subH);
+                const payload = JSON.stringify({
+                    open: islandMetaball.open || aOpen || aiOpen,
+                    w: Math.round(mergedRight - mergedLeft),
+                    h: Math.round(mergedH),
+                    cx: Math.round((mergedLeft + mergedRight) * 0.5),
+                    r: Math.round(islandMetaball.cardRadius),
+                    topOffset: Math.round(Math.max(0, UserConfig.islandTopMargin))
+                });
+                islandFrameSaveProc.command = [
+                    "sh", "-c",
+                    "mkdir -p \"$HOME/.local/state/quickshell\" && printf '%s' \"$1\" > \"$HOME/.local/state/quickshell/island-frame.json.tmp\" && mv -f \"$HOME/.local/state/quickshell/island-frame.json.tmp\" \"$HOME/.local/state/quickshell/island-frame.json\"",
+                    "sh", payload
+                ];
+                islandFrameSaveProc.running = false;
+                islandFrameSaveProc.running = true;
+            }
+        }
+
+        Process {
+            id: islandFrameSaveProc
         }
 
         // --- UI 渲染：灵动岛主干 ---
@@ -2033,9 +2082,12 @@ PanelWindow {
                 case "custom":
                     return islandContainer.customStatsHovered ? 24 : Math.max(12, UserConfig.islandHeight / 2);
                 case "notification":
-                    return mainCapsule.targetHeight / 2;
+                    return 20;
+                case "long_capsule":
+                case "split":
+                    return 20;
                 default:
-                    return Math.max(12, mainCapsule.targetHeight / 2);
+                    return 20;
                 }
             }
             readonly property real sideSwipePreviewWidth: mainCapsule.sideSwipeWidthForProgress(islandContainer.swipeTransitionProgress)
@@ -2931,7 +2983,7 @@ PanelWindow {
             suppressed: root.overviewVisible
         }
 
-        // Liquid Mercury bridge for Wi-Fi detail panel oozing leftward out of control_center
+        // Unified frame sync for Wi-Fi detail panel (rendered inside quickbar's frameBgWin)
         MetaballBridge {
             id: wifiMetaball
             x: Math.max(0, mainCapsule.x - root.connectivityDetailWidth - root.connectivityDetailGap - 36)
@@ -2940,8 +2992,10 @@ PanelWindow {
             height: root.connectivityDetailHeight + 32
             z: 2
             edge: 2
+            renderShader: false
             gap: root.connectivityDetailGap
             open: root.wifiConnectivityDetailOpen
+            onOpenChanged: islandFrameSyncTimer.restart()
             targetWidth: root.connectivityDetailWidth
             targetHeight: root.connectivityDetailHeight
             targetCenter: height * 0.5
@@ -2988,7 +3042,7 @@ PanelWindow {
             }
         }
 
-        // Liquid Mercury bridge for Bluetooth detail panel oozing rightward out of control_center
+        // Unified frame sync for Bluetooth detail panel (rendered inside quickbar's frameBgWin)
         MetaballBridge {
             id: bluetoothMetaball
             x: mainCapsule.x + mainCapsule.width
@@ -2997,8 +3051,10 @@ PanelWindow {
             height: root.connectivityDetailHeight + 32
             z: 2
             edge: 1
+            renderShader: false
             gap: root.connectivityDetailGap
             open: root.bluetoothConnectivityDetailOpen
+            onOpenChanged: islandFrameSyncTimer.restart()
             targetWidth: root.connectivityDetailWidth
             targetHeight: root.connectivityDetailHeight
             targetCenter: height * 0.5
@@ -3049,6 +3105,7 @@ PanelWindow {
             id: aiPromptShell
 
             open: root.aiPromptOpen
+            onOpenChanged: islandFrameSyncTimer.restart()
             mounted: root.aiPromptMounted
             width: 420
             height: 340
@@ -3081,7 +3138,7 @@ PanelWindow {
             }
         }
 
-        // Liquid Mercury bridge for App Launcher oozing straight down out of mainCapsule
+        // Unified frame sync for App Launcher (rendered inside quickbar's frameBgWin)
         MetaballBridge {
             id: appLauncherMetaball
             x: Math.round((root.width - 540) / 2) - 36
@@ -3090,8 +3147,10 @@ PanelWindow {
             height: Math.max(1, root.height - y)
             z: 3
             edge: 0
+            renderShader: false
             gap: 10
             open: root.appLauncherOpen
+            onOpenChanged: islandFrameSyncTimer.restart()
             targetWidth: 540
             targetHeight: 430
             targetCenter: width * 0.5

@@ -243,11 +243,12 @@ PanelWindow {
         onTriggered: listView.positionViewAtEnd()
     }
 
-    // Liquid Mercury / Metaball SDF surface oozing straight down from the top edge
+    // Unified frame sync — quickbar's frameBgWin renders the glass surface
     MetaballBridge {
         id: todoMetaball
         anchors.fill: parent
         edge: 0
+        renderShader: false
         gap: 40
         open: root.popupVisible
         targetWidth: cardWrapper.width
@@ -255,11 +256,42 @@ PanelWindow {
         targetCenter: root.width * 0.5
         anchorPos: root.width * 0.5
         anchorHalfWidth: 52
-        cardRadius: 18
+        cardRadius: 20
         fillColor: root.clrBg
         borderColor: root.clrBorder
         accentColor: root.clrAccent
         z: 0
+        onOpenChanged: todoFrameSyncTimer.restart()
+        onTargetWidthChanged: if (open) todoFrameSyncTimer.restart()
+        onTargetHeightChanged: if (open) todoFrameSyncTimer.restart()
+        onTargetCenterChanged: if (open) todoFrameSyncTimer.restart()
+        Component.onCompleted: todoFrameSyncTimer.restart()
+    }
+
+    Timer {
+        id: todoFrameSyncTimer
+        interval: 16
+        repeat: false
+        onTriggered: {
+            const payload = JSON.stringify({
+                open: todoMetaball.open,
+                w: Math.round(todoMetaball.targetWidth),
+                h: Math.round(todoMetaball.targetHeight),
+                cx: Math.round(todoMetaball.targetCenter),
+                topOffset: 40
+            });
+            todoFrameSaveProc.command = [
+                "sh", "-c",
+                "mkdir -p \"$HOME/.local/state/quickshell\" && printf '%s' \"$1\" > \"$HOME/.local/state/quickshell/todo-frame.json.tmp\" && mv -f \"$HOME/.local/state/quickshell/todo-frame.json.tmp\" \"$HOME/.local/state/quickshell/todo-frame.json\"",
+                "sh", payload
+            ];
+            todoFrameSaveProc.running = false;
+            todoFrameSaveProc.running = true;
+        }
+    }
+
+    Process {
+        id: todoFrameSaveProc
     }
 
     // ── Main Card ─────────────────────────────────────────────────────────────

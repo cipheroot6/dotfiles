@@ -8,6 +8,7 @@
   "notify_on_apply": false,
   "number_of_pictures": 7,
   "border_color": "#ffffff",
+  "wallpaper_blur": 0,
   "cache_batch_size": 20,
   "stable_copy_path": "",
   "video_extensions": [

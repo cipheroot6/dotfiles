@@ -496,8 +496,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 18
-        color: calendarPanel.panelBg
-        border.width: 1
+        color: calendarPanel.externalSurface ? "transparent" : calendarPanel.panelBg
+        border.width: calendarPanel.externalSurface ? 0 : 1
         border.color: calendarPanel.panelBorder
         clip: true
 

@@ -495,8 +495,8 @@ void UserConfigBackend::loadConfig()
     updateField(this, m_heroFontFamily, jsonString(configObject, QLatin1String("heroFontFamily"), QStringLiteral("Sans Serif")), &UserConfigBackend::heroFontFamilyChanged);
     updateField(this, m_timeFontFamily, jsonString(configObject, QLatin1String("timeFontFamily"), QStringLiteral("Sans Serif")), &UserConfigBackend::timeFontFamilyChanged);
     updateField(this, m_petEnabled, jsonBool(configObject, QLatin1String("petEnabled"), false), &UserConfigBackend::petEnabledChanged);
-    updateField(this, m_ollamaEndpoint, jsonString(configObject, QLatin1String("ollamaEndpoint"), QStringLiteral("https://ollama.com/api/chat")), &UserConfigBackend::ollamaEndpointChanged);
-    updateField(this, m_ollamaModel, jsonString(configObject, QLatin1String("ollamaModel"), QStringLiteral("minimax-m3-cloud")), &UserConfigBackend::ollamaModelChanged);
+    updateField(this, m_ollamaEndpoint, jsonString(configObject, QLatin1String("ollamaEndpoint"), QStringLiteral("opencode")), &UserConfigBackend::ollamaEndpointChanged);
+    updateField(this, m_ollamaModel, jsonString(configObject, QLatin1String("ollamaModel"), QStringLiteral("opencode/deepseek-v4.1-flash-free")), &UserConfigBackend::ollamaModelChanged);
     updateField(this, m_ollamaApiKey, jsonString(configObject, QLatin1String("ollamaApiKey"), QStringLiteral("")), &UserConfigBackend::ollamaApiKeyChanged);
 
     const QString configuredClockFormat = jsonString(configObject, QLatin1String("clockFormat"), QStringLiteral("12"));

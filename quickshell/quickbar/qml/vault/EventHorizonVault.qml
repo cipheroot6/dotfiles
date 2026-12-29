@@ -1245,6 +1245,16 @@ Item {
     }
 
     // ── Ejected Event Horizon Object Shelf Popup (SDF metaball from leftRail) ─
+    // Exposed bridge geometry so frameBgWin renders the vault inside the unified bar glass
+    readonly property bool panelBridgeVisible: vaultMetaball.isVisible
+    readonly property real panelBridgeCX: vaultMetaball.cardCX
+    readonly property real panelBridgeCY: vaultMetaball.cardCY
+    readonly property real panelBridgeW: vaultMetaball.drawW
+    readonly property real panelBridgeH: vaultMetaball.drawH
+    readonly property real panelBridgeR: vaultMetaball.dynamicRadius
+    readonly property real panelBridgeFillet: vaultMetaball.curFillet
+    readonly property real panelWinHeight: vaultPopup.height
+
     PanelWindow {
         id: vaultPopup
         visible: vault.popupVisible
@@ -1269,16 +1279,19 @@ Item {
             id: vaultMetaball
             anchors.fill: parent
             edge: 1
-            gap: 10
+            attached: true
+            renderShader: false
+            filletRadius: 24
+            gap: 0
             open: vault.open
             targetWidth: vault.panelW
             targetHeight: vault.panelH
-            targetCenter: Math.min(height - vault.panelH / 2 - 12, height - vault.orbAnchorFromBottom - vault.panelH / 2 + 14)
+            targetCenter: height - vault.panelH / 2
             anchorPos: height - vault.orbAnchorFromBottom
             anchorHalfWidth: 20
-            cardRadius: 18
+            cardRadius: 20
             fillColor: vault.cPillBg
-            borderColor: vault.vaporizeHover ? vault.cDanger : (vault.isDragHovering ? vault.cWarm : vault.cPillBorder)
+            borderColor: "transparent"
             accentColor: vault.vaporizeHover ? vault.cDanger : (vault.isDragHovering ? vault.cWarm : vault.cCool)
         }
 

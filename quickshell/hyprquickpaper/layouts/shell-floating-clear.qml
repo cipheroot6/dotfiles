@@ -1,6 +1,7 @@
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import "."
 import QtQuick.Controls
 import QtQuick.Effects
 import Qt5Compat.GraphicalEffects
@@ -255,30 +256,42 @@ PanelWindow {
             anchors.fill: parent
             z: 0
 
-            Image {
-                id: bgImageA
+            Item {
+                id: bgLayer
                 anchors.fill: parent
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: true
-                sourceSize.width: Screen.width
-                sourceSize.height: Screen.height
-                opacity: bgToggle ? 0.0 : 1.0
-                Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
-                onStatusChanged: if (status === Image.Ready) main.maybeReveal()
-            }
+                layer.enabled: blurSlider.value > 0
+                layer.effect: MultiEffect {
+                    blurEnabled: true
+                    blur: blurSlider.value / 100.0
+                    blurMax: 64
+                    autoPaddingEnabled: false
+                }
 
-            Image {
-                id: bgImageB
-                anchors.fill: parent
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: true
-                sourceSize.width: Screen.width
-                sourceSize.height: Screen.height
-                opacity: bgToggle ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
-                onStatusChanged: if (status === Image.Ready) main.maybeReveal()
+                Image {
+                    id: bgImageA
+                    anchors.fill: parent
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: true
+                    sourceSize.width: Screen.width
+                    sourceSize.height: Screen.height
+                    opacity: bgToggle ? 0.0 : 1.0
+                    Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
+                    onStatusChanged: if (status === Image.Ready) main.maybeReveal()
+                }
+
+                Image {
+                    id: bgImageB
+                    anchors.fill: parent
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: true
+                    sourceSize.width: Screen.width
+                    sourceSize.height: Screen.height
+                    opacity: bgToggle ? 1.0 : 0.0
+                    Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
+                    onStatusChanged: if (status === Image.Ready) main.maybeReveal()
+                }
             }
 
             Rectangle {
@@ -658,54 +671,67 @@ PanelWindow {
     function activateCurrent() {
         if (folderModel.count === 0) return
         const filePath = folderModel.get(main.selectedIndex, "filePath")
-        Quickshell.execDetached(["bash", Quickshell.shellPath("commands.sh"), filePath])
+        blurSlider.persistNow()
+        Quickshell.execDetached([
+            "bash",
+            Quickshell.shellPath("commands.sh"),
+            filePath,
+            String(blurSlider.value)
+        ])
         Qt.quit()
     }
 
-    // Floating Search Box (type anywhere to search)
-    Rectangle {
-        id: searchBox
+    // Floating Bottom Controls: Search Box + Blur Slider
+    Row {
+        id: bottomControls
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 28
-        width: 360
-        height: 40
-        radius: 16
-        color: "#990a0a0e"
-        border.width: 1
-        border.color: searchInput.activeFocus ? "#88ffffff" : "#26ffffff"
+        spacing: 12
         z: 500
 
-        TextInput {
-            id: searchInput
-            anchors.fill: parent
-            anchors.leftMargin: 18
-            anchors.rightMargin: 18
-            verticalAlignment: TextInput.AlignVCenter
-            color: "#f2f2f2"
-            font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 14
-            clip: true
-            selectByMouse: true
-            focus: true
+        Rectangle {
+            id: searchBox
+            width: 340
+            height: 40
+            radius: 16
+            color: "#990a0a0e"
+            border.width: 1
+            border.color: searchInput.activeFocus ? "#88ffffff" : "#26ffffff"
 
-            onTextChanged: main.searchQuery = text
+            TextInput {
+                id: searchInput
+                anchors.fill: parent
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
+                verticalAlignment: TextInput.AlignVCenter
+                color: "#f2f2f2"
+                font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 14
+                clip: true
+                selectByMouse: true
+                focus: true
 
-            Keys.priority: Keys.BeforeItem
-            Keys.onPressed: function (event) {
-                if (main.handleNavKey(event)) {
-                    event.accepted = true;
+                onTextChanged: main.searchQuery = text
+
+                Keys.priority: Keys.BeforeItem
+                Keys.onPressed: function (event) {
+                    if (main.handleNavKey(event)) {
+                        event.accepted = true;
+                    }
+                }
+
+                Text {
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    text: "Type to search wallpapers..."
+                    color: "#88ffffff"
+                    font.pixelSize: 14
+                    visible: searchInput.text.length === 0
                 }
             }
-
-            Text {
-                anchors.fill: parent
-                verticalAlignment: Text.AlignVCenter
-                text: "Type to search wallpapers..."
-                color: "#88ffffff"
-                font.pixelSize: 14
-                visible: searchInput.text.length === 0
-            }
         }
+
+        BlurSlider { id: blurSlider }
     }
 
 }

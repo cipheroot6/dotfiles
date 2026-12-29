@@ -50,7 +50,8 @@ ShellRoot {
     // Navigation & UI state
     property date activeDate: new Date()
     property string activeTab: "day" // "day" | "week" | "month"
-    property bool isBatteryMode: false
+    property string viewMode: "focus" // "focus" | "battery" | "network" | "disk"
+    readonly property bool isBatteryMode: viewMode === "battery"
     property bool isSettingsView: false
     property string appPickerMode: "" // "" | "limit" | "exclude"
     property string pickerQuery: ""
@@ -1015,13 +1016,29 @@ ShellRoot {
 
             Keys.onTabPressed: event => {
                 root.isSettingsView = false;
-                root.isBatteryMode = !root.isBatteryMode;
+                const modes = ["focus", "battery", "network", "disk"];
+                const idx = modes.indexOf(root.viewMode);
+                root.viewMode = modes[(idx + 1) % modes.length];
                 event.accepted = true;
             }
             Keys.onBacktabPressed: event => {
                 root.isSettingsView = false;
-                root.isBatteryMode = !root.isBatteryMode;
+                const modes = ["focus", "battery", "network", "disk"];
+                const idx = modes.indexOf(root.viewMode);
+                root.viewMode = modes[(idx + modes.length - 1) % modes.length];
                 event.accepted = true;
+            }
+            Keys.onPressed: event => {
+                if (root.appPickerMode !== "" || (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return;
+                if (event.key === Qt.Key_S) {
+                    root.isSettingsView = false; root.viewMode = "focus"; event.accepted = true;
+                } else if (event.key === Qt.Key_B) {
+                    root.isSettingsView = false; root.viewMode = "battery"; event.accepted = true;
+                } else if (event.key === Qt.Key_N) {
+                    root.isSettingsView = false; root.viewMode = "network"; event.accepted = true;
+                } else if (event.key === Qt.Key_D) {
+                    root.isSettingsView = false; root.viewMode = "disk"; event.accepted = true;
+                }
             }
             Keys.onEscapePressed: {
                 if (root.appPickerMode !== "") {
@@ -1064,37 +1081,33 @@ ShellRoot {
                         }
                     }
 
-                    // Screen Time / Battery mode switch
+                    // Focus / Battery / Network / Disk mode switch
                     Rectangle {
                         visible: !root.isSettingsView
-                        height: 34; width: 78; radius: 10
+                        height: 34; width: 151; radius: 10
                         color: root.cMantle
                         Row {
                             anchors.fill: parent; anchors.margins: 3; spacing: 3
-                            Rectangle {
-                                width: 34; height: 28; radius: 8
-                                color: !root.isBatteryMode ? root.cAccent : "transparent"
-                                Text {
-                                    anchors.centerIn: parent; text: "󰔛"
-                                    color: !root.isBatteryMode ? root.cCrust : root.cSubtext
-                                    font.family: root.fontMain; font.pixelSize: 14
-                                }
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.isBatteryMode = false
-                                }
-                            }
-                            Rectangle {
-                                width: 34; height: 28; radius: 8
-                                color: root.isBatteryMode ? root.cAccent : "transparent"
-                                Text {
-                                    anchors.centerIn: parent; text: "󱐋"
-                                    color: root.isBatteryMode ? root.cCrust : root.cSubtext
-                                    font.family: root.fontMain; font.pixelSize: 14
-                                }
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.isBatteryMode = true
+                            Repeater {
+                                model: [
+                                    { id: "focus", icon: "󰔛" },
+                                    { id: "battery", icon: "󱐋" },
+                                    { id: "network", icon: "󰤨" },
+                                    { id: "disk", icon: "󰋊" }
+                                ]
+                                Rectangle {
+                                    required property var modelData
+                                    width: 34; height: 28; radius: 8
+                                    color: root.viewMode === modelData.id ? root.cAccent : "transparent"
+                                    Text {
+                                        anchors.centerIn: parent; text: modelData.icon
+                                        color: root.viewMode === modelData.id ? root.cCrust : root.cSubtext
+                                        font.family: root.fontMain; font.pixelSize: 14
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.viewMode = modelData.id
+                                    }
                                 }
                             }
                         }
@@ -1208,6 +1221,7 @@ ShellRoot {
 
                     // Settings gear
                     Rectangle {
+                        visible: root.viewMode === "focus" || root.viewMode === "battery"
                         width: 34; height: 34; radius: 10
                         color: root.isSettingsView ? root.cAccent : (gearMa.containsMouse ? root.cSurface1 : root.cSurface0)
                         Text {
@@ -1245,7 +1259,51 @@ ShellRoot {
                     // ═══════════════ BATTERY WELLBEING VIEW ═══════════════
                     BatteryView {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && root.isBatteryMode
+                        visible: !root.isSettingsView && root.viewMode === "battery"
+                        active: visible
+                        activeTab: root.activeTab
+                        activeDate: root.activeDate
+                        cSurface0: root.cSurface0
+                        cSurface1: root.cSurface1
+                        cMantle: root.cMantle
+                        cCrust: root.cCrust
+                        cText: root.cText
+                        cSubtext: root.cSubtext
+                        cAccent: root.cAccent
+                        cDanger: root.cRed
+                        cSuccess: root.cGreen
+                        cInfo: root.cBlue
+                        cWarn: root.cPeach
+                        fontMain: root.fontMain
+                    }
+
+                    // ═══════════════ NETWORK VIEW ═══════════════
+                    MetricView {
+                        anchors.fill: parent
+                        mode: "network"
+                        visible: !root.isSettingsView && root.viewMode === "network"
+                        active: visible
+                        activeTab: root.activeTab
+                        activeDate: root.activeDate
+                        cSurface0: root.cSurface0
+                        cSurface1: root.cSurface1
+                        cMantle: root.cMantle
+                        cCrust: root.cCrust
+                        cText: root.cText
+                        cSubtext: root.cSubtext
+                        cAccent: root.cAccent
+                        cDanger: root.cRed
+                        cSuccess: root.cGreen
+                        cInfo: root.cBlue
+                        cWarn: root.cPeach
+                        fontMain: root.fontMain
+                    }
+
+                    // ═══════════════ DISK VIEW ═══════════════
+                    MetricView {
+                        anchors.fill: parent
+                        mode: "disk"
+                        visible: !root.isSettingsView && root.viewMode === "disk"
                         active: visible
                         activeTab: root.activeTab
                         activeDate: root.activeDate
@@ -1266,7 +1324,7 @@ ShellRoot {
                     // ═══════════════ DAY VIEW ═══════════════
                     ColumnLayout {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && !root.isBatteryMode && root.activeTab === "day"
+                        visible: !root.isSettingsView && root.viewMode === "focus" && root.activeTab === "day"
                         spacing: 10
 
                         // Stats row
@@ -1495,7 +1553,7 @@ ShellRoot {
                     // ═══════════════ WEEK VIEW (FIXED HEATMAP) ═══════════════
                     ColumnLayout {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && !root.isBatteryMode && root.activeTab === "week"
+                        visible: !root.isSettingsView && root.viewMode === "focus" && root.activeTab === "week"
                         spacing: 10
 
                         Rectangle {
@@ -1748,7 +1806,7 @@ ShellRoot {
                     // ═══════════════ MONTH VIEW ═══════════════
                     ColumnLayout {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && !root.isBatteryMode && root.activeTab === "month"
+                        visible: !root.isSettingsView && root.viewMode === "focus" && root.activeTab === "month"
                         spacing: 10
 
                         // 5 Monthly stat cards
@@ -1934,7 +1992,7 @@ ShellRoot {
                     // ═══════════════ YEAR VIEW ═══════════════
                     ColumnLayout {
                         anchors.fill: parent
-                        visible: !root.isSettingsView && !root.isBatteryMode && root.activeTab === "year"
+                        visible: !root.isSettingsView && root.viewMode === "focus" && root.activeTab === "year"
                         spacing: 10
 
                         // 5 Yearly stat cards

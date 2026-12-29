@@ -700,10 +700,11 @@ ShellRoot {
 
                             readonly property int pct: UPower.displayDevice ? Math.round(UPower.displayDevice.percentage * 100) : 0
                             readonly property bool charging: UPower.displayDevice && (UPower.displayDevice.state === UPowerDeviceState.Charging || UPower.displayDevice.state === UPowerDeviceState.FullyCharged)
+                            readonly property bool pluggedIn: !charging && (root.acPlugged || root.batteryPowerStatus === "Not charging")
 
                             Text {
-                                text: batRow.charging ? "󰂄" : (batRow.pct > 80 ? "󰁹" : batRow.pct > 50 ? "󰁿" : batRow.pct > 20 ? "󰁼" : "󰁺")
-                                color: batRow.charging ? root.cSuccess : (batRow.pct <= 20 ? root.cDanger : root.cAccent)
+                                text: batRow.charging ? "󰂄" : (batRow.pluggedIn ? "󰚥" : (batRow.pct > 80 ? "󰁹" : batRow.pct > 50 ? "󰁿" : batRow.pct > 20 ? "󰁼" : "󰁺"))
+                                color: (batRow.charging || batRow.pluggedIn) ? root.cSuccess : (batRow.pct <= 20 ? root.cDanger : root.cAccent)
                                 font.family: root.uiFont
                                 font.pixelSize: 13
                                 style: Text.Raised

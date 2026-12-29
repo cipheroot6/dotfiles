@@ -8,7 +8,10 @@ Item {
     // 0 = top bar (oozes down), 1 = left rail (oozes right),
     // 2 = right rail (oozes left), 3 = bottom rail (oozes up)
     property int edge: 0
-    property real gap: 12
+    property bool attached: true
+    property bool renderShader: true
+    property real filletRadius: 24
+    property real gap: 0
     property real targetWidth: 280
     property real targetHeight: 200
     // Center of popup along the edge (x for top/bottom, y for left/right)
@@ -69,6 +72,15 @@ Item {
     readonly property real seedMain: 24
 
     readonly property real drawW: {
+        if (attached) {
+            if (horizontal) {
+                const depth = Math.max(0, curW * pClamped + Math.max(0, pOver) * 28);
+                return Math.max(2, depth + dynamicRadius);
+            } else {
+                const w = curW * (0.94 + 0.06 * sstep(0.0, 0.7, pClamped));
+                return Math.max(6, w);
+            }
+        }
         if (horizontal) {
             const base = seedMain + (curW - seedMain) * expandT;
             return Math.max(6, base * (1.0 + squash * 0.45 + pOver * 0.35));
@@ -79,6 +91,15 @@ Item {
     }
 
     readonly property real drawH: {
+        if (attached) {
+            if (horizontal) {
+                const h = curH * (0.94 + 0.06 * sstep(0.0, 0.7, pClamped));
+                return Math.max(6, h);
+            } else {
+                const depth = Math.max(0, curH * pClamped + Math.max(0, pOver) * 28);
+                return Math.max(2, depth + dynamicRadius);
+            }
+        }
         if (horizontal) {
             const base = seedCross + (curH - seedCross) * crossExpandT;
             return Math.max(6, base * (1.0 - squash * 0.25 + pOver * 0.15));
@@ -91,27 +112,32 @@ Item {
     // Near edge pulls past `gap` mid-flight (up to +26px stretch!) then rebounds to `gap`
     readonly property real stretchArc: Math.sin(Math.min(1.0, pClamped / 0.88) * Math.PI) * (pClamped < 0.88 ? 1.0 : 0.0)
     readonly property real nearEdge: {
+        if (attached) return -dynamicRadius;
         const emerge = sstep(0.0, 0.34, pClamped);
         const overshootPull = stretchArc * 22.0 + Math.max(0, pOver) * 28.0;
         const hiddenStart = -seedMain * 0.9;
         return hiddenStart + (gap - hiddenStart) * emerge + overshootPull;
     }
 
+    readonly property real attachedDepth: attached ? Math.max(0, (horizontal ? curW : curH) * pClamped) : 0
+    readonly property real curFillet: attached ? Math.min(filletRadius, Math.max(0, attachedDepth * 0.5)) * sstep(0.0, 0.45, pClamped) : 0
+
     readonly property real mainCenterFromEdge: nearEdge + (horizontal ? drawW : drawH) * 0.5
     readonly property real cardCX: {
         if (edge === 1) return mainCenterFromEdge;
         if (edge === 2) return width - mainCenterFromEdge;
         // Pull horizontally from anchorPos while small, glide to curCenter as it swells
-        return curAnchor + (curCenter - curAnchor) * sstep(0.10, 0.72, pClamped);
+        return attached ? curCenter : (curAnchor + (curCenter - curAnchor) * sstep(0.10, 0.72, pClamped));
     }
     readonly property real cardCY: {
         if (edge === 0) return mainCenterFromEdge;
         if (edge === 3) return height - mainCenterFromEdge;
-        return curAnchor + (curCenter - curAnchor) * sstep(0.10, 0.72, pClamped);
+        return attached ? curCenter : (curAnchor + (curCenter - curAnchor) * sstep(0.10, 0.72, pClamped));
     }
 
     // Corner radius morphs from full mercury pill -> crisp cardRadius
     readonly property real dynamicRadius: {
+        if (attached) return Math.min(cardRadius, (horizontal ? curH : curW) * 0.5);
         const pillR = Math.min(drawW, drawH) * 0.5;
         return pillR + (cardRadius - pillR) * sstep(0.45, 0.95, pClamped);
     }
@@ -146,20 +172,38 @@ Item {
     readonly property real sizeErr: Math.abs(targetWidth - curW) + Math.abs(targetHeight - curH)
     readonly property real centerErr: Math.abs(targetCenter - curCenter)
     readonly property real morphFade: 1.0 - sstep(24, 95, sizeErr + centerErr * 0.25)
-    readonly property real contentOpacity: sstep(0.46, 0.86, pClamped) * morphFade
-    readonly property real contentScale: 0.88 + 0.12 * Math.max(0, Math.min(1.04, sstep(0.32, 1.0, progress) + pOver * 0.2))
+    readonly property real contentOpacity: attached
+        ? (sstep(0.28, 0.78, pClamped) * morphFade)
+        : (sstep(0.46, 0.86, pClamped) * morphFade)
+    readonly property real contentScale: attached
+        ? 1.0
+        : (0.88 + 0.12 * Math.max(0, Math.min(1.04, sstep(0.32, 1.0, progress) + pOver * 0.2)))
     readonly property real contentX: horizontal
-        ? (edge === 2 ? width - gap - targetWidth : gap)
+        ? (edge === 2 ? width - (attached ? 0 : gap) - targetWidth : (attached ? 0 : gap))
         : (curCenter - targetWidth * 0.5)
     readonly property real contentY: horizontal
         ? (curCenter - targetHeight * 0.5)
-        : (edge === 3 ? height - gap - targetHeight : gap)
-    readonly property real contentOffsetX: horizontal
-        ? (edge === 2 ? -(nearEdge - gap) : (nearEdge - gap)) * 0.6
-        : 0
-    readonly property real contentOffsetY: horizontal
-        ? 0
-        : (edge === 3 ? -(nearEdge - gap) : (nearEdge - gap)) * 0.6
+        : (edge === 3 ? height - (attached ? 0 : gap) - targetHeight : (attached ? 0 : gap))
+    readonly property real contentOffsetX: {
+        if (attached) {
+            if (!horizontal) return 0;
+            const slide = (1.0 - pClamped) * -Math.min(28, curW * 0.18);
+            return edge === 2 ? -slide : slide;
+        }
+        return horizontal
+            ? (edge === 2 ? -(nearEdge - gap) : (nearEdge - gap)) * 0.6
+            : 0;
+    }
+    readonly property real contentOffsetY: {
+        if (attached) {
+            if (horizontal) return 0;
+            const slide = (1.0 - pClamped) * -Math.min(28, curH * 0.18);
+            return edge === 3 ? -slide : slide;
+        }
+        return horizontal
+            ? 0
+            : (edge === 3 ? -(nearEdge - gap) : (nearEdge - gap)) * 0.6;
+    }
 
     onOpenChanged: {
         if (open && progress < 0.35) {
@@ -247,7 +291,7 @@ Item {
 
     ShaderEffect {
         anchors.fill: parent
-        visible: bridge.isVisible
+        visible: bridge.renderShader && bridge.isVisible
 
         property real smoothK: bridge.dynamicSmoothK
         property real cardRadius: bridge.dynamicRadius
@@ -269,7 +313,9 @@ Item {
                 bridge.horizontal ? bridge.dropCrossHalf : bridge.dropMainHalf
               )
             : Qt.vector4d(0, 0, 0, 0)
-        property vector4d anchorExtra: Qt.vector4d(bridge.anchorDepth, bridge.neckLife, 0, 0)
+        property vector4d anchorExtra: bridge.attached
+            ? Qt.vector4d(0, 0, 1, bridge.curFillet)
+            : Qt.vector4d(bridge.anchorDepth, bridge.neckLife, 0, 0)
         property color fillColor: bridge.fillColor
         property color borderColor: bridge.borderColor
         property color accentColor: bridge.accentColor

@@ -236,6 +236,7 @@ ShellRoot {
             activeTab = tabIdx;
         }
         expanded = true;
+        writeStatus();
         updateClock();
         refreshAudioMute();
         refreshPhoneNotifications();
@@ -244,6 +245,7 @@ ShellRoot {
 
     function close() {
         expanded = false;
+        writeStatus();
         replyingNotifId = "";
         replyDraft = "";
     }
@@ -272,6 +274,7 @@ ShellRoot {
             phone: phoneCount,
             total: totalBadgeCount,
             dnd: dndEnabled,
+            expanded: expanded,
             connected: phoneConnected,
             deviceName: phoneDeviceName,
             battery: phoneBattery,
@@ -823,10 +826,9 @@ ShellRoot {
         WlrLayershell.keyboardFocus: root.expanded ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         WlrLayershell.exclusiveZone: 0
 
-        // Dimmed backdrop click-to-close
-        Rectangle {
+        // Transparent click-to-close backdrop (no dim/blur over the rest of the screen)
+        Item {
             anchors.fill: parent
-            color: Qt.rgba(0, 0, 0, 0.28 * root.slideProgress)
 
             MouseArea {
                 anchors.fill: parent
@@ -835,20 +837,21 @@ ShellRoot {
             }
         }
 
-        // Main Left Slide-out Drawer
+        // Main Left Drawer (glass surface rendered by quickbar's unified frameBgWin)
+        // Note: PanelWindow already respects bar/rail exclusiveZones (left:32, top:32, bottom:10)
         Rectangle {
             id: drawer
-            readonly property int drawerWidth: 400
+            readonly property int drawerWidth: 356
             width: drawerWidth
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.topMargin: 12
-            anchors.bottomMargin: 12
-            x: -drawerWidth + (drawerWidth + 12) * root.slideProgress
-            radius: 22
-            color: root.cGlass
-            border.width: 1
-            border.color: root.cBorder
+            anchors.topMargin: 6
+            anchors.bottomMargin: 6
+            x: -24 * (1.0 - root.slideProgress)
+            opacity: Math.max(0.0, Math.min(1.0, root.slideProgress * 1.35))
+            radius: 0
+            color: "transparent"
+            border.width: 0
             clip: true
 
             // Swallow clicks so backdrop doesn't close when clicking inside

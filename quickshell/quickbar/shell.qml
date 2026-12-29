@@ -121,6 +121,7 @@ ShellRoot {
         if (upBat.state === UPowerDeviceState.Charging) return "Charging";
         if (upBat.state === UPowerDeviceState.FullyCharged) return "Full";
         if (upBat.state === UPowerDeviceState.Discharging) return "Discharging";
+        if (acPlugged || batteryPowerStatus === "Not charging") return "Plugged In";
         return "Unknown";
     }
     property string batWatts: "—"
@@ -341,6 +342,61 @@ ShellRoot {
     // Notification center state (synced from notifcenter-status.json)
     property int notifCount: 0
     property bool notifDnd: false
+    property bool notifExpanded: false
+    // Dynamic Island unified-frame state (synced from island-frame.json)
+    property bool islandOpen: false
+    property real islandTargetW: 200
+    property real islandTargetH: 32
+    property real islandTargetCX: 960
+    property real islandTargetR: 20
+    property real islandTopOffset: 0
+    // Todo List unified-frame state (synced from todo-frame.json)
+    property bool todoOpen: false
+    property real todoTargetW: 620
+    property real todoTargetH: 300
+    property real todoTargetCX: 960
+    property real todoTopOffset: 40
+
+    FileView {
+        id: todoFrameFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/todo-frame.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                if (parsed && typeof parsed === "object") {
+                    root.todoOpen = Boolean(parsed.open);
+                    if (typeof parsed.w === "number" && parsed.w > 0) root.todoTargetW = parsed.w;
+                    if (typeof parsed.h === "number" && parsed.h > 0) root.todoTargetH = parsed.h;
+                    if (typeof parsed.cx === "number" && parsed.cx > 0) root.todoTargetCX = parsed.cx;
+                    if (typeof parsed.topOffset === "number" && parsed.topOffset >= 0) root.todoTopOffset = parsed.topOffset;
+                }
+            } catch (e) {}
+        }
+    }
+
+    FileView {
+        id: islandFrameFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/island-frame.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                if (parsed && typeof parsed === "object") {
+                    root.islandOpen = Boolean(parsed.open);
+                    if (typeof parsed.w === "number" && parsed.w > 0) root.islandTargetW = parsed.w;
+                    if (typeof parsed.h === "number" && parsed.h > 0) root.islandTargetH = parsed.h;
+                    if (typeof parsed.cx === "number" && parsed.cx > 0) root.islandTargetCX = parsed.cx;
+                    if (typeof parsed.r === "number" && parsed.r >= 0) root.islandTargetR = parsed.r;
+                    if (typeof parsed.topOffset === "number" && parsed.topOffset >= 0) root.islandTopOffset = parsed.topOffset;
+                }
+            } catch (e) {}
+        }
+    }
     property bool notifBtnHovered: false
     property bool archBtnHovered: false
     property bool notifStatusBooted: false
@@ -627,6 +683,10 @@ ShellRoot {
             root.pendingDbWSum = 0;
             root.pendingDbWMax = 0;
         }
+
+        // Log exact kernel network/disk byte deltas (piggybacks on existing 30s flush — zero extra timers)
+        const sysLoggerPath = Quickshell.env("HOME") + "/.config/quickshell/screentime/sys_monitor_logger.py";
+        Quickshell.execDetached(["python3", sysLoggerPath]);
     }
 
     property string powerProfileName: ""
@@ -727,6 +787,7 @@ ShellRoot {
 
                     root.notifCount = nextTotal;
                     root.notifDnd = nextDnd;
+                    root.notifExpanded = Boolean(parsed.expanded);
                     root.prevNotifLaptopTotal = nextLaptopTotal;
                     root.prevNotifPhone = nextPhone;
                     if (nextEventMs > root.prevNotifEventMs)
@@ -1323,7 +1384,7 @@ ShellRoot {
 
     IpcHandler {
         target: "quickbar"
-        function openPanel(name: string): void {
+        function openPanel(name: string) {
             if (name === "mpris") root.togglePanel("mpris", mprisPill);
             else if (name === "weather") root.togglePanel("weather", weatherPill);
             else if (name === "battery") root.togglePanel("battery", batItem);
@@ -1332,16 +1393,16 @@ ShellRoot {
             else if (name === "vpn") root.togglePanel("vpn", vpnItem);
             else if (name === "calendar") root.togglePanel("calendar", clockCol);
         }
-        function closePanel(): void {
+        function closePanel() {
             root.closePanel();
         }
-        function stats(show: bool): void {
+        function stats(show: bool) {
             root.statsPanelOpen = show;
         }
     }
 
     readonly property string batIcon: {
-        if (batStatus === "Charging" || batStatus === "Full") return "󰚥";
+        if (acPlugged || batStatus === "Charging" || batStatus === "Full" || batStatus === "Plugged In") return "󰚥";
         const icons = ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"];
         const idx = Math.max(0, Math.min(9, Math.floor(batCap / 10)));
         return icons[idx];
@@ -1557,7 +1618,7 @@ ShellRoot {
     // ── Single unified seamless frame background (1 blur surface, 0 seams!) ──
     PanelWindow {
         id: frameBgWin
-        visible: root.railsReady
+        visible: true
         anchors {
             top: true
             bottom: true
@@ -1567,10 +1628,61 @@ ShellRoot {
         color: "transparent"
         mask: Region {}
 
-        WlrLayershell.layer: WlrLayer.Bottom
+        WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:quickbar"
         WlrLayershell.exclusiveZone: -1
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        MetaballBridge {
+            id: notifMetaball
+            anchors.fill: parent
+            edge: 1
+            attached: true
+            renderShader: false
+            filletRadius: 24
+            gap: 0
+            open: root.notifExpanded
+            targetWidth: 356
+            targetHeight: Math.max(100, frameBgWin.height - 42)
+            targetCenter: frameBgWin.height * 0.5
+            anchorPos: frameBgWin.height * 0.5
+            anchorHalfWidth: 42
+            cardRadius: 20
+        }
+
+        MetaballBridge {
+            id: islandFrameBridge
+            anchors.fill: parent
+            edge: 0
+            attached: true
+            renderShader: false
+            filletRadius: 24
+            gap: 0
+            open: root.islandOpen
+            targetWidth: root.islandTargetW + 16
+            targetHeight: Math.max(20, root.islandTopOffset + root.islandTargetH + 8 - 32)
+            targetCenter: root.islandTargetCX
+            anchorPos: root.islandTargetCX
+            anchorHalfWidth: 42
+            cardRadius: 20
+        }
+
+        MetaballBridge {
+            id: todoFrameBridge
+            anchors.fill: parent
+            edge: 0
+            attached: true
+            renderShader: false
+            filletRadius: 24
+            gap: 0
+            open: root.todoOpen
+            targetWidth: root.todoTargetW + 16
+            targetHeight: Math.max(20, root.todoTopOffset + root.todoTargetH + 8 - 32)
+            targetCenter: root.todoTargetCX
+            anchorPos: root.todoTargetCX
+            anchorHalfWidth: 52
+            cardRadius: 20
+        }
 
         ShaderEffect {
             anchors.fill: parent
@@ -1593,6 +1705,123 @@ ShellRoot {
             }
             property vector4d frameParams: Qt.vector4d(16.0, 32.0, 10.0, 32.0)
             property vector3d fillRgb: Qt.vector3d(root.cPillBg.r, root.cPillBg.g, root.cPillBg.b)
+            property vector4d panelRect: {
+                const winW = Math.max(1, width);
+                const winH = Math.max(1, height);
+                if (topMetaball.isVisible && (root.activePanel === "" || !root.isRightPanel(root.activePanel))) {
+                    let left = topMetaball.cardCX - topMetaball.drawW * 0.5;
+                    let right = topMetaball.cardCX + topMetaball.drawW * 0.5;
+                    const top = 32.0 + topMetaball.cardCY - topMetaball.drawH * 0.5;
+                    const bot = 32.0 + topMetaball.cardCY + topMetaball.drawH * 0.5;
+                    if (left <= 34.0) left = 0.0;
+                    if (right >= winW - 34.0) right = winW;
+                    const hw = Math.max(0.5, (right - left) * 0.5);
+                    const hh = Math.max(0.5, (bot - top) * 0.5);
+                    return Qt.vector4d(left + hw, top + hh, hw, hh);
+                }
+                if (rightMetaball.isVisible && root.isRightPanel(root.activePanel)) {
+                    const left = rightMetaball.cardCX - rightMetaball.drawW * 0.5;
+                    const right = rightMetaball.cardCX + rightMetaball.drawW * 0.5;
+                    let top = rightMetaball.cardCY - rightMetaball.drawH * 0.5;
+                    let bot = rightMetaball.cardCY + rightMetaball.drawH * 0.5;
+                    if (top <= 34.0) top = 0.0;
+                    if (bot >= winH - 12.0) bot = winH;
+                    const hw = Math.max(0.5, (right - left) * 0.5);
+                    const hh = Math.max(0.5, (bot - top) * 0.5);
+                    return Qt.vector4d(left + hw, top + hh, hw, hh);
+                }
+                return Qt.vector4d(0, 0, 0, 0);
+            }
+            property vector4d panelParams: {
+                if (topMetaball.isVisible && (root.activePanel === "" || !root.isRightPanel(root.activePanel))) {
+                    return Qt.vector4d(topMetaball.dynamicRadius, Math.max(10.0, topMetaball.curFillet * 1.15), 1.0, 0.0);
+                }
+                if (rightMetaball.isVisible && root.isRightPanel(root.activePanel)) {
+                    return Qt.vector4d(rightMetaball.dynamicRadius, Math.max(10.0, rightMetaball.curFillet * 1.15), 1.0, 0.0);
+                }
+                return Qt.vector4d(20.0, 0.0, 0.0, 0.0);
+            }
+            property vector4d statsRect: {
+                if (statsMetaball.isVisible) {
+                    const statsWinY = (frameBgWin.height - statsPopup.height) * 0.5;
+                    return Qt.vector4d(
+                        32.0 + statsMetaball.cardCX,
+                        statsWinY + statsMetaball.cardCY,
+                        statsMetaball.drawW * 0.5,
+                        statsMetaball.drawH * 0.5
+                    );
+                }
+                return Qt.vector4d(0, 0, 0, 0);
+            }
+            property vector4d statsParams: statsMetaball.isVisible
+                ? Qt.vector4d(statsMetaball.dynamicRadius, Math.max(10.0, statsMetaball.curFillet * 1.15), 1.0, 0.0)
+                : Qt.vector4d(20.0, 0.0, 0.0, 0.0)
+            property vector4d vaultRect: {
+                if (eventHorizon.panelBridgeVisible) {
+                    const winH = Math.max(1, height);
+                    const vaultWinY = winH - 10.0 - eventHorizon.panelWinHeight;
+                    let left = 32.0 + eventHorizon.panelBridgeCX - eventHorizon.panelBridgeW * 0.5;
+                    const right = 32.0 + eventHorizon.panelBridgeCX + eventHorizon.panelBridgeW * 0.5;
+                    const top = vaultWinY + eventHorizon.panelBridgeCY - eventHorizon.panelBridgeH * 0.5;
+                    let bot = vaultWinY + eventHorizon.panelBridgeCY + eventHorizon.panelBridgeH * 0.5;
+                    if (left <= 34.0) left = 0.0;
+                    if (bot >= winH - 12.0) bot = winH;
+                    const hw = Math.max(0.5, (right - left) * 0.5);
+                    const hh = Math.max(0.5, (bot - top) * 0.5);
+                    return Qt.vector4d(left + hw, top + hh, hw, hh);
+                }
+                return Qt.vector4d(0, 0, 0, 0);
+            }
+            property vector4d vaultParams: eventHorizon.panelBridgeVisible
+                ? Qt.vector4d(eventHorizon.panelBridgeR, Math.max(10.0, eventHorizon.panelBridgeFillet * 1.15), 1.0, 0.0)
+                : Qt.vector4d(20.0, 0.0, 0.0, 0.0)
+            property vector4d notifRect: {
+                if (notifMetaball.isVisible) {
+                    const winH = Math.max(1, height);
+                    const depth = Math.max(0.0, notifMetaball.attachedDepth);
+                    const right = 32.0 + depth + 8.0 * notifMetaball.pClamped;
+                    const left = 0.0;
+                    const top = 0.0;
+                    const bot = winH;
+                    const hw = Math.max(0.5, (right - left) * 0.5);
+                    const hh = Math.max(0.5, (bot - top) * 0.5);
+                    return Qt.vector4d(left + hw, top + hh, hw, hh);
+                }
+                return Qt.vector4d(0, 0, 0, 0);
+            }
+            property vector4d notifParams: notifMetaball.isVisible
+                ? Qt.vector4d(0.0, Math.max(10.0, notifMetaball.curFillet * 1.15), 1.0, 0.0)
+                : Qt.vector4d(20.0, 0.0, 0.0, 0.0)
+            property vector4d islandRect: {
+                if (islandFrameBridge.isVisible) {
+                    const left = islandFrameBridge.cardCX - islandFrameBridge.drawW * 0.5;
+                    const right = islandFrameBridge.cardCX + islandFrameBridge.drawW * 0.5;
+                    const top = 0.0;
+                    const bot = 32.0 + Math.max(0.0, islandFrameBridge.attachedDepth);
+                    const hw = Math.max(0.5, (right - left) * 0.5);
+                    const hh = Math.max(0.5, (bot - top) * 0.5);
+                    return Qt.vector4d(left + hw, top + hh, hw, hh);
+                }
+                return Qt.vector4d(0, 0, 0, 0);
+            }
+            property vector4d islandParams: islandFrameBridge.isVisible
+                ? Qt.vector4d(20.0, Math.max(18.0, islandFrameBridge.curFillet * 1.15), 1.0, 0.0)
+                : Qt.vector4d(20.0, 0.0, 0.0, 0.0)
+            property vector4d todoRect: {
+                if (todoFrameBridge.isVisible) {
+                    const left = todoFrameBridge.cardCX - todoFrameBridge.drawW * 0.5;
+                    const right = todoFrameBridge.cardCX + todoFrameBridge.drawW * 0.5;
+                    const top = 0.0;
+                    const bot = 32.0 + Math.max(0.0, todoFrameBridge.attachedDepth);
+                    const hw = Math.max(0.5, (right - left) * 0.5);
+                    const hh = Math.max(0.5, (bot - top) * 0.5);
+                    return Qt.vector4d(left + hw, top + hh, hw, hh);
+                }
+                return Qt.vector4d(0, 0, 0, 0);
+            }
+            property vector4d todoParams: todoFrameBridge.isVisible
+                ? Qt.vector4d(20.0, Math.max(18.0, todoFrameBridge.curFillet * 1.15), 1.0, 0.0)
+                : Qt.vector4d(20.0, 0.0, 0.0, 0.0)
             fragmentShader: Qt.resolvedUrl("shaders/audio_wave_border.frag.qsb")
         }
     }
@@ -1832,9 +2061,14 @@ ShellRoot {
         }
         readonly property real activeCardX: {
             const winW = popupWin.width > 100 ? popupWin.width : bar.width;
-            const minX = (root.activePanel === "mpris" || root.activePanel === "weather" || root.activePanel === "battery") ? 40 : 36;
-            const maxX = Math.max(minX, winW - activeCardWidth - 36);
-            return Math.max(minX, Math.min(maxX, root.popupAnchorX - activeCardWidth / 2));
+            const leftEdge = 32;
+            const rightEdge = Math.max(leftEdge, winW - 32);
+            const rawX = root.popupAnchorX - activeCardWidth / 2;
+            let x = Math.max(leftEdge, Math.min(rightEdge - activeCardWidth, rawX));
+            // Merge cleanly with side rails when near a corner (no sliver gap!)
+            if (x - leftEdge < 48) x = leftEdge;
+            if (rightEdge - (x + activeCardWidth) < 48) x = rightEdge - activeCardWidth;
+            return x;
         }
 
         // Click anywhere outside the card to collapse it
@@ -1843,12 +2077,15 @@ ShellRoot {
             onClicked: root.closePanel()
         }
 
-        // Liquid Mercury / Metaball SDF backdrop oozing from the 32px top bar
+        // Spring controller driving frameBgWin's unified expanded bar surface
         MetaballBridge {
             id: topMetaball
             anchors.fill: parent
             edge: 0
-            gap: 8
+            attached: true
+            renderShader: false
+            filletRadius: 24
+            gap: 0
             open: root.panelShown && root.activePanel !== "" && !root.isRightPanel(root.activePanel)
             targetWidth: popupWin.activeCardWidth
             targetHeight: popupWin.activeCardHeight
@@ -1858,11 +2095,9 @@ ShellRoot {
                 Math.min(popupWin.activeCardX + popupWin.activeCardWidth - 36, root.popupAnchorX)
             )
             anchorHalfWidth: 38
-            cardRadius: 18
-            fillColor: root.activePanel === "mpris" || root.activePanel === "weather" || root.activePanel === "battery"
-                ? "#c410121a"
-                : "#a810121a"
-            borderColor: root.cPillBorder
+            cardRadius: 20
+            fillColor: root.cPillBg
+            borderColor: "transparent"
             accentColor: root.cAccent
             onIsVisibleChanged: {
                 if (!isVisible && !root.panelShown && !rightMetaball.isVisible) {
@@ -2110,9 +2345,15 @@ ShellRoot {
         readonly property real activeCardHeight: root.activePanel === "calendar" ? calendarPopupCard.height : rightPanelCard.implicitHeight
         readonly property real activeCardCenterY: {
             const winH = rightPopupWin.height > 100 ? rightPopupWin.height : rightRail.height;
-            const minCY = 12 + activeCardHeight / 2;
-            const maxCY = Math.max(minCY, winH - 12 - activeCardHeight / 2);
-            return Math.max(minCY, Math.min(maxCY, root.rightPopupAnchorY));
+            const topEdge = 32;
+            const botEdge = Math.max(topEdge + activeCardHeight, winH - 10);
+            const minCY = topEdge + activeCardHeight / 2;
+            const maxCY = botEdge - activeCardHeight / 2;
+            let cy = Math.max(minCY, Math.min(maxCY, root.rightPopupAnchorY));
+            // Merge cleanly with top/bottom rails when near a corner (no sliver gap!)
+            if (cy - minCY < 48) cy = minCY;
+            if (maxCY - cy < 48) cy = maxCY;
+            return cy;
         }
 
         // Click anywhere outside the card to collapse it
@@ -2121,12 +2362,15 @@ ShellRoot {
             onClicked: root.closePanel()
         }
 
-        // Liquid Mercury / Metaball SDF backdrop oozing leftward from the 32px right rail
+        // Spring controller driving frameBgWin's unified expanded bar surface
         MetaballBridge {
             id: rightMetaball
             anchors.fill: parent
             edge: 2
-            gap: 8
+            attached: true
+            renderShader: false
+            filletRadius: 24
+            gap: 0
             open: root.panelShown && root.isRightPanel(root.activePanel)
             targetWidth: rightPopupWin.activeCardWidth
             targetHeight: rightPopupWin.activeCardHeight
@@ -2137,9 +2381,9 @@ ShellRoot {
                 return Math.max(top + 28, Math.min(bot - 28, root.rightPopupAnchorY));
             }
             anchorHalfWidth: 34
-            cardRadius: 18
-            fillColor: "#c410121a"
-            borderColor: root.cPillBorder
+            cardRadius: 20
+            fillColor: root.cPillBg
+            borderColor: "transparent"
             accentColor: root.cAccent
             onIsVisibleChanged: {
                 if (!isVisible && !root.panelShown && !topMetaball.isVisible) {
@@ -3285,16 +3529,19 @@ ShellRoot {
             id: statsMetaball
             anchors.fill: parent
             edge: 1
-            gap: 8
+            attached: true
+            renderShader: false
+            filletRadius: 24
+            gap: 0
             open: root.statsPanelOpen
             targetWidth: 356
             targetHeight: 318
             targetCenter: height / 2
             anchorPos: height / 2
             anchorHalfWidth: 42
-            cardRadius: 18
-            fillColor: "#c410121a"
-            borderColor: root.cPillBorder
+            cardRadius: 20
+            fillColor: root.cPillBg
+            borderColor: "transparent"
             accentColor: root.cAccent
         }
 

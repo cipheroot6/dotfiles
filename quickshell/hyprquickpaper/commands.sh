@@ -34,6 +34,53 @@ CUSTOM_CMD=$(jq -r '.custom_command // ""' "$CONFIG")
 NOTIFY_ENABLED=$(jq -r '.notify_on_apply // false' "$CONFIG")
 VIDEO_EXT_PATTERN=$(get_video_extensions_pattern "$CONFIG")
 
+# Optional blur level (0..100). Explicit second argument overrides config.json.
+if [ -n "${2:-}" ] && [[ "$2" =~ ^-?[0-9]+$ ]]; then
+    BLUR_LEVEL="$2"
+else
+    BLUR_LEVEL=$(jq -r '.wallpaper_blur // 0' "$CONFIG")
+    [[ "$BLUR_LEVEL" =~ ^-?[0-9]+$ ]] || BLUR_LEVEL=0
+fi
+(( BLUR_LEVEL < 0 )) && BLUR_LEVEL=0
+(( BLUR_LEVEL > 100 )) && BLUR_LEVEL=100
+
+BLUR_SIGMA=""
+if (( BLUR_LEVEL > 0 )); then
+    BLUR_SIGMA=$(awk -v b="$BLUR_LEVEL" 'BEGIN { printf "%.2f", b * 0.25 }')
+fi
+
+# Generate a transient blurred copy of a static image (no cache).
+prepare_blurred_wallpaper() {
+    local src="$1"
+    local blur="$2"
+    local sigma="$3"
+    local out="${XDG_RUNTIME_DIR:-/tmp}/hyprquickpaper-blurred.jpg"
+
+    if (( blur <= 0 )); then
+        rm -f "$out"
+        echo "$src"
+        return 0
+    fi
+
+    if ! command -v magick &>/dev/null; then
+        echo "⚠️  magick not found; applying unblurred wallpaper." >&2
+        echo "$src"
+        return 0
+    fi
+
+    local tmp_out="${out}.tmp.$$.jpg"
+    if magick "$src" -blur "0x${sigma}" -quality 92 "$tmp_out"; then
+        mv -f "$tmp_out" "$out"
+    else
+        rm -f "$tmp_out"
+        echo "⚠️  Failed to blur wallpaper; applying original." >&2
+        echo "$src"
+        return 0
+    fi
+
+    echo "$out"
+}
+
 # Tracks whether the wallpaper was actually applied. Used to decide which
 # notification to send (and whether post_apply hooks should announce
 # success). Set to true by each success path below.
@@ -92,7 +139,11 @@ if is_video "$WALLPAPER" "$VIDEO_EXT_PATTERN"; then
 
         # -f forks mpvpaper into the background itself, so we don't also
         # need a trailing '&' here.
-        mpvpaper -f -o "no-audio loop" "$MONITOR" "$WALLPAPER"
+        MPV_OPTS="no-audio loop"
+        if (( BLUR_LEVEL > 0 )); then
+            MPV_OPTS="$MPV_OPTS vf=gblur=sigma=${BLUR_SIGMA}"
+        fi
+        mpvpaper -f -o "$MPV_OPTS" "$MONITOR" "$WALLPAPER"
 
         sleep 1
         if pgrep -f "mpvpaper.*$WALLPAPER" >/dev/null; then
@@ -108,14 +159,19 @@ if is_video "$WALLPAPER" "$VIDEO_EXT_PATTERN"; then
         exit 1
     fi
 else
-    # For images, the picked file IS the still image.
+    # For images, the picked file IS the still image (kept unblurred for
+    # post_apply theming hooks and current_wallpaper tracking).
     WALLPAPER_STILL="$WALLPAPER"
+    APPLY_WALLPAPER=$(prepare_blurred_wallpaper "$WALLPAPER" "$BLUR_LEVEL" "$BLUR_SIGMA")
+    if [ "$APPLY_WALLPAPER" != "$WALLPAPER" ]; then
+        echo "Using blurred wallpaper (${BLUR_LEVEL}%, sigma=${BLUR_SIGMA}): $APPLY_WALLPAPER"
+    fi
 
     # ---- Priority 1: user's custom command ----------------------------
     if [ -n "$CUSTOM_CMD" ]; then
         echo "Using custom_command from config.json:"
         echo "    $CUSTOM_CMD"
-        WALLPAPER="$WALLPAPER" bash -c "$CUSTOM_CMD"
+        WALLPAPER="$APPLY_WALLPAPER" bash -c "$CUSTOM_CMD"
         status=$?
         if [ "$status" -eq 0 ]; then
             OVERALL_SUCCESS=true
@@ -123,7 +179,7 @@ else
             echo ""
             echo "⚠️  custom_command failed (exit $status)."
             echo "    Verify the command works standalone:"
-            echo "        WALLPAPER=\"$WALLPAPER\" $CUSTOM_CMD"
+            echo "        WALLPAPER=\"$APPLY_WALLPAPER\" $CUSTOM_CMD"
             echo ""
         fi
     else
@@ -177,26 +233,26 @@ else
             echo "Using $TOOL for image wallpaper: $WALLPAPER"
             case "$TOOL" in
                 awww|swww)
-                    awww img "$WALLPAPER" --transition-type grow --transition-duration 1 --transition-fps 60 || status=$?
+                    awww img "$APPLY_WALLPAPER" --transition-type grow --transition-duration 1 --transition-fps 60 || status=$?
                     ;;
                 hyprpaper)
-                    hyprctl hyprpaper preload "$WALLPAPER" 2>/dev/null
-                    hyprctl hyprpaper wallpaper ",$WALLPAPER" || status=$?
+                    hyprctl hyprpaper preload "$APPLY_WALLPAPER" 2>/dev/null
+                    hyprctl hyprpaper wallpaper ",$APPLY_WALLPAPER" || status=$?
                     ;;
                 waypaper)
-                    waypaper --wallpaper "$WALLPAPER" || status=$?
+                    waypaper --wallpaper "$APPLY_WALLPAPER" || status=$?
                     ;;
                 swaybg)
                     pkill swaybg 2>/dev/null
-                    swaybg -i "$WALLPAPER" -m fill &
+                    swaybg -i "$APPLY_WALLPAPER" -m fill &
                     ;;
                 feh)
                     # X11 / XWayland only — not truly Wayland-native
-                    feh --bg-fill "$WALLPAPER" || status=$?
+                    feh --bg-fill "$APPLY_WALLPAPER" || status=$?
                     ;;
                 *)
                     echo "hyprquickpaper: unknown wallpaper_tool '$TOOL' in config.json, defaulting to awww" >&2
-                    awww img "$WALLPAPER" --transition-type grow --transition-duration 1 || status=$?
+                    awww img "$APPLY_WALLPAPER" --transition-type grow --transition-duration 1 || status=$?
                     ;;
             esac
         else

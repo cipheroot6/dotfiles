@@ -1,6 +1,8 @@
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import "."
+import QtQuick.Effects
 import QtQuick.Shapes
 import Qt5Compat.GraphicalEffects
 import Qt.labs.folderlistmodel
@@ -272,6 +274,13 @@ PanelWindow {
     Image {
         id: bgImage
         anchors.fill: parent
+        layer.enabled: blurSlider.value > 0
+        layer.effect: MultiEffect {
+            blurEnabled: true
+            blur: blurSlider.value / 100.0
+            blurMax: 64
+            autoPaddingEnabled: false
+        }
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         cache: false
@@ -482,7 +491,8 @@ PanelWindow {
         function activateCurrent() {
             if (folderModel.count === 0) return;
             const path = folderModel.get(selectedIndex, "filePath");
-            Quickshell.execDetached(["bash", Quickshell.shellPath("commands.sh"), path]);
+            blurSlider.persistNow();
+        Quickshell.execDetached(["bash", Quickshell.shellPath("commands.sh"), path, String(blurSlider.value)]);
             Qt.quit();
         }
 
@@ -727,50 +737,56 @@ PanelWindow {
         }
     }
 
-    // Floating Search Box (type anywhere to search)
-    Rectangle {
-        id: searchBox
+    // Floating Top Controls: Search Box + Blur Slider
+    Row {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 28
-        width: 360
-        height: 40
-        radius: 16
-        color: "#990a0a0e"
-        border.width: 1
-        border.color: searchInput.activeFocus ? "#88ffffff" : "#26ffffff"
+        spacing: 12
         z: 500
 
-        TextInput {
-            id: searchInput
-            anchors.fill: parent
-            anchors.leftMargin: 18
-            anchors.rightMargin: 18
-            verticalAlignment: TextInput.AlignVCenter
-            color: "#f2f2f2"
-            font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 14
-            clip: true
-            selectByMouse: true
-            focus: true
+        Rectangle {
+            id: searchBox
+            width: 340
+            height: 40
+            radius: 16
+            color: "#990a0a0e"
+            border.width: 1
+            border.color: searchInput.activeFocus ? "#88ffffff" : "#26ffffff"
 
-            onTextChanged: main.searchQuery = text
+            TextInput {
+                id: searchInput
+                anchors.fill: parent
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
+                verticalAlignment: TextInput.AlignVCenter
+                color: "#f2f2f2"
+                font.family: "JetBrainsMono Nerd Font Propo"; font.pixelSize: 14
+                clip: true
+                selectByMouse: true
+                focus: true
 
-            Keys.priority: Keys.BeforeItem
-            Keys.onPressed: function (event) {
-                if (main.handleNavKey(event)) {
-                    event.accepted = true;
+                onTextChanged: main.searchQuery = text
+
+                Keys.priority: Keys.BeforeItem
+                Keys.onPressed: function (event) {
+                    if (main.handleNavKey(event)) {
+                        event.accepted = true;
+                    }
+                }
+
+                Text {
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    text: "Type to search wallpapers..."
+                    color: "#88ffffff"
+                    font.pixelSize: 14
+                    visible: searchInput.text.length === 0
                 }
             }
-
-            Text {
-                anchors.fill: parent
-                verticalAlignment: Text.AlignVCenter
-                text: "Type to search wallpapers..."
-                color: "#88ffffff"
-                font.pixelSize: 14
-                visible: searchInput.text.length === 0
-            }
         }
+
+        BlurSlider { id: blurSlider }
     }
 
 }

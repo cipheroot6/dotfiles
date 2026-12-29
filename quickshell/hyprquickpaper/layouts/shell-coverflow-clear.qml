@@ -1,6 +1,7 @@
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import "."
 import QtQuick.Controls
 import QtQuick.Effects
 import Qt.labs.folderlistmodel
@@ -243,6 +244,13 @@ PanelWindow {
     Item {
         id: backgroundLayer
         anchors.fill: parent
+        layer.enabled: blurSlider.value > 0
+        layer.effect: MultiEffect {
+            blurEnabled: true
+            blur: blurSlider.value / 100.0
+            blurMax: 64
+            autoPaddingEnabled: false
+        }
 
         Image {
             id: bgImageA
@@ -348,7 +356,8 @@ PanelWindow {
 
         function activateCurrent() {
             const path = folderModel.get(pathView.currentIndex, "filePath");
-            Quickshell.execDetached(["bash", Quickshell.shellPath("commands.sh"), path]);
+            blurSlider.persistNow();
+        Quickshell.execDetached(["bash", Quickshell.shellPath("commands.sh"), path, String(blurSlider.value)]);
             Qt.quit();
         }
 
@@ -595,46 +604,52 @@ PanelWindow {
 
         Item { width: 1; height: 14 }
 
-        Rectangle {
-            id: searchBox
+        Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 360
-            height: 40
-            radius: 16
-            color: "#990a0a0e"
-            border.width: 1
-            border.color: searchInput.activeFocus ? "#88ffffff" : "#26ffffff"
+            spacing: 12
 
-            TextInput {
-                id: searchInput
-                anchors.fill: parent
-                anchors.leftMargin: 18
-                anchors.rightMargin: 18
-                verticalAlignment: TextInput.AlignVCenter
-                color: "#f2f2f2"
-                font.pixelSize: 14
-                clip: true
-                selectByMouse: true
+            Rectangle {
+                id: searchBox
+                width: 340
+                height: 40
+                radius: 16
+                color: "#990a0a0e"
+                border.width: 1
+                border.color: searchInput.activeFocus ? "#88ffffff" : "#26ffffff"
 
-                onTextChanged: searchQuery = text
+                TextInput {
+                    id: searchInput
+                    anchors.fill: parent
+                    anchors.leftMargin: 18
+                    anchors.rightMargin: 18
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: "#f2f2f2"
+                    font.pixelSize: 14
+                    clip: true
+                    selectByMouse: true
 
-                focus: true
-                Keys.priority: Keys.BeforeItem
-                Keys.onPressed: function (event) {
-                    if (main.handleNavKey(event)) {
-                        event.accepted = true;
+                    onTextChanged: searchQuery = text
+
+                    focus: true
+                    Keys.priority: Keys.BeforeItem
+                    Keys.onPressed: function (event) {
+                        if (main.handleNavKey(event)) {
+                            event.accepted = true;
+                        }
+                    }
+
+                    Text {
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        text: "Type to search wallpapers..."
+                        color: "#88ffffff"
+                        font.pixelSize: 14
+                        visible: searchInput.text.length === 0
                     }
                 }
-
-                Text {
-                    anchors.fill: parent
-                    verticalAlignment: Text.AlignVCenter
-                    text: "Type to search wallpapers..."
-                    color: "#88ffffff"
-                    font.pixelSize: 14
-                    visible: searchInput.text.length === 0
-                }
             }
+
+            BlurSlider { id: blurSlider }
         }
     }
 }

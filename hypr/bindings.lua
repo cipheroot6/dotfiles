@@ -11,6 +11,7 @@ local filemanager = "nautilus --new-window"
 local island        = "$HOME/.config/quickshell/dynamic_island"
 local launcher      = 'qs ipc -p "' .. island .. '/shell.qml" call launcher toggle'
 local overview      = 'qs ipc -p "' .. island .. '/shell.qml" call overview toggle'
+local aiprompt      = 'qs ipc -p "' .. island .. '/shell.qml" call aiprompt toggle'
 local island_launch = 'QML2_IMPORT_PATH="' .. island .. '" exec quickshell -p "' .. island .. '/shell.qml"'
 local island_toggle = 'pkill -f "^quickshell .*dynamic_island/shell.qml" || (' .. island_launch .. ')'
 
@@ -28,6 +29,7 @@ hl.bind("SUPER + SPACE",              hl.dsp.exec_cmd(launcher), { description =
 hl.bind("SUPER + SHIFT + F",          hl.dsp.exec_cmd(filemanager), { description = "File manager" })
 hl.bind("SUPER + X",                  hl.dsp.exec_cmd("antigravity"))
 hl.bind("SUPER + A",                  hl.dsp.exec_cmd("antigravity"))
+hl.bind("SUPER + SHIFT + A",          hl.dsp.exec_cmd(aiprompt), { description = "AI prompt" })
 hl.bind("SUPER + B",                  hl.dsp.exec_cmd(browser), { description = "Zen Browser" })
 hl.bind("SUPER + ALT + B",            hl.dsp.exec_cmd("firefox --private-window"), { description = "Firefox (private)" })
 hl.bind("SUPER + SHIFT + B",          hl.dsp.exec_cmd("brave"), { description = "Brave" })
