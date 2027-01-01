@@ -494,11 +494,50 @@ void SysBackend::updateBrightness() {
 }
 
 void SysBackend::checkDefaultAudioDevice() {
+    // Emit two lines: (1) raw default sink name, (2) resolved hardware sink when easyeffects_sink is default.
+    const QString script = QStringLiteral(
+        "def=$(pactl get-default-sink 2>/dev/null || true)\n"
+        "hw=\"$def\"\n"
+        "if [ \"$def\" = \"easyeffects_sink\" ]; then\n"
+        "  sinks=$(pactl list sinks short 2>/dev/null | awk '{print $2}' || true)\n"
+        "  hw=\"\"\n"
+        "  if command -v pw-link >/dev/null 2>&1; then\n"
+        "    linked=$(pw-link -l 2>/dev/null | awk '\n"
+        "      /^ee_soe_output_level:output_(FL|FR|MONO)$/ { inside=1; next }\n"
+        "      /^[^[:space:]]/ { inside=0 }\n"
+        "      inside && /\\|->/ {\n"
+        "        sub(/^.*\\|->[[:space:]]*/, \"\")\n"
+        "        sub(/:playback_.*$/, \"\")\n"
+        "        if ($0 != \"\" && $0 != \"easyeffects_sink\") { print; exit }\n"
+        "      }\n"
+        "    ' || true)\n"
+        "    if [ -n \"$linked\" ] && printf '%s\\n' \"$sinks\" | grep -qxF \"$linked\"; then\n"
+        "      hw=\"$linked\"\n"
+        "    fi\n"
+        "  fi\n"
+        "  if [ -z \"$hw\" ] && [ -f \"$HOME/.config/easyeffects/db/easyeffectsrc\" ]; then\n"
+        "    use_def=$(grep -E '^\\s*useDefaultOutputDevice\\s*=' \"$HOME/.config/easyeffects/db/easyeffectsrc\" | head -n1 | sed 's/^[^=]*=\\s*//' | tr -d '\\r' | xargs | tr '[:upper:]' '[:lower:]' || true)\n"
+        "    if [ \"$use_def\" = \"false\" ]; then\n"
+        "      ee_dev=$(grep -E '^\\s*outputDevice\\s*=' \"$HOME/.config/easyeffects/db/easyeffectsrc\" | head -n1 | sed 's/^[^=]*=\\s*//' | tr -d '\\r' | xargs || true)\n"
+        "      if [ -n \"$ee_dev\" ] && printf '%s\\n' \"$sinks\" | grep -qxF \"$ee_dev\"; then\n"
+        "        hw=\"$ee_dev\"\n"
+        "      fi\n"
+        "    fi\n"
+        "  fi\n"
+        "  if [ -z \"$hw\" ]; then\n"
+        "    hw=$(printf '%s\\n' \"$sinks\" | grep '^bluez_output\\.' | head -n1 || true)\n"
+        "  fi\n"
+        "  if [ -z \"$hw\" ]; then\n"
+        "    hw=$(printf '%s\\n' \"$sinks\" | awk '$1 != \"\" && $1 != \"easyeffects_sink\" {print $1; exit}')\n"
+        "  fi\n"
+        "fi\n"
+        "printf '%s\\n%s\\n' \"$def\" \"${hw:-$def}\"\n"
+    );
     startTimedProcess(
         m_defaultSinkQueryProcess,
         m_defaultSinkQueryTimeoutTimer,
-        QStringLiteral("pactl"),
-        QStringList() << QStringLiteral("get-default-sink")
+        QStringLiteral("sh"),
+        QStringList() << QStringLiteral("-c") << script
     );
 }
 
@@ -506,12 +545,17 @@ void SysBackend::handleDefaultSinkQueryFinished(int exitCode, QProcess::ExitStat
     if (m_defaultSinkQueryTimeoutTimer) m_defaultSinkQueryTimeoutTimer->stop();
     if (!m_defaultSinkQueryProcess || exitStatus != QProcess::NormalExit || exitCode != 0) return;
 
-    const QString sinkName = QString::fromUtf8(m_defaultSinkQueryProcess->readAllStandardOutput()).trimmed();
+    const QString output = QString::fromUtf8(m_defaultSinkQueryProcess->readAllStandardOutput());
+    const QStringList lines = output.split('\n');
+    const QString sinkName = lines.value(0).trimmed();
+    const QString effectiveSink = lines.value(1).trimmed();
+
     if (!sinkName.isEmpty() && sinkName != m_defaultSinkName) {
         m_defaultSinkName = sinkName;
         emit defaultSinkNameChanged(m_defaultSinkName);
     }
-    const bool isBtNow = sinkName.contains("bluez");
+    const QString btCheckSink = effectiveSink.isEmpty() ? sinkName : effectiveSink;
+    const bool isBtNow = btCheckSink.contains(QStringLiteral("bluez"));
 
     if (isBtNow != m_isBluetoothAudio) {
         m_isBluetoothAudio = isBtNow;

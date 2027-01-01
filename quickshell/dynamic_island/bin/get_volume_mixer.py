@@ -43,9 +43,39 @@ def get_easyeffects_output_device():
     cfg.optionxform = str
     try:
         cfg.read(EASYEFFECTS_RC, encoding="utf-8")
+        use_default = cfg.get("StreamOutputs", "useDefaultOutputDevice", fallback="true").strip().lower()
+        if use_default != "false":
+            return ""
         return cfg.get("StreamOutputs", "outputDevice", fallback="").strip()
     except Exception:
         return ""
+
+
+def get_live_easyeffects_sink():
+    if not shutil.which("pw-link"):
+        return ""
+    try:
+        output = run(["pw-link", "-l"])
+    except Exception:
+        return ""
+    inside = False
+    for raw in output.splitlines():
+        line = raw.rstrip()
+        if not line:
+            continue
+        if not line[0].isspace():
+            inside = line.strip() in (
+                "ee_soe_output_level:output_FL",
+                "ee_soe_output_level:output_FR",
+                "ee_soe_output_level:output_MONO",
+            )
+            continue
+        if inside and "|->" in line:
+            target = line.split("|->", 1)[1].strip()
+            sink_name = target.split(":playback_", 1)[0].strip()
+            if sink_name and sink_name != EASYEFFECTS_SINK_NAME:
+                return sink_name
+    return ""
 
 
 def set_easyeffects_output_device(sink_name):
@@ -135,9 +165,12 @@ def get_sinks():
 
     active_sink_name = default_sink
     if ee_active and default_sink == EASYEFFECTS_SINK_NAME:
-        ee_out = get_easyeffects_output_device()
         visible_names = {s["name"] for s in visible_sinks}
-        if ee_out in visible_names:
+        live_ee = get_live_easyeffects_sink()
+        ee_out = get_easyeffects_output_device()
+        if live_ee in visible_names:
+            active_sink_name = live_ee
+        elif ee_out in visible_names:
             active_sink_name = ee_out
         else:
             bt_names = [s["name"] for s in visible_sinks if s["name"].startswith("bluez_output.")]
@@ -224,7 +257,7 @@ def unload_combine_modules():
             )
 
 
-def _restart_easyeffects():
+def _quit_easyeffects():
     if not shutil.which("easyeffects"):
         return
     subprocess.run(
@@ -232,10 +265,15 @@ def _restart_easyeffects():
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    for _ in range(20):
+    for _ in range(30):
         if not has_easyeffects_sink():
             break
         time.sleep(0.1)
+
+
+def _start_easyeffects():
+    if not shutil.which("easyeffects"):
+        return
     subprocess.Popen(
         ["easyeffects", "--service-mode", "--hide-window"],
         stdin=subprocess.DEVNULL,
@@ -249,12 +287,24 @@ def _restart_easyeffects():
         time.sleep(0.1)
 
 
+def _restart_easyeffects():
+    _quit_easyeffects()
+    _start_easyeffects()
+
+
 def _route_output(sink_name):
     if has_easyeffects_sink():
+        prev_live = get_live_easyeffects_sink()
         prev_out = get_easyeffects_output_device()
-        set_easyeffects_output_device(sink_name)
-        if prev_out != sink_name:
-            _restart_easyeffects()
+        need_switch = (prev_live != sink_name) or (prev_out != sink_name)
+        if need_switch:
+            # Quit EasyEffects BEFORE editing easyeffectsrc so it cannot overwrite
+            # the new outputDevice with its stale in-memory config during shutdown.
+            _quit_easyeffects()
+            set_easyeffects_output_device(sink_name)
+            _start_easyeffects()
+        else:
+            set_easyeffects_output_device(sink_name)
         subprocess.run(
             ["pactl", "set-default-sink", EASYEFFECTS_SINK_NAME],
             stdout=subprocess.DEVNULL,

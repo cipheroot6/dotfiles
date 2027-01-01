@@ -18,6 +18,15 @@ Scope {
         todoVariants.instances.forEach((w) => { if (w) w.toggle(); });
     }
 
+    function toggleJournal() {
+        shellRoot.forEachWindow((w) => { if (w && w.closeControlCenter) w.closeControlCenter(); });
+        journalVariants.instances.forEach((w) => { if (w) w.toggle(); });
+    }
+
+    function lockJournal() {
+        journalVariants.instances.forEach((w) => { if (w) w.lock(); });
+    }
+
     function forEachWindow(callback) {
         const windows = panelVariants.instances ? panelVariants.instances : [];
         for (let index = 0; index < windows.length; index++) {
@@ -135,6 +144,13 @@ Scope {
         target: "todo"
         function toggle() {
             todoVariants.instances.forEach((w) => { if (w) w.toggle(); });
+        }
+    }
+
+    IpcHandler {
+        target: "workout"
+        function toggle() {
+            workoutVariants.instances.forEach((w) => { if (w) w.toggle(); });
         }
     }
 
@@ -518,6 +534,12 @@ Scope {
         function toggleCalendar() { shellRoot.dispatchIslandAction("toggleCalendar"); }
     }
 
+    IpcHandler {
+        target: "journal"
+        function toggle() { shellRoot.toggleJournal(); }
+        function lock() { shellRoot.lockJournal(); }
+    }
+
     // Legacy compatibility alias for existing Hyprland/Niri binds targeting "tide"
     IpcHandler {
         target: "tide"
@@ -568,6 +590,28 @@ Scope {
         model: Quickshell.screens
 
         TodoPopup {
+            required property var modelData
+            screen: modelData
+        }
+    }
+
+    Variants {
+        id: journalVariants
+
+        model: Quickshell.screens
+
+        JournalPopup {
+            required property var modelData
+            screen: modelData
+        }
+    }
+
+    Variants {
+        id: workoutVariants
+
+        model: Quickshell.screens
+
+        WorkoutPopup {
             required property var modelData
             screen: modelData
         }

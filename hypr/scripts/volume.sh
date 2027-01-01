@@ -6,16 +6,51 @@ resolve_sink() {
     local def
     def="$(pactl get-default-sink 2>/dev/null || true)"
     if [[ "$def" == "easyeffects_sink" ]]; then
-        local ee_dev=""
+        local sinks
+        sinks="$(pactl list sinks short 2>/dev/null | awk '{print $2}' || true)"
+
+        # 1. Ground truth: whichever sink EasyEffects is actually linked to right now
+        if command -v pw-link >/dev/null 2>&1; then
+            local linked
+            linked="$(pw-link -l 2>/dev/null | awk '
+                /^ee_soe_output_level:output_(FL|FR|MONO)$/ { inside=1; next }
+                /^[^[:space:]]/ { inside=0 }
+                inside && /\|->/ {
+                    sub(/^.*\|->[[:space:]]*/, "")
+                    sub(/:playback_.*$/, "")
+                    if ($0 != "" && $0 != "easyeffects_sink") { print; exit }
+                }
+            ' || true)"
+            if [[ -n "$linked" ]] && printf '%s\n' "$sinks" | grep -qxF "$linked"; then
+                printf '%s\n' "$linked"
+                return 0
+            fi
+        fi
+
+        # 2. Only trust outputDevice from easyeffectsrc when useDefaultOutputDevice=false
         local ee_cfg="$HOME/.config/easyeffects/db/easyeffectsrc"
         if [[ -f "$ee_cfg" ]]; then
-            ee_dev="$(grep -E '^\s*outputDevice\s*=' "$ee_cfg" | head -n1 | sed 's/^[^=]*=\s*//' | tr -d '\r' | xargs || true)"
+            local use_def ee_dev
+            use_def="$(grep -E '^\s*useDefaultOutputDevice\s*=' "$ee_cfg" | head -n1 | sed 's/^[^=]*=\s*//' | tr -d '\r' | xargs | tr '[:upper:]' '[:lower:]' || true)"
+            if [[ "$use_def" == "false" ]]; then
+                ee_dev="$(grep -E '^\s*outputDevice\s*=' "$ee_cfg" | head -n1 | sed 's/^[^=]*=\s*//' | tr -d '\r' | xargs || true)"
+                if [[ -n "$ee_dev" ]] && printf '%s\n' "$sinks" | grep -qxF "$ee_dev"; then
+                    printf '%s\n' "$ee_dev"
+                    return 0
+                fi
+            fi
         fi
-        if [[ -n "$ee_dev" ]] && pactl list sinks short 2>/dev/null | awk '{print $2}' | grep -qxF "$ee_dev"; then
-            printf '%s\n' "$ee_dev"
+
+        # 3. Prefer connected Bluetooth output (matches WirePlumber priority rule)
+        local bt_sink
+        bt_sink="$(printf '%s\n' "$sinks" | grep '^bluez_output\.' | head -n1 || true)"
+        if [[ -n "$bt_sink" ]]; then
+            printf '%s\n' "$bt_sink"
             return 0
         fi
-        pactl list sinks short 2>/dev/null | awk '$2 != "easyeffects_sink" {print $2; exit}'
+
+        # 4. Fallback to first non-easyeffects sink
+        printf '%s\n' "$sinks" | awk '$1 != "" && $1 != "easyeffects_sink" {print $1; exit}'
         return 0
     fi
     printf '%s\n' "${def:-@DEFAULT_SINK@}"

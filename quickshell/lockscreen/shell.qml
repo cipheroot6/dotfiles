@@ -52,14 +52,25 @@ ShellRoot {
     property bool capsLockOn: false
     signal intruderTriggered()
     property string eeOutputDevice: ""
+    property bool eeUseDefault: true
     readonly property var displayAudioSink: {
         const def = Pipewire.defaultAudioSink;
-        if (def && def.name === "easyeffects_sink" && root.eeOutputDevice !== "" && Pipewire.ready && Pipewire.nodes) {
+        if (def && def.name === "easyeffects_sink" && Pipewire.ready && Pipewire.nodes) {
             const all = Pipewire.nodes.values || [];
+            if (!root.eeUseDefault && root.eeOutputDevice !== "") {
+                for (let i = 0; i < all.length; i++) {
+                    const n = all[i];
+                    if (n && n.name === root.eeOutputDevice) return n;
+                }
+            }
+            let firstHw = null;
             for (let i = 0; i < all.length; i++) {
                 const n = all[i];
-                if (n && n.name === root.eeOutputDevice) return n;
+                if (!n || !n.isSink || n.isStream || n.name === "easyeffects_sink") continue;
+                if (String(n.name || "").indexOf("bluez_output.") === 0) return n;
+                if (!firstHw) firstHw = n;
             }
+            if (firstHw) return firstHw;
         }
         return def;
     }
@@ -141,8 +152,11 @@ ShellRoot {
         onFileChanged: reload()
         onLoaded: {
             const raw = String(text() || "");
+            const um = raw.match(/^\s*useDefaultOutputDevice\s*=\s*(.+?)\s*$/m);
+            const useDef = um ? (um[1].trim().toLowerCase() !== "false") : true;
             const m = raw.match(/^\s*outputDevice\s*=\s*(.+?)\s*$/m);
-            root.eeOutputDevice = m ? m[1].trim() : "";
+            root.eeUseDefault = useDef;
+            root.eeOutputDevice = (!useDef && m) ? m[1].trim() : "";
         }
     }
 
@@ -264,9 +278,14 @@ ShellRoot {
             } else if (p[0] === "psys" && p.length >= 3) {
                 const energyUj = Number(p[1]);
                 const timeMs = Number(p[2]);
+                const maxRangeUj = p.length >= 4 ? Number(p[3]) : 0;
                 if (!isNaN(energyUj) && !isNaN(timeMs)) {
-                    if (root.prevPsysEnergyUj >= 0 && energyUj >= root.prevPsysEnergyUj && timeMs > root.prevPsysTimeMs) {
-                        root.psysWatts = ((energyUj - root.prevPsysEnergyUj) / 1000000.0) / ((timeMs - root.prevPsysTimeMs) / 1000.0);
+                    if (root.prevPsysEnergyUj >= 0 && timeMs > root.prevPsysTimeMs) {
+                        let deltaUj = energyUj - root.prevPsysEnergyUj;
+                        if (deltaUj < 0 && !isNaN(maxRangeUj) && maxRangeUj > 0)
+                            deltaUj += maxRangeUj;
+                        if (deltaUj >= 0)
+                            root.psysWatts = (deltaUj / 1000000.0) / ((timeMs - root.prevPsysTimeMs) / 1000.0);
                     }
                     root.prevPsysEnergyUj = energyUj;
                     root.prevPsysTimeMs = timeMs;

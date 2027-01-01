@@ -25,6 +25,18 @@ ShellRoot {
     property color cSuccess: "#a6e3a1"
     property color cWarn: "#f9e2af"
     property color cInfo: "#89dceb"
+    property string fontUi: "JetBrainsMono Nerd Font Propo"
+
+    // Refined glass hierarchy derived from theme (avoids harsh boxy borders)
+    readonly property color cWell: Qt.rgba(0.04, 0.05, 0.09, 0.30)
+    readonly property color cCard: Qt.rgba(1, 1, 1, 0.055)
+    readonly property color cCardHover: Qt.rgba(1, 1, 1, 0.105)
+    readonly property color cCardBorder: Qt.rgba(1, 1, 1, 0.075)
+    readonly property color cCardBorderHover: Qt.rgba(1, 1, 1, 0.18)
+    readonly property color cHairline: Qt.rgba(1, 1, 1, 0.08)
+    readonly property color cChip: Qt.rgba(1, 1, 1, 0.07)
+    readonly property color cChipHover: Qt.rgba(1, 1, 1, 0.14)
+    readonly property color cChipActive: Qt.rgba(1, 1, 1, 0.18)
 
     FileView {
         id: centralThemeFile
@@ -52,6 +64,7 @@ ShellRoot {
                 if (th.success) root.cSuccess = th.success;
                 if (th.warn) root.cWarn = th.warn;
                 if (th.info) root.cInfo = th.info;
+                if (th.fontUi) root.fontUi = th.fontUi;
             } catch (e) {}
         }
     }
@@ -66,11 +79,11 @@ ShellRoot {
     property string searchQuery: ""
     property bool searchVisible: false
     property var expandedIds: ({})
+    property var expandedGroups: ({})
     property string replyingNotifId: ""
     property string replyDraft: ""
     property string clockText: ""
     property string dateText: ""
-    property bool audioMuted: false
     property string toastText: ""
 
     // Paths
@@ -139,9 +152,30 @@ ShellRoot {
         const grouped = [];
         for (let i = 0; i < order.length; i++) {
             const app = order[i];
-            grouped.push({ isGroupHeader: true, appName: app, count: groups[app].length, id: "grp:" + app });
-            for (let j = 0; j < groups[app].length; j++) {
-                grouped.push(groups[app][j]);
+            const items = groups[app];
+            const isOpen = !!expandedGroups[app];
+            if (items.length === 1) {
+                grouped.push(items[0]);
+            } else {
+                const newest = items[0];
+                const preview = (newest.summary && newest.summary.trim().toLowerCase() !== app.trim().toLowerCase())
+                    ? newest.summary
+                    : (newest.body || newest.summary || "");
+                grouped.push({
+                    isGroupHeader: true,
+                    appName: app,
+                    count: items.length,
+                    expanded: isOpen,
+                    preview: preview,
+                    timestamp: newest.timestamp,
+                    urgency: items.some(x => x.urgency === 2) ? 2 : 1,
+                    id: "grp:" + app
+                });
+                if (isOpen) {
+                    for (let j = 0; j < items.length; j++) {
+                        grouped.push(Object.assign({}, items[j], { inGroup: true }));
+                    }
+                }
             }
         }
         return grouped;
@@ -213,6 +247,11 @@ ShellRoot {
         if (a.indexOf("timer") !== -1 || a.indexOf("alarm") !== -1 || a.indexOf("pomodoro") !== -1) return "󰔛";
         if (a.indexOf("calendar") !== -1) return "󰃭";
         if (a.indexOf("kde") !== -1 || a.indexOf("phone") !== -1 || a.indexOf("sms") !== -1 || a.indexOf("message") !== -1) return "󰄜";
+        if (a.indexOf("network") !== -1 || a.indexOf("wifi") !== -1 || a.indexOf("wi-fi") !== -1 || a.indexOf("nm-") !== -1) return "󰖩";
+        if (a.indexOf("bluetooth") !== -1) return "󰂯";
+        if (a.indexOf("antigravity") !== -1 || a.indexOf("claude") !== -1 || a.indexOf("ai") !== -1) return "󰧑";
+        if (a.indexOf("code") !== -1 || a.indexOf("neovim") !== -1 || a.indexOf("terminal") !== -1 || a.indexOf("ghostty") !== -1 || a.indexOf("kitty") !== -1) return "󰅩";
+        if (a.indexOf("download") !== -1 || a.indexOf("update") !== -1) return "󰇚";
         return "󰂚";
     }
 
@@ -230,6 +269,20 @@ ShellRoot {
         expandedIds = next;
     }
 
+    function toggleGroup(appName) {
+        const next = Object.assign({}, expandedGroups);
+        next[appName] = !next[appName];
+        expandedGroups = next;
+    }
+
+    function dismissLaptopGroup(appName) {
+        laptopNotifs = laptopNotifs.filter(n => n && (String(n.appName || "Notification") !== appName));
+        const next = Object.assign({}, expandedGroups);
+        delete next[appName];
+        expandedGroups = next;
+        saveHistory();
+    }
+
     // ── Open / Close / Tab control ──────────────────────────────────────────
     function open(tabIdx) {
         if (typeof tabIdx === "number" && (tabIdx === 0 || tabIdx === 1)) {
@@ -238,7 +291,6 @@ ShellRoot {
         expanded = true;
         writeStatus();
         updateClock();
-        refreshAudioMute();
         refreshPhoneNotifications();
         if (activeTab === 0) markAllLaptopRead();
     }
@@ -479,18 +531,6 @@ ShellRoot {
     }
 
     // ── Quick Controls ──────────────────────────────────────────────────────
-    function refreshAudioMute() {
-        audioCheckProc.command = ["sh", "-c", "\"$HOME/.config/hypr/scripts/volume.sh\" get 2>/dev/null || true"];
-        audioCheckProc.running = false;
-        audioCheckProc.running = true;
-    }
-
-    function toggleAudioMute() {
-        audioToggleProc.command = ["sh", "-c", "\"$HOME/.config/hypr/scripts/volume.sh\" mute 2>/dev/null && \"$HOME/.config/hypr/scripts/volume.sh\" get 2>/dev/null || true"];
-        audioToggleProc.running = false;
-        audioToggleProc.running = true;
-    }
-
     function openKdeConnectApp() {
         Quickshell.execDetached(["sh", "-c", "kdeconnect-app >/dev/null 2>&1 || kdeconnect-settings >/dev/null 2>&1 &"]);
     }
@@ -702,25 +742,6 @@ ShellRoot {
         onExited: root.phoneLoading = false
     }
 
-    Process {
-        id: audioCheckProc
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: root.audioMuted = text.indexOf("[MUTED]") !== -1
-        }
-    }
-
-    Process {
-        id: audioToggleProc
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                root.audioMuted = text.indexOf("[MUTED]") !== -1;
-                root.showToast(root.audioMuted ? "Audio muted" : "Audio unmuted");
-            }
-        }
-    }
-
     // Listen to desktop notifications without stealing NotificationServer bus name
     Timer {
         id: notifMonRestartTimer
@@ -806,7 +827,6 @@ ShellRoot {
         loadHistory();
         loadDnd();
         refreshPhoneNotifications();
-        refreshAudioMute();
     }
 
     // ── Slide-out Left Sidebar Panel ────────────────────────────────────────
@@ -841,11 +861,11 @@ ShellRoot {
         // Note: PanelWindow already respects bar/rail exclusiveZones (left:32, top:32, bottom:10)
         Rectangle {
             id: drawer
-            readonly property int drawerWidth: 356
+            readonly property int drawerWidth: 316
             width: drawerWidth
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            anchors.topMargin: 6
+            anchors.topMargin: 0
             anchors.bottomMargin: 6
             x: -24 * (1.0 - root.slideProgress)
             opacity: Math.max(0.0, Math.min(1.0, root.slideProgress * 1.35))
@@ -876,8 +896,11 @@ ShellRoot {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 16
-                spacing: 12
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                anchors.topMargin: 2
+                anchors.bottomMargin: 12
+                spacing: 10
 
                 // ── HEADER ──────────────────────────────────────────────────
                 RowLayout {
@@ -885,17 +908,43 @@ ShellRoot {
                     spacing: 8
 
                     ColumnLayout {
-                        spacing: 1
-                        Text {
-                            text: root.clockText
-                            color: root.cText
-                            font.pixelSize: 22
-                            font.weight: Font.Bold
+                        spacing: 2
+                        RowLayout {
+                            spacing: 8
+                            Text {
+                                text: root.clockText
+                                color: root.cText
+                                font.family: root.fontUi
+                                font.pixelSize: 25
+                                font.weight: Font.Bold
+                                font.letterSpacing: -0.5
+                            }
+                            Rectangle {
+                                visible: root.dndEnabled
+                                height: 18
+                                radius: 9
+                                width: dndPillLbl.implicitWidth + 12
+                                color: Qt.rgba(249/255, 226/255, 175/255, 0.16)
+                                border.width: 1
+                                border.color: Qt.rgba(249/255, 226/255, 175/255, 0.4)
+                                Text {
+                                    id: dndPillLbl
+                                    anchors.centerIn: parent
+                                    text: "DND"
+                                    color: root.cWarn
+                                    font.family: root.fontUi
+                                    font.pixelSize: 9
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 0.6
+                                }
+                            }
                         }
                         Text {
-                            text: root.dateText + (root.dndEnabled ? "  ·  DND" : "")
-                            color: root.dndEnabled ? root.cWarn : root.cSubtext
+                            text: root.dateText
+                            color: root.cMuted
+                            font.family: root.fontUi
                             font.pixelSize: 11
+                            font.weight: Font.Medium
                         }
                     }
 
@@ -903,15 +952,18 @@ ShellRoot {
 
                     // Search toggle
                     Rectangle {
-                        width: 32; height: 32; radius: 10
-                        color: root.searchVisible ? root.cSurfaceActive : (searchHover.hovered ? root.cSurfaceHover : root.cSurface)
+                        width: 30; height: 30; radius: 9
+                        color: root.searchVisible ? root.cChipActive : (searchHover.hovered ? root.cChipHover : root.cChip)
                         border.width: 1
-                        border.color: root.searchVisible ? root.cBorderStrong : root.cBorder
+                        border.color: root.searchVisible ? root.cCardBorderHover : (searchHover.hovered ? root.cCardBorder : "transparent")
+                        Behavior on color { ColorAnimation { duration: 130 } }
+                        Behavior on border.color { ColorAnimation { duration: 130 } }
                         Text {
                             anchors.centerIn: parent
                             text: "󰍉"
-                            color: root.cText
-                            font.pixelSize: 15
+                            color: root.searchVisible ? root.cText : root.cSubtext
+                            font.family: root.fontUi
+                            font.pixelSize: 14
                         }
                         HoverHandler { id: searchHover }
                         MouseArea {
@@ -927,15 +979,18 @@ ShellRoot {
 
                     // DND toggle
                     Rectangle {
-                        width: 32; height: 32; radius: 10
-                        color: root.dndEnabled ? Qt.rgba(249/255, 226/255, 175/255, 0.22) : (dndHover.hovered ? root.cSurfaceHover : root.cSurface)
+                        width: 30; height: 30; radius: 9
+                        color: root.dndEnabled ? Qt.rgba(249/255, 226/255, 175/255, 0.18) : (dndHover.hovered ? root.cChipHover : root.cChip)
                         border.width: 1
-                        border.color: root.dndEnabled ? root.cWarn : root.cBorder
+                        border.color: root.dndEnabled ? Qt.rgba(249/255, 226/255, 175/255, 0.45) : (dndHover.hovered ? root.cCardBorder : "transparent")
+                        Behavior on color { ColorAnimation { duration: 130 } }
+                        Behavior on border.color { ColorAnimation { duration: 130 } }
                         Text {
                             anchors.centerIn: parent
                             text: root.dndEnabled ? "󰂛" : "󰂚"
-                            color: root.dndEnabled ? root.cWarn : root.cText
-                            font.pixelSize: 15
+                            color: root.dndEnabled ? root.cWarn : root.cSubtext
+                            font.family: root.fontUi
+                            font.pixelSize: 14
                         }
                         HoverHandler { id: dndHover }
                         MouseArea {
@@ -947,15 +1002,16 @@ ShellRoot {
 
                     // Close button
                     Rectangle {
-                        width: 32; height: 32; radius: 10
-                        color: closeHover.hovered ? root.cSurfaceHover : root.cSurface
+                        width: 30; height: 30; radius: 9
+                        color: closeHover.hovered ? root.cChipHover : root.cChip
                         border.width: 1
-                        border.color: root.cBorder
+                        border.color: closeHover.hovered ? root.cCardBorder : "transparent"
+                        Behavior on color { ColorAnimation { duration: 130 } }
                         Text {
                             anchors.centerIn: parent
                             text: "✕"
-                            color: root.cSubtext
-                            font.pixelSize: 12
+                            color: closeHover.hovered ? root.cText : root.cSubtext
+                            font.pixelSize: 11
                         }
                         HoverHandler { id: closeHover }
                         MouseArea {
@@ -972,9 +1028,10 @@ ShellRoot {
                     Layout.preferredHeight: root.searchVisible ? 36 : 0
                     visible: root.searchVisible
                     radius: 10
-                    color: root.cGlassDeep
+                    color: root.cWell
                     border.width: 1
-                    border.color: searchInput.activeFocus ? root.cAccent : root.cBorder
+                    border.color: searchInput.activeFocus ? root.cCardBorderHover : root.cCardBorder
+                    Behavior on border.color { ColorAnimation { duration: 140 } }
 
                     RowLayout {
                         anchors.fill: parent
@@ -982,11 +1039,12 @@ ShellRoot {
                         anchors.rightMargin: 8
                         spacing: 6
 
-                        Text { text: "󰍉"; color: root.cSubtext; font.pixelSize: 13 }
+                        Text { text: "󰍉"; color: root.cMuted; font.family: root.fontUi; font.pixelSize: 13 }
                         TextInput {
                             id: searchInput
                             Layout.fillWidth: true
                             color: root.cText
+                            font.family: root.fontUi
                             font.pixelSize: 12
                             clip: true
                             text: root.searchQuery
@@ -995,7 +1053,8 @@ ShellRoot {
                                 anchors.fill: parent
                                 text: root.activeTab === 0 ? "Filter laptop notifications..." : "Filter phone notifications..."
                                 color: root.cMuted
-                                font.pixelSize: 12
+                                font.family: root.fontUi
+                                font.pixelSize: 11
                                 visible: searchInput.text.length === 0
                                 verticalAlignment: Text.AlignVCenter
                             }
@@ -1020,48 +1079,51 @@ ShellRoot {
                 // ── 2-TAB SWITCHER (Laptop | Phone) ─────────────────────────
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 40
-                    radius: 12
-                    color: root.cGlassDeep
+                    Layout.preferredHeight: 38
+                    radius: 11
+                    color: root.cWell
                     border.width: 1
-                    border.color: root.cBorder
+                    border.color: root.cHairline
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.margins: 4
-                        spacing: 4
+                        anchors.margins: 3
+                        spacing: 3
 
                         // Laptop tab
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            radius: 9
-                            color: root.activeTab === 0 ? root.cSurfaceActive : (lapTabHover.hovered ? root.cSurface : "transparent")
+                            radius: 8
+                            color: root.activeTab === 0 ? root.cChipActive : (lapTabHover.hovered ? root.cChip : "transparent")
                             border.width: root.activeTab === 0 ? 1 : 0
-                            border.color: root.cBorderStrong
+                            border.color: root.cCardBorderHover
+                            Behavior on color { ColorAnimation { duration: 140 } }
 
                             RowLayout {
                                 anchors.centerIn: parent
                                 spacing: 6
-                                Text { text: "󰌢"; color: root.activeTab === 0 ? root.cText : root.cSubtext; font.pixelSize: 14 }
+                                Text { text: "󰌢"; color: root.activeTab === 0 ? root.cText : root.cMuted; font.family: root.fontUi; font.pixelSize: 13 }
                                 Text {
                                     text: "Laptop"
                                     color: root.activeTab === 0 ? root.cText : root.cSubtext
+                                    font.family: root.fontUi
                                     font.pixelSize: 12
                                     font.weight: root.activeTab === 0 ? Font.DemiBold : Font.Normal
                                 }
                                 Rectangle {
                                     visible: root.laptopNotifs.length > 0
                                     width: Math.max(18, lapBadge.implicitWidth + 8)
-                                    height: 17
-                                    radius: 9
-                                    color: root.laptopUnreadCount > 0 ? root.cAccent : root.cSurfaceHover
+                                    height: 16
+                                    radius: 8
+                                    color: root.laptopUnreadCount > 0 ? root.cAccent : Qt.rgba(1, 1, 1, 0.14)
                                     Text {
                                         id: lapBadge
                                         anchors.centerIn: parent
                                         text: root.laptopUnreadCount > 0 ? String(root.laptopUnreadCount) : String(root.laptopNotifs.length)
-                                        color: root.laptopUnreadCount > 0 ? root.cOnAccent : root.cText
-                                        font.pixelSize: 10
+                                        color: root.laptopUnreadCount > 0 ? root.cOnAccent : root.cSubtext
+                                        font.family: root.fontUi
+                                        font.pixelSize: 9
                                         font.weight: Font.Bold
                                     }
                                 }
@@ -1078,33 +1140,36 @@ ShellRoot {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            radius: 9
-                            color: root.activeTab === 1 ? root.cSurfaceActive : (phTabHover.hovered ? root.cSurface : "transparent")
+                            radius: 8
+                            color: root.activeTab === 1 ? root.cChipActive : (phTabHover.hovered ? root.cChip : "transparent")
                             border.width: root.activeTab === 1 ? 1 : 0
-                            border.color: root.cBorderStrong
+                            border.color: root.cCardBorderHover
+                            Behavior on color { ColorAnimation { duration: 140 } }
 
                             RowLayout {
                                 anchors.centerIn: parent
                                 spacing: 6
-                                Text { text: "󰄜"; color: root.activeTab === 1 ? root.cText : root.cSubtext; font.pixelSize: 14 }
+                                Text { text: "󰄜"; color: root.activeTab === 1 ? root.cText : root.cMuted; font.family: root.fontUi; font.pixelSize: 13 }
                                 Text {
                                     text: "Phone"
                                     color: root.activeTab === 1 ? root.cText : root.cSubtext
+                                    font.family: root.fontUi
                                     font.pixelSize: 12
                                     font.weight: root.activeTab === 1 ? Font.DemiBold : Font.Normal
                                 }
                                 Rectangle {
                                     visible: root.phoneNotifs.length > 0
                                     width: Math.max(18, phBadge.implicitWidth + 8)
-                                    height: 17
-                                    radius: 9
-                                    color: root.cInfo
+                                    height: 16
+                                    radius: 8
+                                    color: Qt.rgba(1, 1, 1, 0.14)
                                     Text {
                                         id: phBadge
                                         anchors.centerIn: parent
                                         text: String(root.phoneNotifs.length)
-                                        color: root.cOnAccent
-                                        font.pixelSize: 10
+                                        color: root.cSubtext
+                                        font.family: root.fontUi
+                                        font.pixelSize: 9
                                         font.weight: Font.Bold
                                     }
                                 }
@@ -1122,31 +1187,42 @@ ShellRoot {
                 // ── SUB-TOOLBAR (per tab) ───────────────────────────────────
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.topMargin: 2
                     spacing: 6
 
                     // Laptop toolbar
                     Text {
                         visible: root.activeTab === 0
-                        text: root.filteredLaptopNotifs.length + (root.groupByApp ? " items (grouped)" : " recent")
-                        color: root.cSubtext
-                        font.pixelSize: 11
+                        text: root.laptopNotifs.length === 0
+                            ? "No notifications"
+                            : (root.laptopNotifs.length + (root.laptopNotifs.length === 1 ? " notification" : " notifications"))
+                        color: root.cMuted
+                        font.family: root.fontUi
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
                     }
 
                     // Phone toolbar
                     RowLayout {
                         visible: root.activeTab === 1
                         spacing: 6
+                        Rectangle {
+                            width: 6; height: 6; radius: 3
+                            color: root.phoneConnected ? root.cSuccess : root.cMuted
+                        }
                         Text {
                             text: root.phoneConnected ? (root.phoneDeviceName || "Phone") : "Disconnected"
-                            color: root.phoneConnected ? root.cText : root.cMuted
-                            font.pixelSize: 11
+                            color: root.phoneConnected ? root.cSubtext : root.cMuted
+                            font.family: root.fontUi
+                            font.pixelSize: 10
                             font.weight: Font.Medium
                         }
                         Text {
                             visible: root.phoneConnected && root.phoneBattery >= 0
                             text: (root.phoneCharging ? " " : "󰁹 ") + root.phoneBattery + "%"
-                            color: root.phoneBattery <= 20 && !root.phoneCharging ? root.cDanger : root.cSubtext
-                            font.pixelSize: 11
+                            color: root.phoneBattery <= 20 && !root.phoneCharging ? root.cDanger : root.cMuted
+                            font.family: root.fontUi
+                            font.pixelSize: 10
                         }
                     }
 
@@ -1155,18 +1231,32 @@ ShellRoot {
                     // Group toggle (Laptop)
                     Rectangle {
                         visible: root.activeTab === 0
-                        height: 24; radius: 7
-                        width: grpText.implicitWidth + 14
-                        color: root.groupByApp ? root.cSurfaceActive : root.cSurface
-                        border.width: 1
-                        border.color: root.groupByApp ? root.cBorderStrong : root.cBorder
-                        Text {
-                            id: grpText
+                        Layout.preferredHeight: 24
+                        Layout.preferredWidth: grpRow.implicitWidth + 16
+                        radius: 7
+                        color: root.groupByApp ? root.cChipHover : (grpHover.hovered ? root.cChip : "transparent")
+                        border.width: root.groupByApp ? 1 : 0
+                        border.color: root.cCardBorder
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Row {
+                            id: grpRow
                             anchors.centerIn: parent
-                            text: root.groupByApp ? "󰕮 Grouped" : "󰕬 Group"
-                            color: root.cText
-                            font.pixelSize: 10
+                            spacing: 5
+                            Rectangle {
+                                width: 5; height: 5; radius: 2.5
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: root.groupByApp ? root.cAccent : root.cMuted
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                            }
+                            Text {
+                                text: root.groupByApp ? "Grouped" : "Group"
+                                color: root.groupByApp ? root.cText : root.cSubtext
+                                font.family: root.fontUi
+                                font.pixelSize: 10
+                                font.weight: root.groupByApp ? Font.DemiBold : Font.Medium
+                            }
                         }
+                        HoverHandler { id: grpHover }
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
@@ -1177,32 +1267,39 @@ ShellRoot {
                     // Ping / Ring / Refresh (Phone)
                     Rectangle {
                         visible: root.activeTab === 1 && root.phoneConnected
-                        height: 24; width: 26; radius: 7
-                        color: pingHover.hovered ? root.cSurfaceHover : root.cSurface
-                        border.width: 1; border.color: root.cBorder
-                        Text { anchors.centerIn: parent; text: "󰂞"; color: root.cText; font.pixelSize: 12 }
+                        Layout.preferredHeight: 24
+                        Layout.preferredWidth: 24
+                        radius: 7
+                        color: pingHover.hovered ? root.cChipHover : root.cChip
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Text { anchors.centerIn: parent; text: "󰂞"; color: root.cSubtext; font.family: root.fontUi; font.pixelSize: 11 }
                         HoverHandler { id: pingHover }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.pingPhone() }
                     }
                     Rectangle {
                         visible: root.activeTab === 1 && root.phoneConnected
-                        height: 24; width: 26; radius: 7
-                        color: ringHover.hovered ? root.cSurfaceHover : root.cSurface
-                        border.width: 1; border.color: root.cBorder
-                        Text { anchors.centerIn: parent; text: "󰕾"; color: root.cText; font.pixelSize: 12 }
+                        Layout.preferredHeight: 24
+                        Layout.preferredWidth: 24
+                        radius: 7
+                        color: ringHover.hovered ? root.cChipHover : root.cChip
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Text { anchors.centerIn: parent; text: "󰕾"; color: root.cSubtext; font.family: root.fontUi; font.pixelSize: 11 }
                         HoverHandler { id: ringHover }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.ringPhone() }
                     }
                     Rectangle {
                         visible: root.activeTab === 1
-                        height: 24; width: 26; radius: 7
-                        color: refHover.hovered ? root.cSurfaceHover : root.cSurface
-                        border.width: 1; border.color: root.cBorder
+                        Layout.preferredHeight: 24
+                        Layout.preferredWidth: 24
+                        radius: 7
+                        color: refHover.hovered ? root.cChipHover : root.cChip
+                        Behavior on color { ColorAnimation { duration: 120 } }
                         Text {
                             anchors.centerIn: parent
                             text: "󰑐"
-                            color: root.phoneLoading ? root.cAccent : root.cText
-                            font.pixelSize: 12
+                            color: root.phoneLoading ? root.cInfo : root.cSubtext
+                            font.family: root.fontUi
+                            font.pixelSize: 11
                         }
                         HoverHandler { id: refHover }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.refreshPhoneNotifications() }
@@ -1210,17 +1307,20 @@ ShellRoot {
 
                     // Clear All button
                     Rectangle {
-                        height: 24; radius: 7
-                        width: clrText.implicitWidth + 14
+                        Layout.preferredHeight: 24
+                        Layout.preferredWidth: clrText.implicitWidth + 14
+                        radius: 7
                         visible: (root.activeTab === 0 && root.laptopNotifs.length > 0) || (root.activeTab === 1 && root.phoneNotifs.length > 0)
-                        color: clrHover.hovered ? Qt.rgba(243/255, 139/255, 168/255, 0.25) : root.cSurface
+                        color: clrHover.hovered ? Qt.rgba(243/255, 139/255, 168/255, 0.20) : root.cChip
                         border.width: 1
-                        border.color: clrHover.hovered ? root.cDanger : root.cBorder
+                        border.color: clrHover.hovered ? Qt.rgba(243/255, 139/255, 168/255, 0.45) : "transparent"
+                        Behavior on color { ColorAnimation { duration: 120 } }
                         Text {
                             id: clrText
                             anchors.centerIn: parent
                             text: "Clear all"
                             color: clrHover.hovered ? root.cDanger : root.cSubtext
+                            font.family: root.fontUi
                             font.pixelSize: 10
                         }
                         HoverHandler { id: clrHover }
@@ -1235,6 +1335,13 @@ ShellRoot {
                     }
                 }
 
+                // Subtle divider between controls and list
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 1
+                    color: root.cHairline
+                }
+
                 // ── CONTENT AREA ────────────────────────────────────────────
                 Item {
                     Layout.fillWidth: true
@@ -1246,56 +1353,189 @@ ShellRoot {
                         anchors.fill: parent
                         visible: root.activeTab === 0
                         clip: true
-                        spacing: 8
+                        spacing: 6
                         model: root.filteredLaptopNotifs
                         boundsBehavior: Flickable.StopAtBounds
 
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                            width: 4
+                            contentItem: Rectangle {
+                                radius: 2
+                                color: Qt.rgba(1, 1, 1, 0.22)
+                            }
+                            background: Item {}
+                        }
 
                         delegate: Item {
                             id: lapDelegate
                             required property var modelData
+                            readonly property bool isGrp: !!modelData.isGroupHeader
+                            readonly property bool inGrp: !!modelData.inGroup
                             width: laptopList.width
-                            height: modelData.isGroupHeader ? 26 : lapCard.implicitHeight
+                            height: isGrp ? grpCard.implicitHeight : lapCard.implicitHeight
 
-                            // Group header
-                            RowLayout {
-                                visible: !!lapDelegate.modelData.isGroupHeader
-                                anchors.fill: parent
-                                anchors.leftMargin: 4
-                                anchors.rightMargin: 4
-                                spacing: 6
-                                Text {
-                                    text: root.appGlyph(lapDelegate.modelData.appName)
-                                    color: root.cAccent
-                                    font.pixelSize: 12
+                            // Collapsible Group Header Card
+                            Rectangle {
+                                id: grpCard
+                                visible: lapDelegate.isGrp
+                                width: parent.width
+                                implicitHeight: grpCol.implicitHeight + 18
+                                radius: 12
+                                color: grpCardHover.hovered ? root.cCardHover : root.cCard
+                                border.width: 1
+                                border.color: lapDelegate.modelData.expanded ? root.cCardBorderHover : (grpCardHover.hovered ? root.cCardBorderHover : root.cCardBorder)
+                                Behavior on color { ColorAnimation { duration: 130 } }
+                                Behavior on border.color { ColorAnimation { duration: 130 } }
+
+                                HoverHandler { id: grpCardHover }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.toggleGroup(lapDelegate.modelData.appName)
                                 }
-                                Text {
-                                    text: String(lapDelegate.modelData.appName || "")
-                                    color: root.cSubtext
-                                    font.pixelSize: 11
-                                    font.weight: Font.Bold
+
+                                // Subtle stacked card indicator when collapsed
+                                Rectangle {
+                                    visible: !lapDelegate.modelData.expanded
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    anchors.bottomMargin: -3
+                                    height: 4
+                                    radius: 2
+                                    color: Qt.rgba(1, 1, 1, 0.04)
+                                    border.width: 1
+                                    border.color: Qt.rgba(1, 1, 1, 0.06)
+                                    z: -1
                                 }
-                                Text {
-                                    text: "(" + lapDelegate.modelData.count + ")"
-                                    color: root.cMuted
-                                    font.pixelSize: 10
+
+                                ColumnLayout {
+                                    id: grpCol
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.leftMargin: 11
+                                    anchors.rightMargin: 11
+                                    anchors.topMargin: 9
+                                    spacing: 4
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 7
+
+                                        Rectangle {
+                                            width: 22; height: 22; radius: 6
+                                            color: lapDelegate.modelData.urgency === 2 ? Qt.rgba(243/255, 139/255, 168/255, 0.18) : Qt.rgba(1, 1, 1, 0.09)
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: root.appGlyph(lapDelegate.modelData.appName)
+                                                color: lapDelegate.modelData.urgency === 2 ? root.cDanger : root.cText
+                                                font.family: root.fontUi
+                                                font.pixelSize: 11
+                                            }
+                                        }
+                                        Text {
+                                            text: String(lapDelegate.modelData.appName || "")
+                                            color: root.cText
+                                            font.family: root.fontUi
+                                            font.pixelSize: 11
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                        Rectangle {
+                                            height: 16
+                                            radius: 8
+                                            width: Math.max(18, grpCntLbl.implicitWidth + 8)
+                                            color: Qt.rgba(1, 1, 1, 0.14)
+                                            Text {
+                                                id: grpCntLbl
+                                                anchors.centerIn: parent
+                                                text: String(lapDelegate.modelData.count || 0)
+                                                color: root.cSubtext
+                                                font.family: root.fontUi
+                                                font.pixelSize: 9
+                                                font.weight: Font.Bold
+                                            }
+                                        }
+                                        // Timestamp (hidden on hover) / Dismiss group (shown on hover)
+                                        Item {
+                                            width: grpCardHover.hovered ? 20 : grpTsLbl.implicitWidth
+                                            height: 20
+                                            Text {
+                                                id: grpTsLbl
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                visible: !grpCardHover.hovered
+                                                text: root.formatRelTime(lapDelegate.modelData.timestamp)
+                                                color: root.cMuted
+                                                font.family: root.fontUi
+                                                font.pixelSize: 10
+                                            }
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                radius: 6
+                                                visible: grpCardHover.hovered
+                                                color: grpDisHover.hovered ? Qt.rgba(243/255, 139/255, 168/255, 0.22) : "transparent"
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "✕"
+                                                    color: grpDisHover.hovered ? root.cDanger : root.cSubtext
+                                                    font.pixelSize: 10
+                                                }
+                                                HoverHandler { id: grpDisHover }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: root.dismissLaptopGroup(lapDelegate.modelData.appName)
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            text: lapDelegate.modelData.expanded ? "▾" : "▸"
+                                            color: root.cMuted
+                                            font.family: root.fontUi
+                                            font.pixelSize: 12
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: !lapDelegate.modelData.expanded && String(lapDelegate.modelData.preview || "").length > 0
+                                        text: String(lapDelegate.modelData.preview || "")
+                                        color: root.cSubtext
+                                        font.family: root.fontUi
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                        maximumLineCount: 1
+                                    }
                                 }
-                                Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorder }
                             }
 
                             // Notification card
                             Rectangle {
                                 id: lapCard
-                                visible: !lapDelegate.modelData.isGroupHeader
+                                visible: !lapDelegate.isGrp
                                 readonly property bool isExpanded: !!root.expandedIds[lapDelegate.modelData.id]
                                 readonly property bool isCritical: lapDelegate.modelData.urgency === 2
-                                width: parent.width
-                                implicitHeight: lapCol.implicitHeight + 20
-                                radius: 14
-                                color: lapCardHover.hovered ? root.cSurfaceHover : root.cSurface
+                                readonly property string rawSummary: String(lapDelegate.modelData.summary || "")
+                                readonly property string rawBody: String(lapDelegate.modelData.body || "")
+                                readonly property string rawApp: String(lapDelegate.modelData.appName || "Notification")
+                                readonly property bool hideDupSummary: rawSummary.trim().toLowerCase() === rawApp.trim().toLowerCase() && rawBody.length > 0
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: lapDelegate.inGrp ? 12 : 0
+                                implicitHeight: lapCol.implicitHeight + 18
+                                radius: 12
+                                color: lapCardHover.hovered ? root.cCardHover : root.cCard
                                 border.width: 1
-                                border.color: isCritical ? Qt.rgba(243/255, 139/255, 168/255, 0.55) : root.cBorder
+                                border.color: isCritical ? Qt.rgba(243/255, 139/255, 168/255, 0.5) : (lapCardHover.hovered ? root.cCardBorderHover : root.cCardBorder)
+                                Behavior on color { ColorAnimation { duration: 130 } }
+                                Behavior on border.color { ColorAnimation { duration: 130 } }
 
                                 HoverHandler { id: lapCardHover }
 
@@ -1305,12 +1545,28 @@ ShellRoot {
                                     onClicked: root.toggleExpandedItem(lapDelegate.modelData.id)
                                 }
 
+                                // Critical left accent bar
+                                Rectangle {
+                                    visible: lapCard.isCritical
+                                    width: 3
+                                    radius: 1.5
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    anchors.leftMargin: 3
+                                    anchors.topMargin: 9
+                                    anchors.bottomMargin: 9
+                                    color: root.cDanger
+                                }
+
                                 ColumnLayout {
                                     id: lapCol
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.top: parent.top
-                                    anchors.margins: 11
+                                    anchors.leftMargin: 11
+                                    anchors.rightMargin: 11
+                                    anchors.topMargin: 9
                                     spacing: 4
 
                                     RowLayout {
@@ -1318,62 +1574,83 @@ ShellRoot {
                                         spacing: 6
 
                                         Rectangle {
-                                            width: 6; height: 6; radius: 3
-                                            color: lapCard.isCritical ? root.cDanger : (lapDelegate.modelData.urgency === 0 ? root.cMuted : root.cAccent)
+                                            width: 20; height: 20; radius: 6
+                                            visible: !lapDelegate.inGrp
+                                            color: lapCard.isCritical ? Qt.rgba(243/255, 139/255, 168/255, 0.18) : Qt.rgba(1, 1, 1, 0.08)
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: root.appGlyph(lapCard.rawApp)
+                                                color: lapCard.isCritical ? root.cDanger : root.cText
+                                                font.family: root.fontUi
+                                                font.pixelSize: 10
+                                            }
                                         }
                                         Text {
-                                            text: root.appGlyph(lapDelegate.modelData.appName)
-                                            color: root.cSubtext
-                                            font.pixelSize: 12
-                                        }
-                                        Text {
-                                            text: String(lapDelegate.modelData.appName || "Notification")
-                                            color: root.cSubtext
+                                            text: lapCard.rawApp
+                                            color: root.cMuted
+                                            font.family: root.fontUi
                                             font.pixelSize: 10
                                             font.weight: Font.Medium
                                             elide: Text.ElideRight
-                                            Layout.maximumWidth: 160
+                                            Layout.fillWidth: true
                                         }
-                                        Item { Layout.fillWidth: true }
+                                        // Right-aligned timestamp at rest; swaps cleanly with Copy/Dismiss on hover
                                         Text {
+                                            visible: !lapCardHover.hovered
                                             text: root.formatRelTime(lapDelegate.modelData.timestamp)
                                             color: root.cMuted
+                                            font.family: root.fontUi
                                             font.pixelSize: 10
                                         }
-                                        // Copy button
-                                        Text {
-                                            text: "󰆏"
-                                            color: lapCopyHover.hovered ? root.cText : root.cMuted
-                                            font.pixelSize: 12
-                                            HoverHandler { id: lapCopyHover }
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    const txt = (lapDelegate.modelData.summary || "") + (lapDelegate.modelData.body ? "\n" + lapDelegate.modelData.body : "");
-                                                    root.copyText(txt);
+                                        Row {
+                                            visible: lapCardHover.hovered
+                                            spacing: 3
+                                            Rectangle {
+                                                width: 20; height: 20; radius: 6
+                                                color: lapCopyHover.hovered ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "󰆏"
+                                                    color: lapCopyHover.hovered ? root.cText : root.cSubtext
+                                                    font.family: root.fontUi
+                                                    font.pixelSize: 11
+                                                }
+                                                HoverHandler { id: lapCopyHover }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        const txt = lapCard.rawSummary + (lapCard.rawBody ? "\n" + lapCard.rawBody : "");
+                                                        root.copyText(txt);
+                                                    }
                                                 }
                                             }
-                                        }
-                                        // Dismiss button
-                                        Text {
-                                            text: "✕"
-                                            color: lapDisHover.hovered ? root.cDanger : root.cMuted
-                                            font.pixelSize: 11
-                                            HoverHandler { id: lapDisHover }
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: root.dismissLaptopNotif(lapDelegate.modelData.id)
+                                            Rectangle {
+                                                width: 20; height: 20; radius: 6
+                                                color: lapDisHover.hovered ? Qt.rgba(243/255, 139/255, 168/255, 0.22) : "transparent"
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "✕"
+                                                    color: lapDisHover.hovered ? root.cDanger : root.cSubtext
+                                                    font.pixelSize: 10
+                                                }
+                                                HoverHandler { id: lapDisHover }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: root.dismissLaptopNotif(lapDelegate.modelData.id)
+                                                }
                                             }
                                         }
                                     }
 
                                     Text {
                                         Layout.fillWidth: true
-                                        text: String(lapDelegate.modelData.summary || "")
+                                        visible: !lapCard.hideDupSummary && lapCard.rawSummary.length > 0
+                                        text: lapCard.rawSummary
                                         color: root.cText
-                                        font.pixelSize: 13
+                                        font.family: root.fontUi
+                                        font.pixelSize: 12
                                         font.weight: Font.DemiBold
                                         wrapMode: Text.WordWrap
                                         maximumLineCount: lapCard.isExpanded ? 10 : 2
@@ -1382,10 +1659,13 @@ ShellRoot {
 
                                     Text {
                                         Layout.fillWidth: true
-                                        visible: String(lapDelegate.modelData.body || "").length > 0
-                                        text: String(lapDelegate.modelData.body || "")
-                                        color: root.cSubtext
-                                        font.pixelSize: 12
+                                        visible: lapCard.rawBody.length > 0
+                                        text: lapCard.rawBody
+                                        color: lapCard.hideDupSummary ? root.cText : root.cSubtext
+                                        font.family: root.fontUi
+                                        font.pixelSize: lapCard.hideDupSummary ? 12 : 11
+                                        font.weight: lapCard.hideDupSummary ? Font.Medium : Font.Normal
+                                        lineHeight: 1.2
                                         wrapMode: Text.WordWrap
                                         maximumLineCount: lapCard.isExpanded ? 24 : 3
                                         elide: Text.ElideRight
@@ -1398,24 +1678,34 @@ ShellRoot {
                         ColumnLayout {
                             anchors.centerIn: parent
                             visible: root.filteredLaptopNotifs.length === 0
-                            spacing: 6
-                            Text {
+                            spacing: 8
+                            Rectangle {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: root.dndEnabled ? "󰂛" : "󰂚"
-                                color: root.cMuted
-                                font.pixelSize: 34
+                                width: 56; height: 56; radius: 28
+                                color: root.cChip
+                                border.width: 1
+                                border.color: root.cHairline
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: root.dndEnabled ? "󰂛" : "󰂚"
+                                    color: root.dndEnabled ? root.cWarn : root.cMuted
+                                    font.family: root.fontUi
+                                    font.pixelSize: 24
+                                }
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: root.searchQuery.length > 0 ? "No matching notifications" : "All caught up"
-                                color: root.cSubtext
+                                color: root.cText
+                                font.family: root.fontUi
                                 font.pixelSize: 13
-                                font.weight: Font.Medium
+                                font.weight: Font.DemiBold
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: root.searchQuery.length > 0 ? "Try a different search term" : "Laptop notifications will appear here"
                                 color: root.cMuted
+                                font.family: root.fontUi
                                 font.pixelSize: 11
                             }
                         }
@@ -1431,7 +1721,15 @@ ShellRoot {
                         model: root.filteredPhoneNotifs
                         boundsBehavior: Flickable.StopAtBounds
 
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                            width: 4
+                            contentItem: Rectangle {
+                                radius: 2
+                                color: Qt.rgba(1, 1, 1, 0.22)
+                            }
+                            background: Item {}
+                        }
 
                         delegate: Rectangle {
                             id: phCard
@@ -1440,11 +1738,13 @@ ShellRoot {
                             readonly property bool isReplying: root.replyingNotifId === modelData.id
                             readonly property var actionList: Array.isArray(modelData.actions) ? modelData.actions : []
                             width: phoneList.width
-                            implicitHeight: phCol.implicitHeight + 20
-                            radius: 14
-                            color: phCardHover.hovered ? root.cSurfaceHover : root.cSurface
+                            implicitHeight: phCol.implicitHeight + 24
+                            radius: 13
+                            color: phCardHover.hovered ? root.cCardHover : root.cCard
                             border.width: 1
-                            border.color: isReplying ? root.cInfo : root.cBorder
+                            border.color: isReplying ? Qt.rgba(137/255, 220/255, 235/255, 0.55) : (phCardHover.hovered ? root.cCardBorderHover : root.cCardBorder)
+                            Behavior on color { ColorAnimation { duration: 130 } }
+                            Behavior on border.color { ColorAnimation { duration: 130 } }
 
                             HoverHandler { id: phCardHover }
 
@@ -1459,58 +1759,81 @@ ShellRoot {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.top: parent.top
-                                anchors.margins: 11
+                                anchors.margins: 12
                                 spacing: 5
 
                                 // Top row: app name, silent indicator, copy, dismiss
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 6
+                                    spacing: 7
 
-                                    Text {
-                                        text: root.appGlyph(phCard.modelData.appName)
-                                        color: root.cInfo
-                                        font.pixelSize: 12
+                                    Rectangle {
+                                        width: 22; height: 22; radius: 7
+                                        color: Qt.rgba(137/255, 220/255, 235/255, 0.14)
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: root.appGlyph(phCard.modelData.appName)
+                                            color: root.cInfo
+                                            font.family: root.fontUi
+                                            font.pixelSize: 11
+                                        }
                                     }
                                     Text {
                                         text: String(phCard.modelData.appName || "Phone")
                                         color: root.cSubtext
+                                        font.family: root.fontUi
                                         font.pixelSize: 10
                                         font.weight: Font.Medium
                                         elide: Text.ElideRight
-                                        Layout.maximumWidth: 180
+                                        Layout.maximumWidth: 160
                                     }
                                     Text {
                                         visible: !!phCard.modelData.silent
                                         text: "silent"
                                         color: root.cMuted
+                                        font.family: root.fontUi
                                         font.pixelSize: 9
                                     }
                                     Item { Layout.fillWidth: true }
-                                    Text {
-                                        text: "󰆏"
-                                        color: phCopyHover.hovered ? root.cText : root.cMuted
-                                        font.pixelSize: 12
-                                        HoverHandler { id: phCopyHover }
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                const txt = (phCard.modelData.title || "") + (phCard.modelData.text ? "\n" + phCard.modelData.text : "");
-                                                root.copyText(txt);
+                                    Row {
+                                        visible: phCardHover.hovered
+                                        spacing: 3
+                                        Rectangle {
+                                            width: 20; height: 20; radius: 6
+                                            color: phCopyHover.hovered ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "󰆏"
+                                                color: phCopyHover.hovered ? root.cText : root.cSubtext
+                                                font.family: root.fontUi
+                                                font.pixelSize: 11
+                                            }
+                                            HoverHandler { id: phCopyHover }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    const txt = (phCard.modelData.title || "") + (phCard.modelData.text ? "\n" + phCard.modelData.text : "");
+                                                    root.copyText(txt);
+                                                }
                                             }
                                         }
-                                    }
-                                    Text {
-                                        visible: phCard.modelData.dismissable !== false
-                                        text: "✕"
-                                        color: phDisHover.hovered ? root.cDanger : root.cMuted
-                                        font.pixelSize: 11
-                                        HoverHandler { id: phDisHover }
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.dismissPhoneNotif(phCard.modelData.deviceId, phCard.modelData.id)
+                                        Rectangle {
+                                            visible: phCard.modelData.dismissable !== false
+                                            width: 20; height: 20; radius: 6
+                                            color: phDisHover.hovered ? Qt.rgba(243/255, 139/255, 168/255, 0.22) : "transparent"
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "✕"
+                                                color: phDisHover.hovered ? root.cDanger : root.cSubtext
+                                                font.pixelSize: 10
+                                            }
+                                            HoverHandler { id: phDisHover }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.dismissPhoneNotif(phCard.modelData.deviceId, phCard.modelData.id)
+                                            }
                                         }
                                     }
                                 }
@@ -1519,7 +1842,8 @@ ShellRoot {
                                     Layout.fillWidth: true
                                     text: String(phCard.modelData.title || phCard.modelData.ticker || "")
                                     color: root.cText
-                                    font.pixelSize: 13
+                                    font.family: root.fontUi
+                                    font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     wrapMode: Text.WordWrap
                                     maximumLineCount: phCard.isExpanded ? 10 : 2
@@ -1531,7 +1855,9 @@ ShellRoot {
                                     visible: String(phCard.modelData.text || "").length > 0
                                     text: String(phCard.modelData.text || "")
                                     color: root.cSubtext
-                                    font.pixelSize: 12
+                                    font.family: root.fontUi
+                                    font.pixelSize: 11
+                                    lineHeight: 1.25
                                     wrapMode: Text.WordWrap
                                     maximumLineCount: phCard.isExpanded ? 30 : 4
                                     elide: Text.ElideRight
@@ -1547,16 +1873,19 @@ ShellRoot {
                                         visible: !!phCard.modelData.hasReply
                                         height: 24; radius: 7
                                         width: repLbl.implicitWidth + 14
-                                        color: phCard.isReplying ? Qt.rgba(137/255, 220/255, 235/255, 0.25) : root.cGlassDeep
+                                        color: phCard.isReplying ? Qt.rgba(137/255, 220/255, 235/255, 0.22) : (repHover.hovered ? root.cChipHover : root.cChip)
                                         border.width: 1
-                                        border.color: phCard.isReplying ? root.cInfo : root.cBorder
+                                        border.color: phCard.isReplying ? Qt.rgba(137/255, 220/255, 235/255, 0.55) : root.cCardBorder
+                                        Behavior on color { ColorAnimation { duration: 120 } }
                                         Text {
                                             id: repLbl
                                             anchors.centerIn: parent
                                             text: "󰑚 Reply"
                                             color: phCard.isReplying ? root.cInfo : root.cText
+                                            font.family: root.fontUi
                                             font.pixelSize: 10
                                         }
+                                        HoverHandler { id: repHover }
                                         MouseArea {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
@@ -1579,14 +1908,16 @@ ShellRoot {
                                             required property var modelData
                                             height: 24; radius: 7
                                             width: actLbl.implicitWidth + 14
-                                            color: actHover.hovered ? root.cSurfaceActive : root.cGlassDeep
+                                            color: actHover.hovered ? root.cChipHover : root.cChip
                                             border.width: 1
-                                            border.color: root.cBorder
+                                            border.color: root.cCardBorder
+                                            Behavior on color { ColorAnimation { duration: 120 } }
                                             Text {
                                                 id: actLbl
                                                 anchors.centerIn: parent
                                                 text: String(modelData)
                                                 color: root.cText
+                                                font.family: root.fontUi
                                                 font.pixelSize: 10
                                             }
                                             HoverHandler { id: actHover }
@@ -1605,9 +1936,9 @@ ShellRoot {
                                     Layout.preferredHeight: 34
                                     visible: phCard.isReplying
                                     radius: 9
-                                    color: root.cGlassDeep
+                                    color: root.cWell
                                     border.width: 1
-                                    border.color: root.cInfo
+                                    border.color: Qt.rgba(137/255, 220/255, 235/255, 0.55)
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -1619,6 +1950,7 @@ ShellRoot {
                                             id: replyInput
                                             Layout.fillWidth: true
                                             color: root.cText
+                                            font.family: root.fontUi
                                             font.pixelSize: 11
                                             clip: true
                                             text: phCard.isReplying ? root.replyDraft : ""
@@ -1628,6 +1960,7 @@ ShellRoot {
                                                 anchors.fill: parent
                                                 text: "Type reply and press Enter..."
                                                 color: root.cMuted
+                                                font.family: root.fontUi
                                                 font.pixelSize: 11
                                                 visible: replyInput.text.length === 0
                                                 verticalAlignment: Text.AlignVCenter
@@ -1636,7 +1969,7 @@ ShellRoot {
                                         Rectangle {
                                             width: 24; height: 22; radius: 6
                                             color: root.cInfo
-                                            Text { anchors.centerIn: parent; text: "󰒊"; color: root.cOnAccent; font.pixelSize: 11 }
+                                            Text { anchors.centerIn: parent; text: "󰒊"; color: root.cOnAccent; font.family: root.fontUi; font.pixelSize: 11 }
                                             MouseArea {
                                                 anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
@@ -1652,21 +1985,30 @@ ShellRoot {
                         ColumnLayout {
                             anchors.centerIn: parent
                             visible: root.filteredPhoneNotifs.length === 0
-                            spacing: 6
-                            Text {
+                            spacing: 8
+                            Rectangle {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: !root.phoneConnected ? "󰄝" : "󰄜"
-                                color: root.cMuted
-                                font.pixelSize: 34
+                                width: 56; height: 56; radius: 28
+                                color: root.cChip
+                                border.width: 1
+                                border.color: root.cHairline
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: !root.phoneConnected ? "󰄝" : "󰄜"
+                                    color: root.cMuted
+                                    font.family: root.fontUi
+                                    font.pixelSize: 24
+                                }
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: !root.phoneAvailable ? "qdbus6 not found"
                                     : (!root.phoneConnected ? "Phone not connected"
                                     : (root.searchQuery.length > 0 ? "No matching notifications" : "No phone notifications"))
-                                color: root.cSubtext
+                                color: root.cText
+                                font.family: root.fontUi
                                 font.pixelSize: 13
-                                font.weight: Font.Medium
+                                font.weight: Font.DemiBold
                             }
                             Text {
                                 Layout.alignment: Qt.AlignHCenter
@@ -1674,6 +2016,7 @@ ShellRoot {
                                     : (!root.phoneConnected ? "Open KDE Connect on your phone to sync"
                                     : "Active phone notifications appear here live")
                                 color: root.cMuted
+                                font.family: root.fontUi
                                 font.pixelSize: 11
                                 horizontalAlignment: Text.AlignHCenter
                             }
@@ -1682,16 +2025,19 @@ ShellRoot {
                                 Layout.topMargin: 4
                                 visible: !root.phoneConnected && root.phoneAvailable
                                 height: 28; radius: 9
-                                width: openKdeTxt.implicitWidth + 20
-                                color: root.cSurface
-                                border.width: 1; border.color: root.cBorderStrong
+                                width: openKdeTxt.implicitWidth + 22
+                                color: openKdeHover.hovered ? root.cChipHover : root.cChip
+                                border.width: 1; border.color: root.cCardBorderHover
+                                Behavior on color { ColorAnimation { duration: 120 } }
                                 Text {
                                     id: openKdeTxt
                                     anchors.centerIn: parent
                                     text: "Open KDE Connect"
                                     color: root.cText
+                                    font.family: root.fontUi
                                     font.pixelSize: 11
                                 }
+                                HoverHandler { id: openKdeHover }
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
@@ -1705,88 +2051,23 @@ ShellRoot {
                     Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottomMargin: 6
-                        visible: root.toastText.length > 0
+                        anchors.bottomMargin: 8
+                        opacity: root.toastText.length > 0 ? 1.0 : 0.0
+                        visible: opacity > 0.01
                         height: 28
-                        width: toastLbl.implicitWidth + 22
+                        width: toastLbl.implicitWidth + 24
                         radius: 14
-                        color: "#ee1e1e2e"
+                        color: Qt.rgba(0.05, 0.06, 0.09, 0.88)
                         border.width: 1
-                        border.color: root.cBorderStrong
+                        border.color: root.cCardBorderHover
+                        Behavior on opacity { NumberAnimation { duration: 160 } }
                         Text {
                             id: toastLbl
                             anchors.centerIn: parent
                             text: root.toastText
                             color: root.cText
+                            font.family: root.fontUi
                             font.pixelSize: 11
-                        }
-                    }
-                }
-
-                // ── FOOTER QUICK CONTROLS ───────────────────────────────────
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 42
-                    radius: 12
-                    color: root.cGlassDeep
-                    border.width: 1
-                    border.color: root.cBorder
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 5
-                        spacing: 5
-
-                        // DND quick chip
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            radius: 8
-                            color: root.dndEnabled ? Qt.rgba(249/255, 226/255, 175/255, 0.2) : (fDndHover.hovered ? root.cSurfaceHover : root.cSurface)
-                            border.width: root.dndEnabled ? 1 : 0
-                            border.color: root.cWarn
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 5
-                                Text { text: root.dndEnabled ? "󰂛" : "󰂚"; color: root.dndEnabled ? root.cWarn : root.cText; font.pixelSize: 13 }
-                                Text { text: "DND"; color: root.dndEnabled ? root.cWarn : root.cText; font.pixelSize: 11 }
-                            }
-                            HoverHandler { id: fDndHover }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleDnd() }
-                        }
-
-                        // Mute quick chip
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            radius: 8
-                            color: root.audioMuted ? Qt.rgba(243/255, 139/255, 168/255, 0.2) : (fMuteHover.hovered ? root.cSurfaceHover : root.cSurface)
-                            border.width: root.audioMuted ? 1 : 0
-                            border.color: root.cDanger
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 5
-                                Text { text: root.audioMuted ? "󰝟" : "󰕾"; color: root.audioMuted ? root.cDanger : root.cText; font.pixelSize: 13 }
-                                Text { text: root.audioMuted ? "Muted" : "Audio"; color: root.audioMuted ? root.cDanger : root.cText; font.pixelSize: 11 }
-                            }
-                            HoverHandler { id: fMuteHover }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleAudioMute() }
-                        }
-
-                        // KDE Connect quick chip
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            radius: 8
-                            color: fKdeHover.hovered ? root.cSurfaceHover : root.cSurface
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 5
-                                Text { text: "󰄜"; color: root.phoneConnected ? root.cSuccess : root.cSubtext; font.pixelSize: 13 }
-                                Text { text: "KDE"; color: root.cText; font.pixelSize: 11 }
-                            }
-                            HoverHandler { id: fKdeHover }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.openKdeConnectApp() }
                         }
                     }
                 }

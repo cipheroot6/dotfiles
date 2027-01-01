@@ -56,6 +56,7 @@ Item {
     // ── Native PipeWire Active Audio Output (0 FPS event-driven) ────────────
     readonly property string mixerScript: decodeURIComponent(String(Qt.resolvedUrl("../../bin/get_volume_mixer.py")).replace(/^file:\/\//, ""))
     property string eeOutputDevice: ""
+    property bool eeUseDefault: true
     property string _pendingSinkName: ""
 
     Timer {
@@ -72,15 +73,19 @@ Item {
         onFileChanged: reload()
         onLoaded: {
             const raw = String(text() || "");
+            const um = raw.match(/^\s*useDefaultOutputDevice\s*=\s*(.+?)\s*$/m);
+            const useDef = um ? (um[1].trim().toLowerCase() !== "false") : true;
             const m = raw.match(/^\s*outputDevice\s*=\s*(.+?)\s*$/m);
             const dev = m ? m[1].trim() : "";
             if (pill._pendingSinkName !== "") {
                 if (dev === pill._pendingSinkName) {
+                    pill.eeUseDefault = useDef;
                     pill.eeOutputDevice = dev;
                 }
                 return;
             }
-            pill.eeOutputDevice = dev;
+            pill.eeUseDefault = useDef;
+            pill.eeOutputDevice = useDef ? "" : dev;
         }
     }
 
@@ -113,13 +118,22 @@ Item {
     )
 
     readonly property var displaySink: {
-        const want = _pendingSinkName !== "" ? _pendingSinkName : (_isEasyeffectsActive ? eeOutputDevice : "");
+        const want = _pendingSinkName !== "" ? _pendingSinkName : (_isEasyeffectsActive && !eeUseDefault ? eeOutputDevice : "");
         if (want !== "" && Pipewire.ready && Pipewire.nodes) {
             const all = Pipewire.nodes.values || [];
             for (let i = 0; i < all.length; i++) {
                 const n = all[i];
                 if (n && n.name === want) return n;
             }
+        }
+        // When EasyEffects follows the default hardware sink (or its saved device is gone),
+        // never display the virtual easyeffects_sink (which stays at 100%).
+        if (_isEasyeffectsActive && audioSinks.length > 0) {
+            for (let i = 0; i < audioSinks.length; i++) {
+                const n = audioSinks[i];
+                if (n && String(n.name || "").indexOf("bluez_output.") === 0) return n;
+            }
+            return audioSinks[0];
         }
         return activeSink;
     }
@@ -204,6 +218,7 @@ Item {
         if (_isEasyeffectsActive) {
             _pendingSinkName = next.name;
             pendingSinkTimer.restart();
+            eeUseDefault = false;
             eeOutputDevice = next.name;
             Quickshell.execDetached(["python3", mixerScript, "--set-sink", next.name]);
         } else {

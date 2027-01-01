@@ -124,19 +124,25 @@ void main() {
     float cornerCalm = 1.0 - 0.25 * pow(cornerFactor, 3.0);
 
     float wBass = 0.5 + 0.5 * sin(angle * 4.0 + t * 4.4);
-    float wMid  = 0.5 + 0.5 * sin(angle * 10.0 - t * 6.8 + sin(angle * 3.0 + t * 2.2) * 0.9);
-    float wHigh = 0.5 + 0.5 * sin(angle * 20.0 + t * 9.5);
+    float wMid  = 0.5 + 0.5 * sin(angle * 8.0 - t * 6.8 + sin(angle * 2.0 + t * 2.2) * 0.45);
+    float wHigh = 0.5 + 0.5 * sin(angle * 12.0 + t * 9.5);
 
-    float rawWave = (
-        wBass * (0.35 + bass * 1.15 + beat * 1.35) +
-        wMid  * (0.18 + mid * 0.85 + beat * 0.45) +
-        wHigh * (treble * 0.50)
-    );
+    // Direct per-band wave heights (no weight normalization that cancels out loudness)
+    float bassAmp = clamp(bass * 1.35 + beat * 1.15, 0.0, 2.2);
+    float midAmp  = clamp(mid  * 1.05 + beat * 0.35, 0.0, 1.5);
+    float highAmp = clamp(treble * 0.65, 0.0, 0.9);
+
+    float idleRipple = (0.12 + 0.14 * energy) * (0.45 * wBass + 0.35 * wMid + 0.20 * wHigh);
+    float bandWave = (wBass * bassAmp + wMid * midAmp + wHigh * highAmp) * 0.52;
+
+    // Smooth soft-knee via tanh: linear & punchy at low/mid levels, rounded crests below 1.0 (zero spikes)
+    float shaped = tanh((idleRipple + bandWave) * 1.15);
 
     // Pause cava waves smoothly around any expanded panel area so the panel stays crisp & calm
     float waveMask = clamp(1.0 - panelProtect, 0.0, 1.0);
-    float shaped = pow(clamp(rawWave / 1.55, 0.0, 1.0), 1.0);
-    float carvePx = shaped * maxCut * cornerCalm * clamp(intensity, 0.0, 1.0) * waveMask;
+    float fade = clamp(intensity, 0.0, 1.0) * waveMask;
+    float beatLift = beat * 0.22 * maxCut * cornerCalm * fade;
+    float carvePx = min(maxCut, shaped * maxCut * cornerCalm * fade + beatLift);
 
     // Crisp anti-aliased edge of the single unified quickbar frame
     float keep = smoothstep(carvePx - 0.75, carvePx + 0.75, d);

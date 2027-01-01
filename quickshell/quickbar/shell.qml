@@ -356,6 +356,32 @@ ShellRoot {
     property real todoTargetH: 300
     property real todoTargetCX: 960
     property real todoTopOffset: 40
+    // Journal unified-frame state (synced from journal-frame.json)
+    property bool journalOpen: false
+    property real journalTargetW: 320
+    property real journalTargetH: 56
+    property real journalTargetCX: 960
+    property real journalTopOffset: 40
+
+    FileView {
+        id: journalFrameFile
+        path: Quickshell.env("HOME") + "/.local/state/quickshell/journal-frame.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(String(text() || "").trim() || "{}");
+                if (parsed && typeof parsed === "object") {
+                    root.journalOpen = Boolean(parsed.open);
+                    if (typeof parsed.w === "number" && parsed.w > 0) root.journalTargetW = parsed.w;
+                    if (typeof parsed.h === "number" && parsed.h > 0) root.journalTargetH = parsed.h;
+                    if (typeof parsed.cx === "number" && parsed.cx > 0) root.journalTargetCX = parsed.cx;
+                    if (typeof parsed.topOffset === "number" && parsed.topOffset >= 0) root.journalTopOffset = parsed.topOffset;
+                }
+            } catch (e) {}
+        }
+    }
 
     FileView {
         id: todoFrameFile
@@ -883,7 +909,7 @@ ShellRoot {
             "fi; " +
             "psys=$(grep -l '^psys$' /sys/class/powercap/intel-rapl:*/name 2>/dev/null | head -n1); " +
             "if [ -n \"$psys\" ] && [ -r \"${psys%/*}/energy_uj\" ]; then " +
-            "  echo \"psys $(cat \"${psys%/*}/energy_uj\") $(date +%s%3N)\"; " +
+            "  echo \"psys $(cat \"${psys%/*}/energy_uj\") $(date +%s%3N) $(cat \"${psys%/*}/max_energy_range_uj\" 2>/dev/null || echo 0)\"; " +
             "fi; " +
             "for b in /sys/class/power_supply/BAT*; do " +
             "  [ -d \"$b\" ] || continue; " +
@@ -995,9 +1021,14 @@ ShellRoot {
                     } else if (p[0] === "psys" && p.length >= 3) {
                         const energyUj = Number(p[1]);
                         const timeMs = Number(p[2]);
+                        const maxRangeUj = p.length >= 4 ? Number(p[3]) : 0;
                         if (!isNaN(energyUj) && !isNaN(timeMs)) {
-                            if (root.prevPsysEnergyUj >= 0 && energyUj >= root.prevPsysEnergyUj && timeMs > root.prevPsysTimeMs) {
-                                root.psysWatts = ((energyUj - root.prevPsysEnergyUj) / 1000000.0) / ((timeMs - root.prevPsysTimeMs) / 1000.0);
+                            if (root.prevPsysEnergyUj >= 0 && timeMs > root.prevPsysTimeMs) {
+                                let deltaUj = energyUj - root.prevPsysEnergyUj;
+                                if (deltaUj < 0 && !isNaN(maxRangeUj) && maxRangeUj > 0)
+                                    deltaUj += maxRangeUj;
+                                if (deltaUj >= 0)
+                                    root.psysWatts = (deltaUj / 1000000.0) / ((timeMs - root.prevPsysTimeMs) / 1000.0);
                             }
                             root.prevPsysEnergyUj = energyUj;
                             root.prevPsysTimeMs = timeMs;
@@ -1033,6 +1064,7 @@ ShellRoot {
                     }
                 }
                 // Prefer true whole-laptop battery draw when discharging; fall back to RAPL psys when plugged in
+                // Note: on Latitude 7420, psys captures ~95-97% of BAT0 (~0.3-0.4 W low).
                 const onBatteryDraw = (!root.acPlugged || root.batteryPowerStatus === "Discharging") && root.batteryWatts >= 0;
                 if (onBatteryDraw) {
                     root.systemWatts = root.batteryWatts;
@@ -1642,7 +1674,7 @@ ShellRoot {
             filletRadius: 24
             gap: 0
             open: root.notifExpanded
-            targetWidth: 356
+            targetWidth: 316
             targetHeight: Math.max(100, frameBgWin.height - 42)
             targetCenter: frameBgWin.height * 0.5
             anchorPos: frameBgWin.height * 0.5
@@ -1675,11 +1707,11 @@ ShellRoot {
             renderShader: false
             filletRadius: 24
             gap: 0
-            open: root.todoOpen
-            targetWidth: root.todoTargetW + 16
-            targetHeight: Math.max(20, root.todoTopOffset + root.todoTargetH + 8 - 32)
-            targetCenter: root.todoTargetCX
-            anchorPos: root.todoTargetCX
+            open: root.journalOpen || root.todoOpen
+            targetWidth: (root.journalOpen ? root.journalTargetW : root.todoTargetW) + 16
+            targetHeight: Math.max(20, (root.journalOpen ? (root.journalTopOffset + root.journalTargetH) : (root.todoTopOffset + root.todoTargetH)) + 8 - 32)
+            targetCenter: frameBgWin.width * 0.5
+            anchorPos: frameBgWin.width * 0.5
             anchorHalfWidth: 52
             cardRadius: 20
         }

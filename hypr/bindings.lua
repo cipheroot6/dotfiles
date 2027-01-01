@@ -12,6 +12,8 @@ local island        = "$HOME/.config/quickshell/dynamic_island"
 local launcher      = 'qs ipc -p "' .. island .. '/shell.qml" call launcher toggle'
 local overview      = 'qs ipc -p "' .. island .. '/shell.qml" call overview toggle'
 local aiprompt      = 'qs ipc -p "' .. island .. '/shell.qml" call aiprompt toggle'
+local journal_toggle = 'qs ipc -p "' .. island .. '/shell.qml" call journal toggle'
+local todo_toggle    = 'qs ipc -p "' .. island .. '/shell.qml" call todo toggle'
 local island_launch = 'QML2_IMPORT_PATH="' .. island .. '" exec quickshell -p "' .. island .. '/shell.qml"'
 local island_toggle = 'pkill -f "^quickshell .*dynamic_island/shell.qml" || (' .. island_launch .. ')'
 
@@ -277,6 +279,8 @@ hl.bind("SUPER + I",                  hl.dsp.exec_cmd("$HOME/.config/hypr/script
 hl.bind("SUPER + Y",                  hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/vpn.sh"), { description = "Toggle Proton VPN" })
 hl.bind("SUPER + CTRL + V",           hl.dsp.exec_cmd("$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/clipboard/shell.qml"), { description = "Clipboard history" })
 hl.bind("SUPER + CTRL + E",           hl.dsp.exec_cmd("$HOME/.config/quickshell/hyprquickpaper/toggle.sh $HOME/.config/quickshell/emoji/shell.qml"), { description = "Emoji picker" })
+hl.bind("SUPER + SHIFT + CTRL + ALT + J", hl.dsp.exec_cmd(journal_toggle), { description = "Toggle journal vault" })
+hl.bind("SUPER + CTRL + T",           hl.dsp.exec_cmd(todo_toggle), { description = "Toggle todo list" })
 hl.bind("SUPER + C",                  hl.dsp.send_shortcut({ mods = "CTRL", key = "Insert", window = "activewindow" }), { description = "Universal copy" })
 hl.bind("SUPER + V",                  hl.dsp.send_shortcut({ mods = "SHIFT", key = "Insert", window = "activewindow" }), { description = "Universal paste" })
 

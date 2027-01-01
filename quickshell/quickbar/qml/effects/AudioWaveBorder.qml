@@ -76,8 +76,8 @@ Item {
 
         // Kick / beat transient detection: jump above slow bass baseline
         const delta = nextBass - bassBaseline;
-        if (delta > 0.14 && nextBass > 0.28) {
-            curBeat = Math.min(1.0, Math.max(curBeat, 0.45 + delta * 1.6));
+        if (delta > 0.08 && nextBass > 0.20) {
+            curBeat = Math.min(1.0, Math.max(curBeat, 0.50 + delta * 1.8));
         }
     }
 
@@ -160,9 +160,9 @@ Item {
             wave.curTreble = smooth(wave.curTreble, wave.targetTreble, 30.0, 13.0);
             wave.curEnergy = smooth(wave.curEnergy, wave.targetEnergy, 22.0, 9.0);
 
-            // Slow bass baseline + fast exponential beat-pulse decay
-            wave.bassBaseline += (wave.targetBass - wave.bassBaseline) * Math.min(1.0, dt * 3.0);
-            wave.curBeat *= Math.exp(-dt * 9.5);
+            // Slow bass baseline + visible beat-pulse decay
+            wave.bassBaseline += (wave.targetBass - wave.bassBaseline) * Math.min(1.0, dt * 2.2);
+            wave.curBeat *= Math.exp(-dt * 6.5);
             if (wave.curBeat < 0.005)
                 wave.curBeat = 0.0;
         }

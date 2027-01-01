@@ -19,8 +19,31 @@ PanelWindow {
             addingCategory = false;
             addingTask = false;
             editingIndex = -1;
-            todoStore.reload();
+            errorMessage = "";
+            todoStore.callVault({ cmd: "todo_status" }, "status");
+            passFocusTimer.restart();
+        } else {
+            lock();
         }
+    }
+
+    function lock() {
+        if (catOrderSaveTimer.running) {
+            catOrderSaveTimer.stop();
+            todoStore.persistCategoryOrder();
+        }
+        unlocked = false;
+        passphrase = "";
+        vaultQueue = [];
+        errorMessage = "";
+        categories = [{ name: "General", items: [] }];
+        currentCatIdx = 0;
+        editingIndex = -1;
+        addingCategory = false;
+        addingTask = false;
+        itemModel.clear();
+        todoPassInput.text = "";
+        todoConfirmInput.text = "";
     }
 
     visible: root.popupVisible || todoMetaball.isVisible
@@ -45,7 +68,16 @@ PanelWindow {
     readonly property color clrOnAccent: "#10121a"
     readonly property color clrDanger:   "#f38ba8"
     readonly property string fontFamily: "JetBrainsMono Nerd Font Propo"
-    readonly property string todoPath:   Quickshell.env("HOME") + "/.local/share/todo.md"
+    readonly property string helperPath: Quickshell.env("HOME") + "/.config/quickshell/dynamic_island/bin/journal_vault.py"
+
+    // ── Encrypted Todo Vault State (RAM-only) ─────────────────────────────────
+    property bool todoInitialized: true
+    property bool unlocked: false
+    property bool busy: false
+    property string passphrase: ""
+    property string errorMessage: ""
+    property string pendingOp: ""
+    property var vaultQueue: []
 
     // ── State ─────────────────────────────────────────────────────────────────
     property var categories: [{ name: "General", items: [] }]
@@ -53,6 +85,8 @@ PanelWindow {
     property bool addingCategory: false
     property bool addingTask: false
     property int editingIndex: -1
+    property int tabDragFrom: -1
+    property int tabDragTo: -1
 
     readonly property string currentCatName: (categories.length > 0 && currentCatIdx >= 0 && currentCatIdx < categories.length)
         ? categories[currentCatIdx].name : "General"
@@ -62,59 +96,242 @@ PanelWindow {
     // ── File I/O (preserves existing ~/.local/share/todo.md format) ───────────
     Process { id: fileEnsure }
     Process { id: rewriteWriter }
+    Process { id: clipWriter }
 
     Process {
-        id: fileReader
+        id: clipReader
+        property var targetInput: null
         stdout: StdioCollector {
             waitForEnd: true
-            onStreamFinished: todoStore.parseMarkdown(text)
+            onStreamFinished: {
+                const inp = clipReader.targetInput;
+                clipReader.targetInput = null;
+                if (!inp) return;
+                const cleaned = String(text || "").replace(/\r?\n/g, " ");
+                if (!cleaned) return;
+                const start = inp.selectionStart;
+                const end = inp.selectionEnd;
+                const cur = String(inp.text || "");
+                if (start !== end) {
+                    const lo = Math.min(start, end);
+                    const hi = Math.max(start, end);
+                    inp.text = cur.slice(0, lo) + cleaned + cur.slice(hi);
+                    inp.cursorPosition = lo + cleaned.length;
+                } else {
+                    const pos = inp.cursorPosition;
+                    inp.text = cur.slice(0, pos) + cleaned + cur.slice(pos);
+                    inp.cursorPosition = pos + cleaned.length;
+                }
+            }
         }
     }
 
-    Component.onCompleted: {
-        fileEnsure.exec(["sh", "-c", 'mkdir -p "$(dirname "$0")" && touch "$0"', root.todoPath]);
+    function copyTextToClipboard(str) {
+        const s = String(str || "");
+        if (!s) return;
+        clipWriter.exec(["sh", "-c", 'printf "%s" "$1" | wl-copy', "sh", s]);
+    }
+
+    function pasteIntoInput(inp) {
+        if (!inp) return;
+        clipReader.targetInput = inp;
+        clipReader.exec(["wl-paste", "-n"]);
+    }
+
+    function handleInputClipboardKeys(inp, event) {
+        if (!(event.modifiers & Qt.ControlModifier)) return false;
+        if (event.key === Qt.Key_C) {
+            const sel = inp.selectedText || inp.text;
+            if (sel) root.copyTextToClipboard(sel);
+            event.accepted = true;
+            return true;
+        }
+        if (event.key === Qt.Key_X) {
+            const sel = inp.selectedText;
+            if (sel) {
+                root.copyTextToClipboard(sel);
+                const lo = Math.min(inp.selectionStart, inp.selectionEnd);
+                const hi = Math.max(inp.selectionStart, inp.selectionEnd);
+                const cur = String(inp.text || "");
+                inp.text = cur.slice(0, lo) + cur.slice(hi);
+                inp.cursorPosition = lo;
+            }
+            event.accepted = true;
+            return true;
+        }
+        if (event.key === Qt.Key_V) {
+            root.pasteIntoInput(inp);
+            event.accepted = true;
+            return true;
+        }
+        if (event.key === Qt.Key_A) {
+            inp.selectAll();
+            event.accepted = true;
+            return true;
+        }
+        return false;
+    }
+
+    Timer {
+        id: passFocusTimer
+        interval: 80
+        repeat: false
+        onTriggered: {
+            if (root.popupVisible && !root.unlocked) {
+                todoPassInput.forceActiveFocus();
+            }
+        }
+    }
+
+    Process {
+        id: vaultProc
+        property string requestJson: ""
+        command: ["python3", root.helperPath]
+        stdinEnabled: true
+
+        onStarted: {
+            write(requestJson);
+            requestJson = "";
+            stdinEnabled = false;
+        }
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const op = root.pendingOp;
+                root.busy = false;
+                root.pendingOp = "";
+                vaultProc.stdinEnabled = true;
+                let resp = null;
+                try {
+                    resp = JSON.parse(String(text || "").trim());
+                } catch (e) {
+                    root.errorMessage = "Invalid helper response";
+                    if (op === "unlock" || op === "init") root.passphrase = "";
+                    todoStore.pumpQueue();
+                    return;
+                }
+                if (!resp || !resp.ok) {
+                    root.errorMessage = (resp && resp.error) ? resp.error : "Operation failed";
+                    if (op === "unlock" || op === "init") root.passphrase = "";
+                    todoStore.pumpQueue();
+                    return;
+                }
+                if (op === "status") {
+                    root.todoInitialized = !!resp.initialized;
+                } else if (op === "init") {
+                    root.todoInitialized = true;
+                    root.unlocked = true;
+                    root.errorMessage = "";
+                    todoPassInput.text = "";
+                    todoConfirmInput.text = "";
+                    todoStore.applyTodos(resp.todos || [], resp.categories || ["General"]);
+                    Qt.callLater(() => cardContent.forceActiveFocus());
+                } else if (op === "unlock") {
+                    root.unlocked = true;
+                    root.errorMessage = "";
+                    todoPassInput.text = "";
+                    todoStore.applyTodos(resp.todos || [], resp.categories || ["General"]);
+                    Qt.callLater(() => cardContent.forceActiveFocus());
+                }
+                todoStore.pumpQueue();
+            }
+        }
+    }
+
+    function genUuid() {
+        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
+            const r = Math.random() * 16 | 0;
+            const v = c === "x" ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+    }
+
+    function submitTodoUnlockOrInit() {
+        const pw = todoPassInput.text || "";
+        if (!pw) {
+            errorMessage = "Enter password";
+            return;
+        }
+        if (!todoInitialized) {
+            if (pw.length < 4) {
+                errorMessage = "Minimum 4 characters";
+                return;
+            }
+            if (pw !== (todoConfirmInput.text || "")) {
+                errorMessage = "Passwords do not match";
+                return;
+            }
+            passphrase = pw;
+            todoStore.callVault({ cmd: "todo_init", passphrase: pw }, "init");
+            return;
+        }
+        passphrase = pw;
+        todoStore.callVault({ cmd: "todo_unlock", passphrase: pw }, "unlock");
     }
 
     QtObject {
         id: todoStore
 
-        function reload() {
-            fileReader.exec(["cat", root.todoPath]);
+        function callVault(payload, opName) {
+            const next = root.vaultQueue.slice();
+            next.push({ payload: payload, op: opName });
+            root.vaultQueue = next;
+            pumpQueue();
         }
 
-        function parseMarkdown(raw) {
-            const lines = String(raw || "").split(/\r?\n/);
-            const cats = [];
-            let cur = null;
+        function pumpQueue() {
+            if (root.busy || root.vaultQueue.length === 0) return;
+            const next = root.vaultQueue.slice();
+            const job = next.shift();
+            root.vaultQueue = next;
+            root.busy = true;
+            root.pendingOp = job.op;
+            root.errorMessage = "";
+            vaultProc.requestJson = JSON.stringify(job.payload) + "\n";
+            vaultProc.running = false;
+            vaultProc.running = true;
+        }
 
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i];
-                const hm = line.match(/^#\s+(.+)$/);
-                if (hm) {
-                    cur = { name: hm[1].trim(), items: [] };
-                    cats.push(cur);
-                    continue;
-                }
-                const tm = line.match(/^-\s\[(.)\]\s(.+)$/);
-                if (tm) {
-                    if (!cur) {
-                        cur = { name: "General", items: [] };
-                        cats.push(cur);
-                    }
-                    cur.items.push({
-                        itemText: tm[2].trim(),
-                        done: tm[1].toLowerCase() === "x"
-                    });
+        function reload() {
+            if (!root.unlocked || !root.passphrase) return;
+            callVault({ cmd: "todo_unlock", passphrase: root.passphrase }, "unlock");
+        }
+
+        function applyTodos(todos, catNames) {
+            const prevName = root.currentCatName;
+            const byCat = {};
+            const order = [];
+            for (let i = 0; i < catNames.length; i++) {
+                const nm = String(catNames[i] || "General").trim() || "General";
+                if (!byCat[nm]) {
+                    byCat[nm] = [];
+                    order.push(nm);
                 }
             }
-
-            if (cats.length === 0) {
-                cats.push({ name: "General", items: [] });
+            if (order.length === 0) {
+                byCat["General"] = [];
+                order.push("General");
             }
-
-            root.categories = cats;
-            if (root.currentCatIdx >= cats.length) root.currentCatIdx = 0;
+            for (let i = 0; i < todos.length; i++) {
+                const t = todos[i];
+                const nm = String(t.category || "General").trim() || "General";
+                if (!byCat[nm]) {
+                    byCat[nm] = [];
+                    order.push(nm);
+                }
+                byCat[nm].push({
+                    todoId: String(t.todoId),
+                    itemText: String(t.text || ""),
+                    done: !!t.done,
+                    order: Number(t.order || 0)
+                });
+            }
+            const nextCats = order.map(nm => ({ name: nm, items: byCat[nm] }));
+            root.categories = nextCats;
+            const keepIdx = order.indexOf(prevName);
+            root.currentCatIdx = keepIdx >= 0 ? keepIdx : 0;
             syncModel();
+            root.requestScrollTab(root.currentCatIdx);
         }
 
         function syncModel() {
@@ -123,8 +340,10 @@ PanelWindow {
             if (!cat) return;
             for (let i = 0; i < cat.items.length; i++) {
                 itemModel.append({
-                    itemText: cat.items[i].itemText,
-                    done: !!cat.items[i].done
+                    todoId: String(cat.items[i].todoId || ""),
+                    itemText: String(cat.items[i].itemText || ""),
+                    done: !!cat.items[i].done,
+                    order: Number(cat.items[i].order !== undefined ? cat.items[i].order : i)
                 });
             }
         }
@@ -134,26 +353,33 @@ PanelWindow {
             const items = [];
             for (let i = 0; i < itemModel.count; i++) {
                 const row = itemModel.get(i);
-                items.push({ itemText: row.itemText, done: !!row.done });
+                items.push({
+                    todoId: String(row.todoId || ""),
+                    itemText: String(row.itemText || ""),
+                    done: !!row.done,
+                    order: i
+                });
             }
             next[root.currentCatIdx] = { name: next[root.currentCatIdx].name, items: items };
             root.categories = next;
-            saveAll();
         }
 
         function saveAll() {
-            let lines = [];
-            for (let c = 0; c < root.categories.length; c++) {
-                const cat = root.categories[c];
-                lines.push("# " + cat.name);
-                for (let i = 0; i < cat.items.length; i++) {
-                    const mark = cat.items[i].done ? "x" : " ";
-                    lines.push("- [" + mark + "] " + cat.items[i].itemText);
-                }
-                if (c < root.categories.length - 1) lines.push("");
-            }
-            const content = lines.join("\n") + (lines.length > 0 ? "\n" : "");
-            rewriteWriter.exec(["sh", "-c", 'printf "%s" "$1" > "$0"', root.todoPath, content]);
+            // Individual mutations write encrypted .age revisions directly via todo_save / todo_delete.
+        }
+
+        function persistRow(row, op) {
+            if (!root.unlocked || !root.passphrase) return;
+            callVault({
+                cmd: op === "delete" ? "todo_delete" : "todo_save",
+                passphrase: root.passphrase,
+                op: op,
+                todoId: row.todoId,
+                category: root.currentCatName,
+                text: row.itemText,
+                done: !!row.done,
+                order: Number(row.order || 0)
+            }, "save");
         }
 
         function selectCategory(idx) {
@@ -162,6 +388,55 @@ PanelWindow {
             root.addingTask = false;
             root.currentCatIdx = idx;
             syncModel();
+            root.requestScrollTab(idx);
+            if (root.unlocked) Qt.callLater(() => cardContent.forceActiveFocus());
+        }
+
+        function cycleCategory(delta) {
+            const n = root.categories.length;
+            if (n <= 1) return;
+            const nextIdx = (root.currentCatIdx + delta + n) % n;
+            selectCategory(nextIdx);
+        }
+
+        function persistCategoryOrder() {
+            if (!root.unlocked || !root.passphrase) return;
+            const list = root.categories;
+            for (let i = 0; i < list.length; i++) {
+                const nm = String(list[i].name || "").trim();
+                if (!nm) continue;
+                callVault({
+                    cmd: "todo_save",
+                    passphrase: root.passphrase,
+                    op: "category",
+                    todoId: "cat:" + nm,
+                    category: nm,
+                    text: "",
+                    done: false,
+                    order: i
+                }, "save");
+            }
+        }
+
+        function moveCategory(from, to) {
+            const n = root.categories.length;
+            if (from === to || from < 0 || to < 0 || from >= n || to >= n) return;
+            const activeIdx = root.currentCatIdx;
+            const next = root.categories.slice();
+            const moved = next.splice(from, 1)[0];
+            next.splice(to, 0, moved);
+            let newIdx = activeIdx;
+            if (activeIdx === from) {
+                newIdx = to;
+            } else if (from < activeIdx && to >= activeIdx) {
+                newIdx = activeIdx - 1;
+            } else if (from > activeIdx && to <= activeIdx) {
+                newIdx = activeIdx + 1;
+            }
+            root.categories = next;
+            root.currentCatIdx = newIdx;
+            root.requestScrollTab(newIdx);
+            catOrderSaveTimer.restart();
         }
 
         function addCategory(name) {
@@ -173,12 +448,41 @@ PanelWindow {
             root.currentCatIdx = next.length - 1;
             root.addingCategory = false;
             syncModel();
-            saveAll();
+            if (root.unlocked && root.passphrase) {
+                callVault({
+                    cmd: "todo_save",
+                    passphrase: root.passphrase,
+                    op: "category",
+                    todoId: "cat:" + n,
+                    category: n,
+                    text: "",
+                    done: false,
+                    order: next.length - 1
+                }, "save");
+            }
         }
 
         function deleteCurrentCategory() {
+            const cur = root.categories[root.currentCatIdx];
+            if (cur && cur.items) {
+                for (let i = 0; i < cur.items.length; i++) {
+                    if (cur.items[i].todoId) {
+                        persistRow(cur.items[i], "delete");
+                    }
+                }
+            }
+            if (cur && cur.name && cur.name !== "General" && root.unlocked && root.passphrase) {
+                callVault({
+                    cmd: "todo_delete",
+                    passphrase: root.passphrase,
+                    todoId: "cat:" + cur.name,
+                    category: cur.name,
+                    text: "",
+                    done: false,
+                    order: root.currentCatIdx
+                }, "save");
+            }
             if (root.categories.length <= 1) {
-                // Keep at least one tab, just clear its items
                 itemModel.clear();
                 commitCurrentModel();
                 return;
@@ -189,21 +493,30 @@ PanelWindow {
             root.currentCatIdx = Math.max(0, Math.min(root.currentCatIdx, next.length - 1));
             root.editingIndex = -1;
             syncModel();
-            saveAll();
         }
 
         function addTask(text) {
             const t = String(text || "").trim();
-            if (!t) return;
-            itemModel.append({ itemText: t, done: false });
+            if (!t || !root.unlocked) return;
+            const row = {
+                todoId: root.genUuid(),
+                itemText: t,
+                done: false,
+                order: itemModel.count
+            };
+            itemModel.append(row);
             commitCurrentModel();
+            persistRow(row, "create");
             scrollTimer.start();
         }
 
         function toggleDone(index) {
             if (index < 0 || index >= itemModel.count) return;
-            itemModel.setProperty(index, "done", !itemModel.get(index).done);
+            const nextDone = !itemModel.get(index).done;
+            itemModel.setProperty(index, "done", nextDone);
             commitCurrentModel();
+            const r = itemModel.get(index);
+            persistRow({ todoId: r.todoId, itemText: r.itemText, done: nextDone, order: index }, "update");
         }
 
         function editTask(index, newText) {
@@ -211,22 +524,114 @@ PanelWindow {
             if (index >= 0 && index < itemModel.count && t) {
                 itemModel.setProperty(index, "itemText", t);
                 commitCurrentModel();
+                const r = itemModel.get(index);
+                persistRow({ todoId: r.todoId, itemText: t, done: !!r.done, order: index }, "update");
             }
             root.editingIndex = -1;
         }
 
         function removeTask(index) {
             if (index < 0 || index >= itemModel.count) return;
+            const r = itemModel.get(index);
+            const snapshot = { todoId: r.todoId, itemText: r.itemText, done: !!r.done, order: index };
             itemModel.remove(index);
             root.editingIndex = -1;
             commitCurrentModel();
+            if (snapshot.todoId) persistRow(snapshot, "delete");
         }
 
         function moveTask(from, to) {
             if (from === to || from < 0 || to < 0) return;
             itemModel.move(from, to, 1);
             commitCurrentModel();
+            for (let i = 0; i < itemModel.count; i++) {
+                const r = itemModel.get(i);
+                persistRow({ todoId: r.todoId, itemText: r.itemText, done: !!r.done, order: i }, "update");
+            }
         }
+    }
+
+    Timer {
+        id: catOrderSaveTimer
+        interval: 350
+        repeat: false
+        onTriggered: todoStore.persistCategoryOrder()
+    }
+
+    Timer {
+        id: tabScrollTimer
+        interval: 40
+        repeat: false
+        property int targetIdx: -1
+        onTriggered: root.scrollTabIntoView(targetIdx)
+    }
+
+    function requestScrollTab(idx) {
+        tabScrollTimer.targetIdx = idx;
+        tabScrollTimer.restart();
+    }
+
+    function scrollTabIntoView(idx) {
+        if (idx < 0 || idx >= tabsRepeater.count || tabsFlick.width <= 0) return;
+        const spacing = tabsRow.spacing;
+        let left = 0;
+        let itemWidth = 0;
+        let totalW = 0;
+        for (let i = 0; i < tabsRepeater.count; i++) {
+            const it = tabsRepeater.itemAt(i);
+            const w = it ? it.width : 0;
+            if (i < idx) left += w + spacing;
+            if (i === idx) itemWidth = w;
+            totalW += w + (i < tabsRepeater.count - 1 ? spacing : 0);
+        }
+        const right = left + itemWidth;
+        const viewLeft = tabsFlick.contentX;
+        const viewRight = viewLeft + tabsFlick.width;
+        const maxScroll = Math.max(0, totalW - tabsFlick.width);
+        const pad = 10;
+        if (left < viewLeft + pad) {
+            tabsFlick.contentX = Math.max(0, left - pad);
+        } else if (right > viewRight - pad) {
+            tabsFlick.contentX = Math.min(maxScroll, right - tabsFlick.width + pad);
+        } else if (tabsFlick.contentX > maxScroll) {
+            tabsFlick.contentX = maxScroll;
+        }
+    }
+
+    function handleTabNavigationKey(event) {
+        if (!root.popupVisible || !root.unlocked) return false;
+        const ctrl = !!(event.modifiers & Qt.ControlModifier);
+        const shift = !!(event.modifiers & Qt.ShiftModifier);
+        const alt = !!(event.modifiers & Qt.AltModifier);
+        const editing = root.addingCategory || root.addingTask || root.editingIndex !== -1;
+
+        if (ctrl && shift && (event.key === Qt.Key_Right || event.key === Qt.Key_Left)) {
+            if (root.categories.length > 1) {
+                const from = root.currentCatIdx;
+                const to = event.key === Qt.Key_Right
+                    ? Math.min(root.categories.length - 1, from + 1)
+                    : Math.max(0, from - 1);
+                if (from !== to) todoStore.moveCategory(from, to);
+            }
+            event.accepted = true;
+            return true;
+        }
+        if (ctrl && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
+            todoStore.cycleCategory((shift || event.key === Qt.Key_Backtab) ? -1 : 1);
+            event.accepted = true;
+            return true;
+        }
+        if (alt && !ctrl && !shift && (event.key === Qt.Key_Right || event.key === Qt.Key_Left)) {
+            todoStore.cycleCategory(event.key === Qt.Key_Right ? 1 : -1);
+            event.accepted = true;
+            return true;
+        }
+        if (!editing && !ctrl && !alt && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
+            todoStore.cycleCategory((shift || event.key === Qt.Key_Backtab) ? -1 : 1);
+            event.accepted = true;
+            return true;
+        }
+        return false;
     }
 
     // Dismiss on outside click
@@ -302,7 +707,9 @@ PanelWindow {
         anchors.topMargin: 40 + todoMetaball.contentOffsetY
         anchors.horizontalCenter: parent.horizontalCenter
         width: 620
-        height: Math.min(cardContent.implicitHeight + 32, root.screen.height * 0.65)
+        height: root.unlocked
+            ? Math.min(cardContent.implicitHeight + 32, root.screen.height * 0.65)
+            : (lockContent.implicitHeight + 32)
 
         opacity: todoMetaball.contentOpacity
         scale:   todoMetaball.contentScale
@@ -316,8 +723,77 @@ PanelWindow {
             onPressed: (mouse) => { mouse.accepted = true; }
         }
 
+        // Minimal lock view when Todo vault is locked
+        ColumnLayout {
+            id: lockContent
+            visible: !root.unlocked
+            anchors {
+                top: parent.top
+                left: parent.left
+                right: parent.right
+                margins: 16
+            }
+            spacing: 10
+
+            TextField {
+                id: todoPassInput
+                Layout.fillWidth: true
+                height: 40
+                echoMode: TextInput.Password
+                placeholderText: root.busy ? "..." : (root.todoInitialized ? "Todo password" : "New todo password")
+                placeholderTextColor: root.clrMuted
+                color: root.clrText
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                leftPadding: 14
+                rightPadding: 14
+                background: Rectangle {
+                    radius: 10
+                    color: root.clrRowBg
+                    border.width: 1
+                    border.color: root.errorMessage ? root.clrDanger : root.clrBorder
+                }
+                onAccepted: root.submitTodoUnlockOrInit()
+            }
+
+            TextField {
+                id: todoConfirmInput
+                visible: !root.todoInitialized
+                Layout.fillWidth: true
+                height: 40
+                echoMode: TextInput.Password
+                placeholderText: "Confirm password"
+                placeholderTextColor: root.clrMuted
+                color: root.clrText
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                leftPadding: 14
+                rightPadding: 14
+                background: Rectangle {
+                    radius: 10
+                    color: root.clrRowBg
+                    border.width: 1
+                    border.color: root.clrBorder
+                }
+                onAccepted: root.submitTodoUnlockOrInit()
+            }
+
+            Text {
+                visible: root.errorMessage.length > 0
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: root.errorMessage
+                color: root.clrDanger
+                font.family: root.fontFamily
+                font.pixelSize: 11
+            }
+        }
+
         ColumnLayout {
             id: cardContent
+            visible: root.unlocked
+            focus: root.unlocked
+            Keys.onPressed: (event) => { root.handleTabNavigationKey(event); }
             anchors {
                 top: parent.top
                 left: parent.left
@@ -332,12 +808,17 @@ PanelWindow {
                 spacing: 8
 
                 Flickable {
+                    id: tabsFlick
                     Layout.fillWidth: true
                     Layout.preferredHeight: 30
                     contentWidth: tabsRow.implicitWidth
                     contentHeight: 30
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+                    interactive: root.tabDragFrom === -1
+                    Behavior on contentX {
+                        NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                    }
 
                     Row {
                         id: tabsRow
@@ -345,18 +826,26 @@ PanelWindow {
                         anchors.verticalCenter: parent.verticalCenter
 
                         Repeater {
+                            id: tabsRepeater
                             model: root.categories
                             delegate: Rectangle {
+                                id: tabDelegate
                                 required property var modelData
                                 required property int index
                                 readonly property bool isActive: root.currentCatIdx === index
+                                readonly property bool isDropTarget: root.tabDragFrom !== -1 && root.tabDragTo === index && root.tabDragFrom !== index
 
                                 height: 28
                                 width: tabLbl.implicitWidth + 24
                                 radius: 14
-                                color: isActive ? root.clrAccent : (tabMa.containsMouse ? root.clrRowHover : "transparent")
+                                color: isDropTarget
+                                    ? "#36ffffff"
+                                    : (isActive ? root.clrAccent : (tabMa.containsMouse ? root.clrRowHover : "transparent"))
                                 border.width: 1
-                                border.color: isActive ? root.clrAccent : root.clrBorder
+                                border.color: isDropTarget
+                                    ? "#99ffffff"
+                                    : (isActive ? root.clrAccent : root.clrBorder)
+                                opacity: (root.tabDragFrom === index) ? 0.55 : 1.0
                                 Behavior on color { ColorAnimation { duration: 130 } }
 
                                 Text {
@@ -373,8 +862,51 @@ PanelWindow {
                                     id: tabMa
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: todoStore.selectCategory(index)
+                                    preventStealing: true
+                                    cursorShape: root.tabDragFrom === tabDelegate.index ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                    property real pressX: 0
+                                    property bool moved: false
+
+                                    onPressed: (mouse) => {
+                                        pressX = mapToItem(tabsRow, mouse.x, 0).x;
+                                        moved = false;
+                                    }
+                                    onPositionChanged: (mouse) => {
+                                        if (!pressed) return;
+                                        const curX = mapToItem(tabsRow, mouse.x, 0).x;
+                                        if (!moved && Math.abs(curX - pressX) > 10) {
+                                            moved = true;
+                                            root.tabDragFrom = tabDelegate.index;
+                                            root.tabDragTo = tabDelegate.index;
+                                        }
+                                        if (moved) {
+                                            let best = tabDelegate.index;
+                                            for (let i = 0; i < tabsRepeater.count; i++) {
+                                                const it = tabsRepeater.itemAt(i);
+                                                if (!it) continue;
+                                                if (curX >= it.x && curX <= it.x + it.width) {
+                                                    best = i;
+                                                    break;
+                                                }
+                                            }
+                                            root.tabDragTo = best;
+                                        }
+                                    }
+                                    onReleased: {
+                                        if (moved && root.tabDragFrom !== -1 && root.tabDragTo !== -1 && root.tabDragFrom !== root.tabDragTo) {
+                                            todoStore.moveCategory(root.tabDragFrom, root.tabDragTo);
+                                        } else if (!moved) {
+                                            todoStore.selectCategory(tabDelegate.index);
+                                        }
+                                        root.tabDragFrom = -1;
+                                        root.tabDragTo = -1;
+                                        moved = false;
+                                    }
+                                    onCanceled: {
+                                        root.tabDragFrom = -1;
+                                        root.tabDragTo = -1;
+                                        moved = false;
+                                    }
                                 }
                             }
                         }
@@ -465,6 +997,9 @@ PanelWindow {
                         Layout.fillHeight: true
                         verticalAlignment: TextInput.AlignVCenter
                         color: root.clrText
+                        selectionColor: "#40ffffff"
+                        selectedTextColor: root.clrText
+                        selectByMouse: true
                         font.family: root.fontFamily
                         font.pixelSize: 12
                         clip: true
@@ -479,8 +1014,19 @@ PanelWindow {
                             visible: !newCatInput.activeFocus && newCatInput.text.length === 0
                         }
 
-                        Keys.onReturnPressed: todoStore.addCategory(text)
-                        Keys.onEscapePressed: root.addingCategory = false
+                        Keys.onPressed: (event) => {
+                            if (!root.handleInputClipboardKeys(newCatInput, event)) {
+                                if (newCatInput.text.length === 0) root.handleTabNavigationKey(event);
+                            }
+                        }
+                        Keys.onReturnPressed: {
+                            todoStore.addCategory(text);
+                            Qt.callLater(() => cardContent.forceActiveFocus());
+                        }
+                        Keys.onEscapePressed: {
+                            root.addingCategory = false;
+                            Qt.callLater(() => cardContent.forceActiveFocus());
+                        }
                     }
 
                     Rectangle {
@@ -562,6 +1108,9 @@ PanelWindow {
                         Layout.fillHeight: true
                         verticalAlignment: TextInput.AlignVCenter
                         color: root.clrText
+                        selectionColor: "#40ffffff"
+                        selectedTextColor: root.clrText
+                        selectByMouse: true
                         font.family: root.fontFamily
                         font.pixelSize: 12
                         clip: true
@@ -576,6 +1125,11 @@ PanelWindow {
                             visible: !addInput.activeFocus && addInput.text.length === 0
                         }
 
+                        Keys.onPressed: (event) => {
+                            if (!root.handleInputClipboardKeys(addInput, event)) {
+                                if (addInput.text.length === 0) root.handleTabNavigationKey(event);
+                            }
+                        }
                         Keys.onReturnPressed: {
                             todoStore.addTask(text);
                             text = "";
@@ -583,6 +1137,7 @@ PanelWindow {
                         Keys.onEscapePressed: {
                             text = "";
                             root.addingTask = false;
+                            Qt.callLater(() => cardContent.forceActiveFocus());
                         }
                     }
 
@@ -753,6 +1308,9 @@ PanelWindow {
                                 Layout.fillHeight: true
                                 verticalAlignment: TextInput.AlignVCenter
                                 color: root.clrAccent
+                                selectionColor: "#40ffffff"
+                                selectedTextColor: root.clrText
+                                selectByMouse: true
                                 font.family: root.fontFamily
                                 font.pixelSize: 12
                                 clip: true
@@ -760,12 +1318,42 @@ PanelWindow {
                                 onVisibleChanged: {
                                     if (visible) {
                                         text = delegate.itemText;
-                                        forceActiveFocus();
-                                        selectAll();
+                                        Qt.callLater(() => {
+                                            editInput.forceActiveFocus();
+                                            editInput.selectAll();
+                                        });
                                     }
                                 }
-                                Keys.onReturnPressed: todoStore.editTask(delegate.index, text)
-                                Keys.onEscapePressed: root.editingIndex = -1
+                                Keys.onPressed: (event) => {
+                                    if (!root.handleInputClipboardKeys(editInput, event)) {
+                                        if (editInput.text.length === 0) root.handleTabNavigationKey(event);
+                                    }
+                                }
+                                Keys.onReturnPressed: {
+                                    todoStore.editTask(delegate.index, text);
+                                    Qt.callLater(() => cardContent.forceActiveFocus());
+                                }
+                                Keys.onEscapePressed: {
+                                    root.editingIndex = -1;
+                                    Qt.callLater(() => cardContent.forceActiveFocus());
+                                }
+                            }
+
+                            // Copy icon
+                            Text {
+                                text: "󰆏"
+                                color: copyMa.containsMouse ? root.clrAccent : root.clrMuted
+                                font.family: root.fontFamily
+                                font.pixelSize: 12
+                                opacity: rowHover.hovered || copyMa.containsMouse ? 1.0 : 0.45
+                                MouseArea {
+                                    id: copyMa
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.copyTextToClipboard(delegate.itemText)
+                                }
                             }
 
                             // Edit icon (pencil)

@@ -167,14 +167,17 @@ Sink #88
         self.assertTrue(sinks[1]["is_default"])
 
         with mock.patch("get_volume_mixer.run", side_effect=fake_run), \
+             mock.patch("get_volume_mixer.get_live_easyeffects_sink", return_value="alsa_output.pci-0000.analog-stereo"), \
              mock.patch("get_volume_mixer.get_easyeffects_output_device", return_value="alsa_output.pci-0000.analog-stereo"), \
              mock.patch("get_volume_mixer.set_easyeffects_output_device") as set_ee, \
-             mock.patch("get_volume_mixer._restart_easyeffects") as restart_ee, \
+             mock.patch("get_volume_mixer._quit_easyeffects") as quit_ee, \
+             mock.patch("get_volume_mixer._start_easyeffects") as start_ee, \
              mock.patch("get_volume_mixer.subprocess.run") as sub_run:
             get_volume_mixer.set_sink("bluez_output.AA_BB_CC.1")
 
+        quit_ee.assert_called_once()
         set_ee.assert_called_once_with("bluez_output.AA_BB_CC.1")
-        restart_ee.assert_called_once()
+        start_ee.assert_called_once()
         default_calls = [c.args[0] for c in sub_run.call_args_list if c.args[0][:2] == ["pactl", "set-default-sink"]]
         self.assertEqual(default_calls, [["pactl", "set-default-sink", "easyeffects_sink"]])
 

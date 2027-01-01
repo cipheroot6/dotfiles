@@ -73,7 +73,12 @@ ensure_easyeffects() {
     fi
     if pactl list short sinks 2>/dev/null | grep -q 'easyeffects_sink'; then
         pactl set-default-sink easyeffects_sink >/dev/null 2>&1 || true
-        pactl list short sink-inputs 2>/dev/null | awk '{print $1}' | while read -r sid; do
+        pactl list sink-inputs 2>/dev/null | awk '
+            /^Sink Input #/ { sid=substr($3, 2); is_ee=0 }
+            /application\.(name|id) =/ && tolower($0) ~ /easy ?effects/ { is_ee=1 }
+            /^$/ { if (sid != "" && !is_ee) print sid; sid="" }
+            END { if (sid != "" && !is_ee) print sid }
+        ' | while read -r sid; do
             [ -n "$sid" ] && pactl move-sink-input "$sid" easyeffects_sink >/dev/null 2>&1 || true
         done
     fi
